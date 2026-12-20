@@ -179,7 +179,7 @@ for (const mode of ["clipboard blocked", "popup blocked", "normal"]) {
 }
 
 import type { Page } from "@playwright/test";
-async function fixture(page: Page, mode: string) {
+async function fixture(page: Page, mode: string, advanced = false) {
   await page.addInitScript((mode) => {
     sessionStorage.setItem(
       "itube-session",
@@ -190,6 +190,7 @@ async function fixture(page: Page, mode: string) {
       }),
     );
     localStorage.setItem("itube:skip", JSON.stringify(mode));
+    localStorage.setItem("itube:rules", JSON.stringify({ intro: "Off" }));
     const m = HTMLMediaElement.prototype;
     m.canPlayType = () => "probably";
     Object.defineProperty(m, "src", {
@@ -221,10 +222,10 @@ async function fixture(page: Page, mode: string) {
   }, mode);
   const stats = { lookups: 0, writes: 0, feed: 0, more: 0 };
   await page.route("https://**/*", (r) => r.abort());
-  await page.route("https://sponsor.ajay.app/**", (r) => {
+  await page.route("https://sponsor.ajay.app/api/skipSegments/**", (r) => {
     stats.lookups++;
     expect(r.request().url()).toMatch(
-      /\/skipSegments\/[0-9a-f]{4}\?category=sponsor$/,
+      /\/skipSegments\/[0-9a-f]{4}\?category=sponsor&/,
     );
     expect(r.request().headers().authorization).toBeUndefined();
     return r.fulfill({
@@ -239,6 +240,16 @@ async function fixture(page: Page, mode: string) {
         {
           videoID: "abcdefghijk",
           segments: [
+            { category: "poi_highlight", actionType: "poi", segment: [48, 48] },
+            ...(advanced
+              ? [
+                  {
+                    category: "selfpromo",
+                    actionType: "skip",
+                    segment: [60, 69],
+                  },
+                ]
+              : []),
             { category: "intro", actionType: "skip", segment: [0, 8] },
             { category: "sponsor", actionType: "skip", segment: [10, 20] },
             { category: "sponsor", actionType: "skip", segment: [18, 24] },
@@ -291,7 +302,21 @@ async function fixture(page: Page, mode: string) {
         },
       });
     }
-    if (url.includes("/next")) return r.fulfill({ json: { contents: [] } });
+    if (url.includes("/next"))
+      return r.fulfill({
+        json: {
+          macroMarkersListEntity: {
+            externalVideoId: "abcdefghijk",
+            markersList: {
+              markerType: "MARKER_TYPE_CHAPTERS",
+              markers: [
+                { startMillis: "0", title: { simpleText: "Start" } },
+                { startMillis: "75000", title: { simpleText: "Waves" } },
+              ],
+            },
+          },
+        },
+      });
     return r.fulfill({
       json: {
         playabilityStatus: { status: "OK" },
@@ -312,6 +337,13 @@ async function fixture(page: Page, mode: string) {
       },
     });
   });
+  if (advanced)
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "itube:rules",
+        JSON.stringify({ intro: "Off", selfpromo: "Ask" }),
+      ),
+    );
   await page.goto("/");
   await expect(page.locator("article")).toHaveCount(2);
   expect(stats.more).toBe(1);
@@ -321,7 +353,9 @@ async function fixture(page: Page, mode: string) {
   if (mode !== "Off") {
     await page.getByLabel("Playback settings").click();
     await expect(
-      page.getByText("1 sponsor segment", { exact: true }),
+      page.getByText(advanced ? "2 marked segments" : "1 sponsor segment", {
+        exact: true,
+      }),
     ).toBeVisible();
     await page.getByLabel("Close", { exact: true }).click();
   }
@@ -478,4 +512,236 @@ test("migrates the tab grant, restores after a cold open and clears on logout", 
   await expect(reopened.getByText("Sign in to YouTube")).toBeVisible();
   await reopened.reload();
   await expect(reopened.getByText("Sign in to YouTube")).toBeVisible();
+});
+
+test("chapter navigation, highlight and per-category skipping", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Auto", true);
+  const video = page.locator("video");
+  await page.getByText("Highlight 0:48").click();
+  await expect(video).toHaveAttribute("data-time", "48");
+  expect(await tick(61)).toBe(61);
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await expect(video).toHaveAttribute("data-time", "69");
+  await page.getByLabel("Chapters").click();
+  await page.getByText("Waves").click();
+  await expect(video).toHaveAttribute("data-time", "75");
+  expect(await tick(12)).toBe(24);
+  await expect(page.locator(".rail .divider")).toHaveCount(2);
+});
+test("double taps seek both ways, clamp and preserve single taps", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Off");
+  const video = page.locator("video");
+  await tick(34);
+  await page.getByLabel("Forward 10 seconds").dblclick();
+  await expect(video).toHaveAttribute("data-time", "44");
+  await page.getByLabel("Rewind 10 seconds").dblclick();
+  await expect(video).toHaveAttribute("data-time", "34");
+  await tick(196);
+  await page.getByLabel("Forward 10 seconds").dblclick();
+  await expect(video).toHaveAttribute("data-time", "200");
+  await page.getByLabel("Rewind 10 seconds").click();
+  await expect(video).toHaveAttribute("data-time", "200");
+});
+test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem(
+      "itube-session",
+      JSON.stringify({
+        access_token: "test",
+        refresh_token: "dummy",
+        expiry_date: "2099-01-01",
+      }),
+    );
+    localStorage.setItem("itube:branding", JSON.stringify("Both"));
+  });
+  let feeds = 0;
+  const images: string[] = [];
+  await page.route("https://**/*", (r) => {
+    const url = r.request().url();
+    images.push(url);
+    if (url.endsWith("/hq720.jpg")) return r.fulfill({ status: 404 });
+    return r.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>',
+    });
+  });
+  await page.route("https://sponsor.ajay.app/api/branding/**", (r) => {
+    expect(r.request().url()).toMatch(/branding\/[\da-f]{4}$/);
+    return r.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        abcdefghijk: {
+          titles: [{ title: "Community title", votes: 3, original: false }],
+          thumbnails: [{ timestamp: 8, original: false, votes: 2 }],
+        },
+      },
+    });
+  });
+  await page.route("**/relay", (r) => {
+    const { url } = r.request().postDataJSON();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    if (!url.includes("/browse")) return r.fulfill({ json: {} });
+    feeds++;
+    return r.fulfill({
+      json: {
+        contents: [
+          {
+            reelShelfRenderer: {
+              items: [
+                {
+                  reelItemRenderer: {
+                    videoId: "abcdefghijk",
+                    headline: { simpleText: "Original title" },
+                  },
+                },
+              ],
+            },
+          },
+          {
+            videoRenderer: {
+              videoId: "12345678901",
+              title: { simpleText: "Regular " + feeds },
+            },
+          },
+        ],
+      },
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Community title")).toBeVisible();
+  await expect
+    .poll(() =>
+      images.some(
+        (u) => u.includes("dearrow-thumb.ajay.app") && u.includes("time=8"),
+      ),
+    )
+    .toBe(true);
+  await expect
+    .poll(() => images.some((u) => u.endsWith("12345678901/maxresdefault.jpg")))
+    .toBe(true);
+  await page.getByLabel("Video options").first().click();
+  await expect(page.getByText("Original title")).toBeVisible();
+  await page.getByText("Show original").click();
+  await expect(page.locator("article").first()).toContainText("Original title");
+  await page.getByRole("button", { name: "Shorts", exact: true }).click();
+  await expect(page.locator("article")).toHaveCount(1);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  const swipe = async (distance: number) =>
+    page.locator(".grid").evaluate((grid, dy) => {
+      function send(name: string, y: number) {
+        const touch = new Touch({
+          identifier: 1,
+          target: grid,
+          clientX: 140,
+          clientY: y,
+        });
+        grid.dispatchEvent(
+          new TouchEvent(name, {
+            touches: name === "touchend" ? [] : [touch],
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
+      send("touchstart", 120);
+      send("touchmove", 120 + dy);
+      send("touchend", 120 + dy);
+    }, distance);
+  await swipe(45);
+  expect(feeds).toBe(1);
+  await swipe(140);
+  await expect(page.getByText("Regular 2")).toBeVisible();
+  expect(feeds).toBe(2);
+});
+
+test.describe("mobile player gestures", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("vertical drag from the video preserves media through resize, movement, hide and restore", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    const video = await page.locator("video").elementHandle();
+    const touch = await page.context().newCDPSession(page);
+    async function send(
+      type: "touchStart" | "touchMove" | "touchEnd",
+      ...coords: number[][]
+    ) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: coords.map(([x, y], id) => ({ x, y, id })),
+      });
+    }
+    await send("touchStart", [190, 150]);
+    await send("touchMove", [190, 186]);
+    await send("touchMove", [190, 300]);
+    await send("touchEnd");
+    const mini = page.locator(".mini .dock");
+    await expect(mini).toBeVisible();
+    expect(await video!.evaluate((v) => v.isConnected)).toBe(true);
+    const center = async () => {
+      const r = (await mini.boundingBox())!;
+      return [r.x + r.width / 2, r.y + r.height / 2];
+    };
+    const start = await center();
+    const width = async () => (await mini.boundingBox())!.width;
+    const w = await width();
+    await page.touchscreen.tap(start[0], start[1]);
+    await page.touchscreen.tap(start[0], start[1]);
+    await expect.poll(width).toBeGreaterThan(w + 25);
+    let [x, y] = await center();
+    await send("touchStart", [x - 85, y], [x + 85, y]);
+    await send("touchMove", [x - 38, y], [x + 38, y]);
+    await send("touchEnd");
+    await expect.poll(width).toBeLessThan(w + 25);
+    [x, y] = await center();
+    await send("touchStart", [x, y]);
+    await send("touchMove", [x, y - 180]);
+    await send("touchEnd");
+    await expect.poll(async () => (await center())[1]).toBeLessThan(y - 100);
+    [x, y] = await center();
+    await send("touchStart", [x, y]);
+    await send("touchMove", [389, y]);
+    await send("touchEnd");
+    await expect(page.getByLabel("Show player")).toBeVisible();
+    await page.touchscreen.tap(378, y);
+    await expect(page.getByLabel("Expand player")).toBeVisible();
+    [x, y] = await center();
+    await page.touchscreen.tap(x, y);
+    await expect(page.locator(".watch")).toBeVisible();
+    expect(await video!.evaluate((v) => v.isConnected)).toBe(true);
+  });
+  test("hold plays at 2x temporarily and swiping up requests fullscreen", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    const video = page.locator("video");
+    await video.evaluate((v) =>
+      Object.defineProperty(v, "webkitEnterFullscreen", {
+        value: () => v.setAttribute("data-fullscreen", "true"),
+      }),
+    );
+    const touch = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+      touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: y ? [{ x: 190, y }] : [],
+      });
+    await send("touchStart", 150);
+    await expect(video).toHaveJSProperty("playbackRate", 2);
+    await send("touchEnd");
+    await expect(video).toHaveJSProperty("playbackRate", 1);
+    await send("touchStart", 170);
+    await send("touchMove", 90);
+    await send("touchEnd");
+    await expect(video).toHaveAttribute("data-fullscreen", "true");
+  });
 });
