@@ -429,6 +429,10 @@ function Feed({
 export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [route, go] = useState<Route>(first);
   const [video, watch] = useState<Video>();
+  const [sleep, setSleep] = useState(0);
+  useEffect(() => {
+    if (!video || sleep === -1) setSleep(0);
+  }, [video?.id]);
   const [mini, shrink] = useState(false);
   const [menu, options] = useState<Video>();
   const [settings, configure] = useState(false);
@@ -721,6 +725,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       {video && (
         <Player
           key={video.id}
+          sleep={sleep}
+          setSleep={setSleep}
           startListening={listenNext}
           queued={upNext[0]}
           advance={advance}

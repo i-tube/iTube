@@ -68,17 +68,81 @@ export function SeekZones({
     </>
   );
 }
+type Board = NonNullable<
+  Awaited<ReturnType<typeof import("./browser").direct>>["board"]
+>;
+function Frame({
+  board,
+  time,
+  length,
+}: {
+  board: Board;
+  time: number;
+  length: number;
+}) {
+  const {
+    columns,
+    rows,
+    thumbnail_count,
+    interval,
+    template_url,
+    thumbnail_width,
+    thumbnail_height,
+  } = board;
+  const index = Math.min(
+    thumbnail_count - 1,
+    Math.floor(
+      interval > 0
+        ? (time * 1000) / interval
+        : (time / length) * thumbnail_count,
+    ),
+  );
+  const tile = index % (columns * rows);
+  const url = template_url.replace(
+    "$M",
+    String(Math.floor(index / (columns * rows))),
+  );
+  return (
+    <div
+      className="storyFrame"
+      style={{ aspectRatio: thumbnail_width + "/" + thumbnail_height }}
+    >
+      <img
+        alt=""
+        referrerPolicy="no-referrer"
+        src={url}
+        key={url}
+        onError={(e) => (e.currentTarget.hidden = true)}
+        style={{
+          width: columns * 100 + "%",
+          height: rows * 100 + "%",
+          left: -(tile % columns) * 100 + "%",
+          top: -Math.floor(tile / columns) * 100 + "%",
+        }}
+      />
+    </div>
+  );
+}
 export function Timeline({
+  board,
   media,
   chapters,
   marks,
   open,
 }: {
   media: Media;
+  board?: Board;
   chapters: Chapter[];
   marks: Marks;
   open: () => void;
 }) {
+  const [preview, show] = useState<{ time: number; fine: boolean }>();
+  const drag = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    id: number;
+  } | null>(null);
   const [position, set] = useState(0),
     [length, duration] = useState(0);
   useEffect(() => {
@@ -96,13 +160,45 @@ export function Timeline({
   }, [media]);
   if (!Number.isFinite(length) || length <= 0) return null;
   const pct = (n: number) => Math.min(100, (n / length) * 100) + "%";
-  const current = chapters.filter((c) => c.time <= position).at(-1);
+  const display = preview?.time ?? position;
+  const current = chapters.filter((c) => c.time <= display).at(-1);
+  function seek(t: number) {
+    media.current!.currentTime = t;
+    set(t);
+  }
+  function move(e: React.PointerEvent<HTMLInputElement>) {
+    const from = drag.current;
+    if (!from || from.id !== e.pointerId) return;
+    const fine = from.y - e.clientY > 38;
+    const delta =
+      ((e.clientX - from.x) * length) /
+      e.currentTarget.getBoundingClientRect().width;
+    from.time = Math.max(
+      0,
+      Math.min(length, from.time + delta * (fine ? 0.1 : 1)),
+    );
+    from.x = e.clientX;
+    show({ time: from.time, fine });
+  }
   const highlight = marks.highlight;
   return (
     <div className="timeline">
+      {preview && (
+        <div
+          className="scrub"
+          style={{ left: "clamp(82px," + pct(display) + ",100% - 82px)" }}
+        >
+          {board && <Frame board={board} time={display} length={length} />}
+          <strong>
+            {clock(display)}
+            {preview.fine ? " · Fine" : ""}
+          </strong>
+          {current && <small>{current.title}</small>}
+        </div>
+      )}
       <div className="track">
         <div className="rail">
-          <i style={{ width: pct(position), background: "var(--red)" }} />
+          <i style={{ width: pct(display), background: "var(--red)" }} />
           {marks.parts.map((p) => (
             <i
               key={p.category + p.start}
@@ -126,15 +222,48 @@ export function Timeline({
           min={0}
           step={0.1}
           max={length}
-          value={position}
-          aria-valuetext={clock(position)}
+          value={display}
+          aria-valuetext={clock(display)}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || drag.current) return;
+            e.preventDefault();
+            const r = e.currentTarget.getBoundingClientRect();
+            const time = Math.max(
+              0,
+              Math.min(length, ((e.clientX - r.left) * length) / r.width),
+            );
+            drag.current = {
+              id: e.pointerId,
+              x: e.clientX,
+              y: e.clientY,
+              time,
+            };
+            e.currentTarget.setPointerCapture(e.pointerId);
+            show({ time, fine: false });
+          }}
+          onPointerMove={move}
+          onPointerUp={(e) => {
+            if (drag.current?.id !== e.pointerId) return;
+            move(e);
+            seek(drag.current.time);
+            drag.current = null;
+            show(undefined);
+          }}
+          onLostPointerCapture={(e) => {
+            if (drag.current?.id === e.pointerId) {
+              drag.current = null;
+              show(undefined);
+            }
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+            show(undefined);
+          }}
           onChange={(e) => {
-            const t = +e.target.value;
-            media.current!.currentTime = t;
-            set(t);
+            if (!drag.current) seek(+e.target.value);
           }}
         />
-        <span style={{ left: pct(position) }} />
+        <span style={{ left: pct(display) }} />
       </div>
       <div className="timing">
         <span>

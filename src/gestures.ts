@@ -25,6 +25,7 @@ export function useGestures(
   minimize: () => void,
   expand: () => void,
   notify: (s: string) => void,
+  more: () => void,
   stepShort?: (step: number) => void,
 ) {
   const dock = useRef<HTMLDivElement>(null);
@@ -32,8 +33,8 @@ export function useGestures(
   const transition = useRef<DOMRect | null>(null);
   const [edge, hide] = useState(0);
   const [fast, speed] = useState(false);
-  const callbacks = useRef({ minimize, expand, notify, stepShort });
-  callbacks.current = { minimize, expand, notify, stepShort };
+  const callbacks = useRef({ minimize, expand, notify, more, stepShort });
+  callbacks.current = { minimize, expand, notify, more, stepShort };
   useLayoutEffect(() => {
     const root = dock.current!,
       video = media.current! as Media,
@@ -159,6 +160,15 @@ export function useGestures(
         clearTimeout(tap);
         tap = 0;
         ignore = true;
+        if (
+          !mini &&
+          !callbacks.current.stepShort &&
+          points.size === 2 &&
+          video instanceof HTMLVideoElement
+        ) {
+          pinch = distance();
+          for (const id of points.keys()) root.setPointerCapture(id);
+        }
         if (mini && points.size === 2) {
           origin = placed.current!;
           pinch = distance();
@@ -187,7 +197,19 @@ export function useGestures(
       if (!start || !points.has(e.pointerId)) return;
       points.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && points.size === 2) {
-        resize((origin.width * distance()) / pinch);
+        if (mini) resize((origin.width * distance()) / pinch);
+        else {
+          const ratio = distance() / pinch;
+          if (ratio > 1.12 || ratio < 0.89) {
+            const fill = ratio > 1.12;
+            if (video.classList.contains("zoomFill") !== fill) {
+              video.classList.toggle("zoomFill", fill);
+              callbacks.current.notify(
+                fill ? "Zoomed to fill" : "Original size",
+              );
+            }
+          }
+        }
         return;
       }
       if (ignore) return;
@@ -276,7 +298,8 @@ export function useGestures(
             transition.current = from;
             callbacks.current.minimize();
           } else if (delta < -55) {
-            if (video instanceof HTMLVideoElement)
+            if (root.closest(".cinema")) callbacks.current.more();
+            else if (video instanceof HTMLVideoElement)
               fullscreen(video, callbacks.current.notify);
           }
         }
@@ -318,6 +341,7 @@ export function useGestures(
     root.addEventListener("pointercancel", end, opts);
     window.addEventListener("resize", reset, opts);
     return () => {
+      video.classList.remove("zoomFill");
       signal.abort();
       release();
       clearTimeout(tap);

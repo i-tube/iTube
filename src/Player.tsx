@@ -1,3 +1,4 @@
+import { qualityOptions } from "./quality";
 import { usePip, useRemote, usePreload, streamFor } from "./playback";
 import {
   PictureInPicture2,
@@ -61,6 +62,8 @@ import { clock } from "./chapters";
 import { SeekZones, Timeline } from "./Seek";
 
 type Props = {
+  sleep: number;
+  setSleep: (deadline: number) => void;
   queued?: Video;
   advance: (listen: boolean) => void;
   showQueue: () => void;
@@ -75,6 +78,8 @@ type Props = {
   expand: () => void;
 };
 export function Player({
+  sleep,
+  setSleep,
   queued,
   advance,
   showQueue,
@@ -112,6 +117,17 @@ export function Player({
   const [listening, listen] = useState(startListening);
   const [source, rememberSource] =
     useState<Awaited<ReturnType<typeof streamFor>>>();
+  const [flash, flashIcon] = useState<{ playing: boolean; at: number }>();
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => flashIcon(undefined), 560);
+    return () => clearTimeout(t);
+  }, [flash]);
+  const [quality, qualityMenu] = useState<ReturnType<typeof qualityOptions>>();
+  const [choice, choose] = useState("auto");
+  const [height, resolution] = useState(0);
+  const playRequest = useRef(0);
+  const retryAt = useRef<number | undefined>(undefined);
   const switched = useRef<{ time: number; paused: boolean } | null>(null);
   const media = listening ? sound : screen;
   usePreload(screen, item.short ? nextShort?.id : undefined);
@@ -131,6 +147,12 @@ export function Player({
     minimize,
     expand,
     notify,
+    () =>
+      details?.related.length
+        ? show("More videos")
+        : queued
+          ? showQueue()
+          : notify("No recommendations available"),
     item.short ? stepShort : undefined,
   );
   const [details, set] = useState<Details>();
@@ -241,6 +263,11 @@ export function Player({
   useEffect(() => {
     const video = media.current!;
     const resume = switched.current;
+    const restoreTime = retryAt.current;
+    retryAt.current = undefined;
+    qualityMenu(undefined);
+    resolution(0);
+    choose("auto");
     switched.current = null;
     let alive = true,
       engine = "Native HLS",
@@ -253,7 +280,8 @@ export function Player({
       lastSave = 0,
       sending = false,
       registered = false;
-    let watchdog = 0;
+    let watchdog = 0,
+      foregroundCheck = 0;
     function guard() {
       clearTimeout(watchdog);
       watchdog = window.setTimeout(() => {
@@ -333,7 +361,14 @@ export function Player({
         pause(true);
       }
     }
+    on("resize", () => resolution(screen.current?.videoHeight || 0));
     on("loadedmetadata", () => {
+      resolution(screen.current?.videoHeight || 0);
+      if (restoreTime !== undefined && Number.isFinite(video.duration)) {
+        video.currentTime = Math.min(restoreTime, video.duration);
+        snapshot();
+        return;
+      }
       if (resume && Number.isFinite(video.duration)) {
         video.currentTime = Math.min(resume.time, video.duration);
         snapshot();
@@ -389,7 +424,33 @@ export function Player({
     document.addEventListener(
       "visibilitychange",
       () => {
+        clearTimeout(foregroundCheck);
         if (document.hidden) savePosition(true);
+        else if (item.short) {
+          pause(video.paused);
+          if (video.paused) {
+            clearTimeout(watchdog);
+            say("Play");
+          } else {
+            if (video.readyState < 3) {
+              guard();
+              say("Buffering…");
+            }
+            // WebKit can leave paused=false on a suspended, frozen element.
+            const before = video.currentTime;
+            if (started)
+              foregroundCheck = window.setTimeout(() => {
+                if (
+                  alive &&
+                  !document.hidden &&
+                  !video.paused &&
+                  !video.seeking &&
+                  video.currentTime === before
+                )
+                  reloadStream();
+              }, 4000);
+          }
+        }
       },
       { signal: controller.signal },
     );
@@ -420,6 +481,9 @@ export function Player({
         if (!Hls.isSupported()) return broken();
         engine = "hls.js";
         hls = new Hls({ backBufferLength: 30 });
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (alive && hls) qualityMenu(qualityOptions(hls));
+        });
         hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
           if (alive && hls) tracks.hls(hls);
         });
@@ -440,16 +504,18 @@ export function Player({
         await video.play();
       } catch (e) {
         if (!alive) return;
-        if ((e as Error).name === "NotAllowedError") {
+        if (["NotAllowedError", "AbortError"].includes((e as Error).name)) {
           clearTimeout(watchdog);
           say("Play");
-        } else if ((e as Error).name !== "AbortError") broken();
+        } else broken();
       }
     }
     void start().catch(broken);
     return () => {
       savePosition(true);
       alive = false;
+      playRequest.current++;
+      clearTimeout(foregroundCheck);
       clearTimeout(watchdog);
       controller.abort();
       clearInterval(timer);
@@ -539,7 +605,35 @@ export function Player({
       ? () => play(next)
       : undefined;
   useRemote(media, item.short ? () => stepShort(1) : skipNext);
+  const [minutesLeft, remaining] = useState(0);
+  useEffect(() => {
+    if (sleep <= 0) return;
+    const el = media.current!;
+    function check() {
+      const ms = sleep - Date.now();
+      remaining(Math.max(0, Math.ceil(ms / 60000)));
+      if (ms <= 0) {
+        el.pause();
+        setSleep(0);
+      }
+    }
+    const timer = setTimeout(check, Math.max(0, sleep - Date.now()));
+    const tick = setInterval(check, 15000);
+    document.addEventListener("visibilitychange", check);
+    el.addEventListener("timeupdate", check);
+    check();
+    return () => {
+      clearTimeout(timer);
+      clearInterval(tick);
+      document.removeEventListener("visibilitychange", check);
+      el.removeEventListener("timeupdate", check);
+    };
+  }, [sleep, media, setSleep]);
   function ended() {
+    if (sleep === -1 || (sleep > 0 && Date.now() >= sleep)) {
+      setSleep(0);
+      return;
+    }
     if (item.short) return;
     if (queued) advance(listening);
     else if (autoplay && next && !mini && !document.hidden) play(next);
@@ -564,17 +658,54 @@ export function Player({
   }, [media]);
   useEffect(() => {
     if (!shown || paused || sheet || mini) return;
-    const t = setTimeout(() => reveal(false), 3200);
+    const t = setTimeout(() => {
+      if (!dock.current?.querySelector(".scrub")) reveal(false);
+    }, 3200);
     return () => clearTimeout(t);
   }, [activity, shown, paused, sheet, mini]);
   useEffect(() => {
     reveal(true);
   }, [paused, mini]);
+  function reloadStream() {
+    const el = media.current!;
+    retryAt.current = el.currentTime;
+    again((n) => n + 1);
+  }
   function toggle() {
     const el = media.current!;
-    if (el.paused)
-      void el.play().catch(() => notify("Try opening the player again"));
-    else el.pause();
+    const request = ++playRequest.current;
+    if (item.short) flashIcon({ playing: el.paused, at: performance.now() });
+    if (!el.paused) {
+      el.pause();
+      return;
+    }
+    if (el.error) {
+      reloadStream();
+      return;
+    }
+    if (!source) return;
+    function attempt(retry: boolean) {
+      void el.play().catch((e: Error) => {
+        if (
+          request !== playRequest.current ||
+          !el.isConnected ||
+          media.current !== el ||
+          !el.paused
+        )
+          return;
+        if (retry && e.name === "AbortError" && !document.hidden) {
+          attempt(false);
+          return;
+        }
+        if (e.name === "AbortError" || e.name === "NotAllowedError") {
+          pause(true);
+          say("Play");
+          return;
+        }
+        reloadStream();
+      });
+    }
+    attempt(!!item.short);
   }
   async function interact(action: "LIKE" | "DISLIKE" | "subscribe") {
     if (!details || busy) return;
@@ -691,6 +822,7 @@ export function Player({
           (mini && edge ? " tucked" : "") +
           (!mini && !shown && !error ? " quiet" : "")
         }
+        onPointerUp={() => wake((n) => n + 1)}
         onPointerDown={() => wake((n) => n + 1)}
         onPointerMove={(e) => {
           if (e.pointerType === "mouse") {
@@ -705,7 +837,7 @@ export function Player({
         <div className={item.short && !mini ? "stage vertical" : "stage"}>
           <audio
             ref={sound}
-            loop={!!item.short}
+            loop={!!item.short && sleep !== -1}
             muted={muted}
             onEnded={ended}
             preload="none"
@@ -722,8 +854,19 @@ export function Player({
           />
           <video
             ref={screen}
+            aria-label={
+              item.short ? (paused ? "Play Short" : "Pause Short") : undefined
+            }
+            role={item.short ? "button" : undefined}
+            tabIndex={item.short ? 0 : undefined}
+            onKeyDown={(event) => {
+              if (item.short && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                toggle();
+              }
+            }}
             hidden={listening}
-            loop={!!item.short}
+            loop={!!item.short && sleep !== -1}
             muted={muted}
             onEnded={ended}
             onTimeUpdate={(e) => {
@@ -769,11 +912,15 @@ export function Player({
                   <Ellipsis />
                 </button>
               </div>
-              {paused && !error && (
-                <div className="transport">
-                  <button className="resume" aria-label="Play" onClick={toggle}>
-                    <Play fill="white" />
-                  </button>
+              {flash && !error && (!status || status === "Play") && (
+                <div className="transport" aria-hidden="true">
+                  <span className="tapFlash" key={flash.at}>
+                    {flash.playing ? (
+                      <Play fill="white" />
+                    ) : (
+                      <Pause fill="white" />
+                    )}
+                  </span>
                 </div>
               )}
               <div className="shortActions">
@@ -989,19 +1136,28 @@ export function Player({
           ) : error ? (
             <div className="failure" role="alert">
               {error}
-              <button onClick={() => again((n) => n + 1)}>
+              <button onClick={reloadStream}>
                 <RotateCw size={18} />
                 Retry
               </button>
             </div>
           ) : status && status !== "Play" ? (
-            <span role="status" className="status">
-              {status}
-            </span>
+            item.short ? (
+              <span
+                role="status"
+                aria-label="Loading Short"
+                className="shortSpinner"
+              />
+            ) : (
+              <span role="status" className="status">
+                {status}
+              </span>
+            )
           ) : null}
         </div>
         {!mini && (
           <Timeline
+            board={source?.board}
             media={media}
             chapters={details?.chapters || []}
             marks={marks}
@@ -1286,6 +1442,62 @@ export function Player({
                 Original audio is preferred when available. A different track
                 applies only to this video.
               </small>
+              {!listening &&
+                (quality?.heights.length ? (
+                  <label className="row">
+                    Quality
+                    <select
+                      aria-label="Quality"
+                      value={choice}
+                      onChange={(e) => {
+                        choose(e.target.value);
+                        quality.select(e.target.value);
+                      }}
+                    >
+                      <option value="auto">
+                        Auto{height ? " · " + height + "p" : ""}
+                      </option>
+                      <option value="save">Data Saver</option>
+                      <option value="high">Higher quality</option>
+                      {quality.heights.map((h) => (
+                        <option key={h} value={h}>
+                          {h}p
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <div className="row">
+                    Quality{" "}
+                    <span>
+                      Auto{height ? " · " + height + "p" : ""} (system)
+                    </span>
+                  </div>
+                ))}
+              <label className="row">
+                Sleep timer
+                <select
+                  aria-label="Sleep timer"
+                  value={sleep > 0 ? "active" : sleep}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setSleep(n > 0 ? Date.now() + n * 60000 : n);
+                  }}
+                >
+                  {sleep > 0 && (
+                    <option value="active" disabled>
+                      {minutesLeft} min left
+                    </option>
+                  )}
+                  <option value={0}>Off</option>
+                  {[5, 10, 15, 30, 45, 60].map((n) => (
+                    <option key={n} value={n}>
+                      {n} minutes
+                    </option>
+                  ))}
+                  {!item.live && <option value={-1}>End of video</option>}
+                </select>
+              </label>
               <label className="row">
                 Playback speed
                 <select

@@ -449,6 +449,10 @@ body:has(dialog[open]) {
   overflow: hidden;
 }
 .sheet header {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 1;
   position: sticky;
   top: 0;
   background: var(--bg);
@@ -940,6 +944,8 @@ video {
   margin-left: auto;
 }
 .chapters time {
+  flex: none;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: light-dark(#065fd4, #65baff);
   background: var(--soft);
@@ -2131,4 +2137,134 @@ body:has(.cinema) {
   .cinema .transport {
     top: 46%;
   }
+}
+
+.watch video.zoomFill {
+  object-fit: cover;
+}
+.reel .stage {
+  isolation: isolate;
+  color: #fff;
+}
+.reel video {
+  dynamic-range-limit: standard;
+}
+.reel :is(.shortActions, .playerTop, .shortInfo) button:not(.subscribe) {
+  color: white;
+  -webkit-text-fill-color: white;
+  opacity: 1;
+  text-shadow: 0 1px 5px #000b;
+}
+.reel :is(.shortActions, .playerTop) svg {
+  color: white;
+  filter: drop-shadow(0 1px 3px #0009);
+}
+.watch.reel .timeline {
+  bottom: 0;
+  z-index: 4;
+}
+.watch.reel .track {
+  height: 18px;
+  transform: none;
+  align-items: end;
+}
+.watch.reel .rail {
+  height: 2px;
+  background: #ffffff45;
+}
+.watch.reel .rail i:first-child {
+  background: white !important;
+}
+.watch.reel .track > span {
+  display: none;
+}
+.watch.reel .track:active .rail {
+  height: 5px;
+}
+.reel .transport {
+  pointer-events: none;
+}
+.reel .tapFlash {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  background: #12121299;
+  border-radius: 50%;
+  animation: shortFlash 0.55s both;
+}
+@keyframes shortFlash {
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.13);
+  }
+}
+.reel .stage .shortSpinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  z-index: 3;
+  pointer-events: none;
+  width: 38px;
+  height: 38px;
+  border: 3px solid #fff5;
+  border-top-color: white;
+  border-right-color: white;
+  border-radius: 50%;
+  animation: shortLoad 0.75s linear infinite;
+  filter: drop-shadow(0 1px 3px #0006);
+}
+@keyframes shortLoad {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.watch .track input {
+  touch-action: none;
+}
+.watch .timeline:has(.scrub) {
+  z-index: 6;
+}
+.scrub {
+  position: absolute;
+  bottom: 22px;
+  z-index: 6;
+  transform: translateX(-50%);
+  pointer-events: none;
+  width: 152px;
+  text-align: center;
+  background: #121212e6;
+  border-radius: 12px;
+  padding: 4px;
+  color: #fff;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.storyFrame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9px;
+  max-height: 100px;
+  margin: auto auto 4px;
+  max-width: 100%;
+}
+.storyFrame img {
+  position: absolute;
+  max-width: none;
+  object-fit: fill;
+}
+.scrub small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.watch:has(.scrub) :is(.transport, .timing, .fullButton) {
+  visibility: hidden;
+}
+.storyFrame:has(img[hidden]) {
+  display: none;
 }

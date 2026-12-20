@@ -44,3 +44,20 @@ test("leave ambiguous or unknown original audio on the current track", () => {
     expect(hls.audioTrack).toBe(0);
   }
 });
+
+import { qualityOptions } from "../src/quality";
+test("quality resets caps and uses the selected HLS resolution", () => {
+  const hls = {
+    levels: [144, 360, 480, 720, 1080].map((height) => ({ height })),
+  } as Hls;
+  const options = qualityOptions(hls);
+  options.select("save");
+  expect(hls.autoLevelCapping).toBe(2);
+  options.select("high");
+  expect(hls.nextLevel).toBe(4);
+  options.select("720");
+  expect(hls.nextLevel).toBe(3);
+  options.select("auto");
+  expect(hls.autoLevelCapping).toBe(-1);
+  expect(hls.nextLevel).toBe(-1);
+});

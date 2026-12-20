@@ -1,3 +1,4 @@
+import { useSheetGesture } from "./sheetGesture";
 import { useProfile } from "./account";
 import {
   useEffect,
@@ -341,6 +342,7 @@ export function Discussion({
   ...props
 }: Props & { details?: Details; compose?: boolean; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  useSheetGesture(dialog, close);
   const [data, set] = useState(details);
   const [ready, mounted] = useState(false);
   const [error, fail] = useState(false);
@@ -403,6 +405,7 @@ export function Discussion({
       <div
         className="discussionHead"
         onPointerDown={(e) => {
+          if (e.pointerType === "touch") return;
           if ((e.target as Element).closest("button")) return;
           start.current = e.clientY;
           e.currentTarget.setPointerCapture(e.pointerId);
