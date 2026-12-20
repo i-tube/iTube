@@ -7,7 +7,7 @@ YouTube.js runs in the browser. The Node service serves static files and forward
 ## Device verification
 
 1. Open in Safari. Try the sample without signing in. Check that the direct player advances with sound for 15 seconds. Repeat over cellular.
-2. On the original tab choose Sign in and complete YouTube's device approval. Check Home against your usual recommendations and check Subscriptions and History. Never share a device code.
+2. Choose Sign in, then Copy code and open Google. Paste the code, approve and use Back to return to iTube in the original tab. If copying is blocked, long-press the code to copy it manually. Check Home against your usual recommendations and check Subscriptions and History. Never share a device code.
 3. Pick a previously unwatched recommendation. After 10 seconds of actual playback the trial submits a watch event and progress. Compare the before and after results, then verify the item in the official YouTube app. A successful tracking response alone does not establish synchronization.
 4. Repeat from the installed Home Screen app if desired. Safari and standalone sessions may be separate.
 

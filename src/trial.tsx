@@ -226,9 +226,64 @@ function Player({
     </main>
   );
 }
+type Activation = Awaited<
+  ReturnType<Client["session"]["oauth"]["getDeviceAndUserCode"]>
+>;
+const pendingKey = "itube-activation";
+function restore(): Activation | undefined {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(pendingKey) || "null");
+    if (saved?.expires > Date.now()) return saved.request;
+  } catch {}
+  sessionStorage.removeItem(pendingKey);
+}
+function ActivationCard({ request }: { request: Activation }) {
+  const [manual, setManual] = useState(false);
+  const url = new URL(request.verification_url);
+  if (
+    url.protocol !== "https:" ||
+    ![
+      "www.google.com",
+      "accounts.google.com",
+      "www.youtube.com",
+      "youtube.com",
+      "google.com",
+    ].includes(url.hostname)
+  )
+    return <p>Unrecognized activation address. Reload to try again.</p>;
+  async function activate() {
+    try {
+      await navigator.clipboard.writeText(request.user_code);
+    } catch {
+      setManual(true);
+      return;
+    }
+    location.assign(request.verification_url);
+  }
+  return (
+    <>
+      <strong className="code">{request.user_code}</strong>
+      <p>
+        {manual ? "Press and hold the code to copy it. " : ""}Paste the code on
+        Google’s page and approve. Use Back to return here. Your sign-in will
+        resume automatically.
+      </p>
+      {manual ? (
+        <a href={request.verification_url} rel="noreferrer">
+          Continue to Google
+        </a>
+      ) : (
+        <button className="connect" onClick={activate}>
+          Copy code and open Google
+        </button>
+      )}
+      <small>{request.verification_url}</small>
+    </>
+  );
+}
 function App() {
   const [user, login] = useState<Client>();
-  const [code, prompt] = useState("");
+  const [code, prompt] = useState<Activation>();
   const [busy, wait] = useState(false);
   const [tab, select] = useState<Tab>("Home");
   const [query, search] = useState("");
@@ -245,12 +300,38 @@ function App() {
     say("Connecting to YouTube…");
     try {
       const yt = await account;
-      yt.session.on("auth-pending", ({ user_code }) => {
-        prompt(user_code);
-        say("Enter this code on Google’s activation page.");
-      });
       yt.session.on("update-credentials", () => remember(yt));
-      await yt.session.signIn(saved ? JSON.parse(saved) : undefined);
+      const pending = !saved && restore();
+      if (pending) {
+        prompt(pending);
+        say("Checking approval…");
+        // A browser may discard the original page during device approval.
+        // Resume polling the same device grant instead of creating a new code.
+        const oauth = yt.session.oauth;
+        oauth.client_id = await oauth.getClientID();
+        await new Promise<void>((resolve, reject) => {
+          yt.session.once("auth-error", reject);
+          yt.session.once("auth", () => {
+            yt.session.logged_in = true;
+            resolve();
+          });
+          oauth.pollForAccessToken(pending);
+        });
+      } else {
+        if (!saved)
+          yt.session.once("auth-pending", (request) => {
+            sessionStorage.setItem(
+              pendingKey,
+              JSON.stringify({
+                request,
+                expires: Date.now() + request.expires_in * 1000,
+              }),
+            );
+            prompt(request);
+            say("");
+          });
+        await yt.session.signIn(saved ? JSON.parse(saved) : undefined);
+      }
       remember(yt);
       login(yt);
       say("");
@@ -258,13 +339,14 @@ function App() {
       sessionStorage.removeItem(credentials);
       say("Could not sign in. Reload and try again.");
     } finally {
-      prompt("");
+      sessionStorage.removeItem(pendingKey);
+      prompt(undefined);
       wait(false);
     }
   }
   useEffect(() => {
     const saved = sessionStorage.getItem(credentials);
-    if (saved) void signIn(saved);
+    if (saved || restore()) void signIn(saved || undefined);
     const back = () => {
       open(undefined);
       requestAnimationFrame(() => window.scrollTo(0, pageY.current));
@@ -411,18 +493,7 @@ function App() {
             Connect YouTube to see your recommendations, subscriptions and
             history.
           </p>
-          {code && (
-            <>
-              <strong className="code">{code}</strong>
-              <a
-                href="https://www.youtube.com/activate"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open YouTube activation ↗
-              </a>
-            </>
-          )}
+          {code && <ActivationCard request={code} />}
           {!busy && (
             <button className="connect" onClick={() => signIn()}>
               Sign in to YouTube

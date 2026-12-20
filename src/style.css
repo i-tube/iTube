@@ -403,3 +403,13 @@ nav button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.code {
+  -webkit-user-select: all;
+  user-select: all;
+  overflow-wrap: anywhere;
+  font-size: clamp(16px, 5vw, 25px);
+  letter-spacing: 1px;
+  background: var(--soft);
+  padding: 14px 6px;
+  border-radius: 12px;
+}
