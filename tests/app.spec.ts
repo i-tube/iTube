@@ -630,12 +630,13 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
       ),
     )
     .toBe(true);
-  await expect
-    .poll(() => images.some((u) => u.endsWith("abcdefghijk/maxresdefault.jpg")))
-    .toBe(true);
   await page.getByLabel("Video options").first().click();
   await expect(page.getByText("Original title")).toBeVisible();
   await page.getByText("Show original").click();
+  // DeArrow can replace the initial thumbnail before its fallback request starts.
+  await expect
+    .poll(() => images.some((u) => u.endsWith("abcdefghijk/maxresdefault.jpg")))
+    .toBe(true);
   await expect(page.locator("article").first()).toContainText("Original title");
   await page.getByRole("button", { name: "Shorts", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(0);
