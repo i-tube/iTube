@@ -55,6 +55,8 @@ export async function savedGrant(): Promise<Grant | undefined> {
     data.key,
     data.encrypted,
   );
+  localKey = data.key;
+  await recover(data);
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 export async function remember(yt: Client) {
@@ -64,11 +66,13 @@ export async function remember(yt: Client) {
   if (stopped) return;
   const json = JSON.stringify(grant);
   try {
-    const key = await crypto.subtle.generateKey(
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["encrypt", "decrypt"],
-    );
+    const key =
+      localKey ??
+      (await crypto.subtle.generateKey(
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"],
+      ));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const encrypted = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv },
@@ -76,6 +80,7 @@ export async function remember(yt: Client) {
       new TextEncoder().encode(json),
     );
     await record({ epoch: started, key, iv, encrypted });
+    localKey = key;
     sessionStorage.removeItem(legacy);
     void navigator.storage?.persist?.().catch(() => {});
   } catch {
@@ -109,6 +114,100 @@ export async function forget() {
       return;
     }
   }
+  clearSnapshots();
   localStorage.setItem(generation, crypto.randomUUID());
   exit();
+}
+
+// A snapshot can only be opened with this installation's current grant key.
+// Never persist continuation tokens, URLs for media streams or relay responses.
+import type { Video } from "./browser";
+type Slot = "home" | "queue";
+let localKey: CryptoKey | undefined;
+const snapshots: Partial<Record<Slot, Video[]>> = {};
+const revision = { home: 0, queue: 0 };
+export function snapshot(slot: Slot) {
+  return snapshots[slot] || [];
+}
+function slotName(slot: Slot) {
+  return "itube:snapshot:" + slot;
+}
+export function clearSnapshots() {
+  for (const slot of ["home", "queue"] as const) {
+    revision[slot]++;
+    delete snapshots[slot];
+    try {
+      localStorage.removeItem(slotName(slot));
+    } catch {
+      /* Storage unavailable. */
+    }
+  }
+}
+function aad(slot: Slot) {
+  return new TextEncoder().encode(slotName(slot));
+}
+async function recover(data: RecordData) {
+  await Promise.all(
+    (["home", "queue"] as const).map(async (slot) => {
+      try {
+        const saved = JSON.parse(
+          localStorage.getItem(slotName(slot)) || "null",
+        );
+        if (!saved) return;
+        const encrypted = Uint8Array.from(atob(saved), (c) => c.charCodeAt(0));
+        const bytes = await crypto.subtle.decrypt(
+          {
+            name: "AES-GCM",
+            iv: encrypted.slice(0, 12),
+            additionalData: aad(slot),
+          },
+          data.key,
+          encrypted.slice(12),
+        );
+        const { at, items } = JSON.parse(new TextDecoder().decode(bytes));
+        if (
+          !stopped &&
+          Array.isArray(items) &&
+          (slot === "queue" || Date.now() - at < 86400000)
+        )
+          snapshots[slot] = items;
+      } catch {
+        /* Stale or evicted local data must never block sign-in. */
+      }
+    }),
+  );
+}
+export function saveSnapshot(slot: Slot, items: Video[]) {
+  const key = localKey;
+  const rev = ++revision[slot];
+  snapshots[slot] = items;
+  if (!key || stopped) return;
+  if (!items.length) {
+    try {
+      localStorage.removeItem(slotName(slot));
+    } catch {
+      /* Storage unavailable. */
+    }
+    return;
+  }
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const bytes = new TextEncoder().encode(
+    JSON.stringify({ at: Date.now(), items }),
+  );
+  void crypto.subtle
+    .encrypt({ name: "AES-GCM", iv, additionalData: aad(slot) }, key, bytes)
+    .then((cipher) => {
+      if (
+        rev !== revision[slot] ||
+        stopped ||
+        localKey !== key ||
+        localStorage.getItem(generation) !== started
+      )
+        return;
+      let raw = "";
+      for (const b of [...iv, ...new Uint8Array(cipher)])
+        raw += String.fromCharCode(b);
+      localStorage.setItem(slotName(slot), btoa(raw));
+    })
+    .catch(() => {});
 }

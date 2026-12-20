@@ -20,7 +20,7 @@ export function fullscreen(video: Media, notify: (s: string) => void) {
 
 // Keep the same inline video element through resizing and both player modes.
 export function useGestures(
-  media: RefObject<HTMLVideoElement | null>,
+  media: RefObject<HTMLMediaElement | null>,
   mini: boolean,
   minimize: () => void,
   expand: () => void,
@@ -276,7 +276,8 @@ export function useGestures(
             transition.current = from;
             callbacks.current.minimize();
           } else if (delta < -55) {
-            fullscreen(video, callbacks.current.notify);
+            if (video instanceof HTMLVideoElement)
+              fullscreen(video, callbacks.current.notify);
           }
         }
       }

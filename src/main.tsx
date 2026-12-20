@@ -4,7 +4,13 @@ import type { App } from "./App";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
-import { savedGrant, remember, forget } from "./session";
+import {
+  clearSnapshots,
+  snapshot,
+  savedGrant,
+  remember,
+  forget,
+} from "./session";
 type Activation = Awaited<
   ReturnType<Client["session"]["oauth"]["getDeviceAndUserCode"]>
 >;
@@ -78,6 +84,7 @@ function Root() {
   const [temporary, temp] = useState(false);
   const [message, say] = useState("");
   async function signIn(saved?: Awaited<ReturnType<typeof savedGrant>>) {
+    if (!saved) clearSnapshots();
     failed(false);
     wait(true);
     say("Connecting to YouTube…");
@@ -167,6 +174,34 @@ function Root() {
         )}
       </>
     );
+  if (busy && snapshot("home").length)
+    return (
+      <main className="restoring" aria-busy="true">
+        <div className="brand">
+          <img src="/icon.svg" alt="" />
+          iTube <small role="status">Connecting…</small>
+        </div>
+        <div className="grid">
+          {snapshot("home")
+            .slice(0, 5)
+            .map((v) => (
+              <article key={v.id}>
+                <div className="thumb">
+                  <img
+                    loading="lazy"
+                    src={"https://i.ytimg.com/vi/" + v.id + "/hq720.jpg"}
+                    alt=""
+                  />
+                </div>
+                <div className="caption">
+                  <strong>{v.title}</strong>
+                  <small>{v.by}</small>
+                </div>
+              </article>
+            ))}
+        </div>
+      </main>
+    );
   return (
     <main className="welcome">
       <div className="brand">
@@ -204,3 +239,10 @@ function Root() {
   );
 }
 createRoot(document.getElementById("root")!).render(<Root />);
+
+if ("serviceWorker" in navigator)
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker
+      .register("/sw.js", { updateViaCache: "none" })
+      .catch(() => {});
+  });

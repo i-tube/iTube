@@ -1,3 +1,10 @@
+import { usePip, useRemote, usePreload, streamFor } from "./playback";
+import {
+  PictureInPicture2,
+  Headphones,
+  Video as VideoIcon,
+  ListVideo,
+} from "lucide-react";
 import { useProfile } from "./account";
 import { Discussion } from "./Discussion";
 import { audioController, type AudioMenu } from "./audio";
@@ -34,7 +41,7 @@ import {
   ThumbsUp,
   X,
 } from "lucide-react";
-import { connect, direct, watch, type Details, type Video } from "./browser";
+import { watch, type Details, type Video } from "./browser";
 import {
   Avatar,
   Card,
@@ -53,6 +60,11 @@ import { clock } from "./chapters";
 import { SeekZones, Timeline } from "./Seek";
 
 type Props = {
+  queued?: Video;
+  advance: (listen: boolean) => void;
+  showQueue: () => void;
+  nextShort?: Video;
+  startListening: boolean;
   stepShort: (step: number) => void;
   search: () => void;
   item: Video;
@@ -62,6 +74,11 @@ type Props = {
   expand: () => void;
 };
 export function Player({
+  queued,
+  advance,
+  showQueue,
+  nextShort,
+  startListening,
   item,
   mini,
   minimize,
@@ -89,7 +106,24 @@ export function Player({
 
   const [audio, setAudio] = useState<AudioMenu>();
   const audioChoice = useRef<{ name: string; language: string } | null>(null);
-  const media = useRef<HTMLVideoElement>(null);
+  const screen = useRef<HTMLVideoElement>(null),
+    sound = useRef<HTMLAudioElement>(null);
+  const [listening, listen] = useState(startListening);
+  const [source, rememberSource] =
+    useState<Awaited<ReturnType<typeof streamFor>>>();
+  const switched = useRef<{ time: number; paused: boolean } | null>(null);
+  const media = listening ? sound : screen;
+  usePreload(screen, item.short ? nextShort?.id : undefined);
+  function switchMode() {
+    const current = media.current!;
+    switched.current = {
+      time: current.currentTime,
+      paused: current.paused && !error,
+    };
+    current.pause();
+    show("");
+    listen(!listening);
+  }
   const { dock, edge, fast } = useGestures(
     media,
     mini,
@@ -110,6 +144,25 @@ export function Player({
   const [error, fail] = useState("");
   const [status, say] = useState("Loading…");
   const [retry, again] = useState(0);
+  const pip = usePip(screen, retry, notify);
+  useEffect(() => {
+    if (!listening) return;
+    const session = (
+      navigator as Navigator & { audioSession?: { type: string } }
+    ).audioSession;
+    if (!session) return;
+    const before = session.type;
+    try {
+      session.type = "playback";
+    } catch {
+      return;
+    }
+    return () => {
+      try {
+        session.type = before;
+      } catch {}
+    };
+  }, [listening]);
   const [sync, historyStatus] = useState("Waiting for 10 seconds of playback");
   const [stats, report] = useState({
     buffer: 0,
@@ -186,6 +239,8 @@ export function Player({
   }, [id, user]);
   useEffect(() => {
     const video = media.current!;
+    const resume = switched.current;
+    switched.current = null;
     let alive = true,
       engine = "Native HLS",
       hls: import("hls.js").default | undefined;
@@ -215,7 +270,7 @@ export function Player({
     say("Loading…");
     pause(true);
     function snapshot() {
-      const q = video.getVideoPlaybackQuality?.();
+      const q = screen.current?.getVideoPlaybackQuality?.();
       let ahead = 0;
       for (let i = 0; i < video.buffered.length; i++)
         if (
@@ -278,6 +333,11 @@ export function Player({
       }
     }
     on("loadedmetadata", () => {
+      if (resume && Number.isFinite(video.duration)) {
+        video.currentTime = Math.min(resume.time, video.duration);
+        snapshot();
+        return;
+      }
       const pos = read<Position | null>("pos:" + id, null);
       const t = pos?.time ?? (item.progress * video.duration) / 100;
       if (
@@ -336,14 +396,22 @@ export function Player({
       if (!video.paused && !document.hidden) snapshot();
     }, 3000);
     async function start() {
-      const yt = await connect();
+      const stream = resume && source ? source : await streamFor(id);
+      const { url, language, audioURL } = stream;
       if (!alive) return;
-      const { url, language } = await direct(yt, id);
-      if (!alive) return;
+      rememberSource(stream);
       setAudio(undefined);
       const tracks = audioController(audioChoice, setAudio, language);
-      if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        tracks.native(video, controller.signal);
+      if (listening) {
+        if (!audioURL) {
+          notify("No direct audio track. Returning to video.");
+          listen(false);
+          return;
+        }
+        engine = "Audio only";
+        video.src = audioURL;
+      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        tracks.native(screen.current!, controller.signal);
         video.src = url;
       } else {
         const { default: Hls } = await import("hls.js");
@@ -361,6 +429,12 @@ export function Player({
         hls.loadSource(url);
       }
       video.playbackRate = speed;
+      if (resume?.paused) {
+        clearTimeout(watchdog);
+        say("Play");
+        pause(true);
+        return;
+      }
       try {
         await video.play();
       } catch (e) {
@@ -383,7 +457,7 @@ export function Player({
       video.removeAttribute("src");
       video.load();
     };
-  }, [id, user, retry]);
+  }, [id, user, retry, media]);
   useEffect(() => {
     const video = media.current!;
     prompt(undefined);
@@ -447,7 +521,7 @@ export function Player({
       clearTimeout(timer);
       video.removeEventListener("timeupdate", inspect);
     };
-  }, [mode, rules, id, retry]);
+  }, [mode, rules, id, retry, media]);
   const [shown, reveal] = useState(true);
   const [activity, wake] = useState(0);
   const [autoplay, auto] = useState(() => read("autoplay", false));
@@ -457,7 +531,18 @@ export function Player({
   const miniBar = useRef<HTMLSpanElement>(null);
   const air = media.current as
     (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void }) | null;
-  const next = details?.related[0];
+  const next = queued || details?.related[0];
+  const skipNext = queued
+    ? () => advance(listening)
+    : next
+      ? () => play(next)
+      : undefined;
+  useRemote(media, item.short ? () => stepShort(1) : skipNext);
+  function ended() {
+    if (item.short) return;
+    if (queued) advance(listening);
+    else if (autoplay && next && !mini && !document.hidden) play(next);
+  }
   useEffect(() => {
     const video = media.current!;
     function tracks() {
@@ -475,7 +560,7 @@ export function Player({
         signal: controller.signal,
       });
     return () => controller.abort();
-  }, []);
+  }, [media]);
   useEffect(() => {
     if (!shown || paused || sheet || mini) return;
     const t = setTimeout(() => reveal(false), 3200);
@@ -544,14 +629,29 @@ export function Player({
         }}
       >
         <div className={item.short && !mini ? "stage vertical" : "stage"}>
-          <video
-            ref={media}
+          <audio
+            ref={sound}
             loop={!!item.short}
             muted={muted}
-            onEnded={() => {
-              if (!item.short && autoplay && next && !mini && !document.hidden)
-                play(next);
+            onEnded={ended}
+            preload="none"
+            onTimeUpdate={(e) => {
+              const el = e.currentTarget;
+              if (
+                miniBar.current &&
+                Number.isFinite(el.duration) &&
+                el.duration
+              )
+                miniBar.current.style.width =
+                  (100 * el.currentTime) / el.duration + "%";
             }}
+          />
+          <video
+            ref={screen}
+            hidden={listening}
+            loop={!!item.short}
+            muted={muted}
+            onEnded={ended}
             onTimeUpdate={(e) => {
               const el = e.currentTarget;
               if (
@@ -568,6 +668,14 @@ export function Player({
             preload="auto"
             poster={poster}
           />
+          {listening && (
+            <div className="listenPoster" onClick={() => reveal(!shown)}>
+              <img src={poster} alt="" />
+              <span>
+                <Headphones size={14} /> Audio only
+              </span>
+            </div>
+          )}
           {!mini && item.short && (
             <>
               <div className="playerTop">
@@ -662,7 +770,7 @@ export function Player({
                 <button aria-label="Minimize" onClick={minimize}>
                   <ChevronDown />
                 </button>
-                {next && (
+                {!queued && next && (
                   <button
                     aria-label="Autoplay next video"
                     aria-pressed={autoplay}
@@ -687,6 +795,15 @@ export function Player({
                 >
                   {muted ? <VolumeX /> : <Volume2 />}
                 </button>
+                {!listening && pip.supported && (
+                  <button
+                    aria-label="Picture in Picture"
+                    aria-pressed={pip.active}
+                    onClick={pip.toggle}
+                  >
+                    <PictureInPicture2 />
+                  </button>
+                )}
                 {air?.webkitShowPlaybackTargetPicker && (
                   <button
                     aria-label="AirPlay"
@@ -735,17 +852,25 @@ export function Player({
                     <button
                       aria-label="Next video"
                       disabled={!next}
-                      onClick={() => next && play(next)}
+                      onClick={skipNext}
                     >
                       <SkipForward fill="white" />
                     </button>
                   </div>
                   <button
                     className="fullButton"
-                    aria-label="Fullscreen"
-                    onClick={() => fullscreen(media.current!, notify)}
+                    aria-label={listening ? "Return to video" : "Fullscreen"}
+                    onClick={() =>
+                      listening
+                        ? switchMode()
+                        : fullscreen(screen.current!, notify)
+                    }
                   >
-                    <Maximize2 size={20} />
+                    {listening ? (
+                      <VideoIcon size={20} />
+                    ) : (
+                      <Maximize2 size={20} />
+                    )}
                   </button>
                 </>
               )}
@@ -949,6 +1074,15 @@ export function Player({
               </div>
             )}
           </section>
+          {queued && (
+            <button className="nextQueued" onClick={showQueue}>
+              <ListVideo />
+              <span>
+                <small>Next in queue</small>
+                {queued.title}
+              </span>
+            </button>
+          )}
           {!!details?.related.length && (
             <div className="grid">
               {details.related.map((c) => (
@@ -1007,6 +1141,31 @@ export function Player({
             </section>
           ) : (
             <div className="list">
+              {!item.short && (
+                <>
+                  {(source?.audioURL || listening) && (
+                    <button disabled={pip.active} onClick={switchMode}>
+                      {listening ? <VideoIcon /> : <Headphones />}
+                      {listening ? "Return to video" : "Listen in background"}
+                    </button>
+                  )}
+                  {!pip.supported && !listening && (
+                    <small>
+                      System Picture in Picture is unavailable here. Try opening
+                      iTube in Safari.
+                    </small>
+                  )}
+                  <button
+                    onClick={() => {
+                      show("");
+                      showQueue();
+                    }}
+                  >
+                    <ListVideo />
+                    Queue
+                  </button>
+                </>
+              )}
               {audio && audio.labels.length > 1 && (
                 <label className="row">
                   Audio track

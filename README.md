@@ -11,6 +11,14 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 5. Open a Short to swipe vertically through clips. Tap to pause and use the back arrow to return.
 6. Swipe down on the video or tap the down arrow to keep watching in the mini-player. Tap the gear for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. Account actions depend on YouTube accepting the TV session.
 
+### Playback and startup in 1.4
+
+- Open the gear and tap **Listen in background** when an original or unlabelled direct AAC/MP4 track is available. The player switches to audio at the current position. Use **Return to video** to switch back. Lock-screen play, pause, seeking and next track depend on Media Session support. iOS can suspend playback or require another tap between tracks.
+- Tap **Picture in Picture** in the video controls where supported. [Home Screen web apps may lack PiP](https://bugs.webkit.org/show_bug.cgi?id=303885) even on devices where Safari offers it. Open the site in Safari if needed. The in-app mini-player works independently.
+- Choose **Play next** or **Add to queue** from a video menu. Open the queue to move, remove or clear entries. Queued videos take precedence over autoplay. Shorts stay in their own swipe sequence. While playing a Short in the foreground, iTube prepares one upcoming stream anonymously and requests metadata on native HLS browsers. This is skipped when the browser signals Save-Data.
+- Search suggests completions after two characters and a short pause. Partial queries go through the relay to YouTube without OAuth credentials. Submit normally if suggestions are unavailable.
+- The service worker caches public startup files. Close all iTube windows to activate a waiting update. With persistent sign-in, the first 16 Home items (up to 24 hours) and queue are stored locally encrypted with the login key and cleared on logout. The preview appears while reconnecting. Fresh feeds and playback require a network connection.
+
 ### Player gestures
 
 The player prefers the original audio track for videos and Shorts. Open the gear and select **Audio track** to switch for the current video. The selector appears when the stream exposes multiple tracks. If the original cannot be identified, the stream default stays selected.

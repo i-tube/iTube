@@ -31,7 +31,9 @@ export async function connect() {
       const headers = Object.fromEntries(new Headers(init?.headers));
       const method =
         init?.method || (input instanceof Request ? input.method : "GET");
-      const feed = /\/(browse|search)$/.test(url.pathname);
+      const feed =
+        url.hostname === "www.youtube.com" &&
+        /\/(browse|search)$/.test(url.pathname);
       if (feed) {
         cancelFeed();
         feedRequest = new AbortController();
@@ -336,5 +338,19 @@ export async function direct(yt: Client, id: string) {
     (f) => f.has_audio && f.is_original && f.audio_track,
   );
   const language = track?.language || track?.audio_track?.id?.split(".")[0];
-  return { url: url.href, language };
+  const audio = info.streaming_data?.adaptive_formats
+    ?.filter(
+      (f) =>
+        f.has_audio &&
+        !f.has_video &&
+        f.mime_type?.startsWith("audio/mp4") &&
+        (f.is_original || !f.audio_track) &&
+        f.url,
+    )
+    .sort((a, b) => b.bitrate - a.bitrate)[0]?.url;
+  const audioURL =
+    audio && /^https:\/\/[\w.-]+\.googlevideo\.com\//.test(audio)
+      ? audio
+      : undefined;
+  return { url: url.href, language, audioURL };
 }
