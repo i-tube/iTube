@@ -75,6 +75,7 @@ test("browser loads authenticated TV feed and points video at CDN", async ({
     });
   });
   await page.goto("/");
+  await expect(page.getByLabel("Refresh", { exact: true })).toBeVisible();
   await page.getByText("Ocean sunset").click({ timeout: 4000 });
   expect(signed).toBe(true);
   await expect(page.locator("video")).toHaveAttribute(
@@ -463,6 +464,8 @@ test("migrates the tab grant, restores after a cold open and clears on logout", 
         },
       });
     }
+    if (path.endsWith("/reel_watch_sequence"))
+      return r.fulfill({ json: { entries: [] } });
     expect(path).toBe("/youtubei/v1/browse");
     expect(headers.authorization).toBe("Bearer refreshed");
     const contents = ["abcdefghijk", "12345678901"].map((videoId) => ({
@@ -599,8 +602,8 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
               items: [
                 {
                   reelItemRenderer: {
-                    videoId: "abcdefghijk",
-                    headline: { simpleText: "Original title" },
+                    videoId: "12345678901",
+                    headline: { simpleText: "Short clip" },
                   },
                 },
               ],
@@ -608,8 +611,10 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
           },
           {
             videoRenderer: {
-              videoId: "12345678901",
-              title: { simpleText: "Regular " + feeds },
+              videoId: feeds === 1 ? "abcdefghijk" : "abcdefghij2",
+              title: {
+                simpleText: feeds === 1 ? "Original title" : "Regular " + feeds,
+              },
             },
           },
         ],
@@ -626,14 +631,15 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
     )
     .toBe(true);
   await expect
-    .poll(() => images.some((u) => u.endsWith("12345678901/maxresdefault.jpg")))
+    .poll(() => images.some((u) => u.endsWith("abcdefghijk/maxresdefault.jpg")))
     .toBe(true);
   await page.getByLabel("Video options").first().click();
   await expect(page.getByText("Original title")).toBeVisible();
   await page.getByText("Show original").click();
   await expect(page.locator("article").first()).toContainText("Original title");
   await page.getByRole("button", { name: "Shorts", exact: true }).click();
-  await expect(page.locator("article")).toHaveCount(1);
+  await expect(page.locator("article")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Short clip" })).toBeVisible();
   await page.getByRole("button", { name: "All", exact: true }).click();
   const swipe = async (distance: number) =>
     page.locator(".grid").evaluate((grid, dy) => {
@@ -656,6 +662,9 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
       send("touchmove", 120 + dy);
       send("touchend", 120 + dy);
     }, distance);
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await expect(page.getByLabel("Refresh", { exact: true })).toBeHidden();
   await swipe(45);
   expect(feeds).toBe(1);
   await swipe(140);
@@ -744,4 +753,87 @@ test.describe("mobile player gestures", () => {
     await send("touchEnd");
     await expect(video).toHaveAttribute("data-fullscreen", "true");
   });
+});
+
+test("Home fills missing Shorts and refreshes repeated recommendations without duplicates", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      "itube-session",
+      JSON.stringify({
+        access_token: "test",
+        refresh_token: "dummy",
+        expiry_date: "2099-01-01",
+      }),
+    ),
+  );
+  await page.route("https://**/*", (r) => r.abort());
+  let batches = 0;
+  const tile = (videoId: string, title: string) => ({
+    videoRenderer: { videoId, title: { simpleText: title } },
+  });
+  const initial = Array.from({ length: 6 }, (_, i) =>
+    tile("1234567890" + i, "Original " + i),
+  );
+  const reel = (videoId: string) => ({
+    command: { reelWatchEndpoint: { videoId } },
+  });
+  await page.route("**/relay", (r) => {
+    const { url, headers, body } = r.request().postDataJSON();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    const { continuation } = JSON.parse(body);
+    if (url.includes("/reel/reel_watch_sequence")) {
+      expect(headers.authorization).toBe("Bearer test");
+      return r.fulfill({
+        json:
+          continuation === "clips"
+            ? { entries: [reel("abcdefghijk"), reel("abcdefghij2")] }
+            : { entries: [reel("abcdefghijk")], continuation: "clips" },
+      });
+    }
+    if (!url.includes("/browse")) return r.fulfill({ json: {} });
+    if (continuation) {
+      expect(continuation).toBe("home-more");
+      batches++;
+      return r.fulfill({
+        json: {
+          contents: [initial[0], tile("abcdefghij3", "Fresh recommendation")],
+        },
+      });
+    }
+    return r.fulfill({
+      json: {
+        contents: {
+          sectionListRenderer: {
+            contents: initial,
+            continuations: [
+              { nextContinuationData: { continuation: "home-more" } },
+            ],
+          },
+        },
+      },
+    });
+  });
+  await page.goto("/");
+  await expect(page.locator(".shortRow button")).toHaveCount(2);
+  await page.getByRole("button", { name: "Shorts", exact: true }).click();
+  await expect(page.locator(".shortGrid button")).toHaveCount(2);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.locator("article").first()).toContainText(
+    "Fresh recommendation",
+  );
+  await expect(page.locator("article")).toHaveCount(7);
+  expect(batches).toBe(1);
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(
+    page.getByText("No new recommendations right now."),
+  ).toBeVisible();
+  await expect(page.locator("article").first()).toContainText(
+    "Fresh recommendation",
+  );
 });

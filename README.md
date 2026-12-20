@@ -7,7 +7,7 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 1. Open the protected site in Safari, then use Share → Add to Home Screen for standalone mode. Sign in inside the installed app because Safari and standalone storage can be separate.
 2. Select **Sign in to YouTube**. Copy the device code and open Google, approve only the code you requested, then close the Google tab. If Safari blocks clipboard access or a popup, use the manual link.
 3. Browse Home, Subscriptions, History or You. Find a video with Search, tap a channel, or open a card’s menu to share or save. Watch later and Liked videos read YouTube lists. Saved is local to this device.
-4. Pull down at the top of a feed to refresh. Shorts stay in the feed and have their own filter. Cards request 720p thumbnails and fall back to smaller images on older uploads.
+4. Pull down at the top of a feed to refresh or use the refresh button with a mouse. When Home repeats recommendations, iTube checks one more batch and moves unseen results to the top. Home displays a portrait Shorts shelf and a Shorts filter. If Home lacks Shorts, iTube requests YouTube’s Shorts sequence. Subscriptions only shows Shorts from that feed. Cards request 720p thumbnails and fall back to smaller images on older uploads.
 5. Swipe down on the video or tap the down arrow to keep watching in the mini-player. Tap the waveform for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. Account actions depend on YouTube accepting the TV session.
 
 ### Player gestures

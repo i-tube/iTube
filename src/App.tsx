@@ -1,3 +1,4 @@
+import { Shorts } from "./Shorts";
 import { Pull } from "./Pull";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -70,6 +71,8 @@ function Feed({
   const [page, set] = useState(() => cache.get(key));
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
+  const [generation, renew] = useState(0);
+  const [unchanged, same] = useState(false);
   const [manual, pause] = useState(false);
   const [filter, choose] = useState("All");
   const end = useRef<HTMLButtonElement>(null);
@@ -85,9 +88,39 @@ function Feed({
     loading.current = true;
     wait(true);
     fail(false);
+    same(false);
     try {
       const next = await browse(user, tab, arg, prev?.token);
       if (seq !== current.current) return;
+      if (!prev && tab === "Home" && page?.items.length) {
+        const seen = new Set(page.items.map((v) => v.id));
+        const fresh = (v: Video) => !seen.has(v.id);
+        // Keep Home responsive even if a repeated first page has a stale continuation.
+        if (
+          !next.items
+            .filter((v) => !v.short)
+            .slice(0, 5)
+            .some(fresh) &&
+          (page.token || next.token)
+        ) {
+          const token = page.token || next.token;
+          const batch = await browse(user, tab, arg, token).catch(() => null);
+          if (seq !== current.current) return;
+          if (batch?.items.some(fresh)) {
+            next.items.push(...batch.items, ...page.items);
+            next.token = batch.token === token ? "" : batch.token;
+          }
+        }
+        if (!next.items.some(fresh)) {
+          same(true);
+          renew((n) => n + 1);
+          return;
+        }
+        next.items = [
+          ...next.items.filter(fresh),
+          ...next.items.filter((v) => !fresh(v)),
+        ];
+      }
       const unique = new Map(prev?.items.map((c) => [c.id, c]));
       next.items.forEach((c) => unique.set(c.id, c));
       pause(unique.size === (prev?.items.length || 0));
@@ -95,6 +128,7 @@ function Feed({
       next.items = [...unique.values()];
       if (cache.size >= 12 && !cache.has(key))
         cache.delete(cache.keys().next().value!);
+      if (!prev) renew((n) => n + 1);
       cache.set(key, next);
       set(next);
     } catch {
@@ -218,7 +252,11 @@ function Feed({
       </section>
     );
   const items = local ? saved : page?.items || [];
-  const list = items.filter(
+  const shelf =
+    tab === "Home" && !!page && (filter === "All" || filter === "Shorts");
+  const clips = shelf ? items.filter((v) => v.short) : [];
+  const onlyShorts = shelf && filter === "Shorts";
+  const list = (shelf ? items.filter((v) => !v.short) : items).filter(
     (v) =>
       filter === "All" ||
       (filter === "Shorts"
@@ -248,7 +286,20 @@ function Feed({
         </div>
       )}
       {remote && <Pull busy={busy} refresh={() => load()} />}
+      {unchanged && !onlyShorts && (
+        <p role="status" className="feedNote">
+          No new recommendations right now.
+        </p>
+      )}
       <div className="grid">
+        {shelf && (
+          <Shorts
+            key={generation}
+            embedded={clips}
+            visible={visible}
+            expanded={onlyShorts}
+          />
+        )}
         {list.map((v) => (
           <Card key={v.id} video={v} />
         ))}
@@ -256,7 +307,7 @@ function Feed({
           !items.length &&
           [1, 2, 3].map((i) => <div key={i} className="skeleton" />)}
       </div>
-      {!busy && !error && !list.length && (
+      {!busy && !error && !list.length && !onlyShorts && !clips.length && (
         <p className="empty">
           {local
             ? "Save videos from the ⋮ menu to find them here."
@@ -270,7 +321,7 @@ function Feed({
           Couldn’t load videos. Reload the page if your session expired.
         </p>
       )}
-      {(error || page?.token) && (
+      {(error || (page?.token && (!onlyShorts || clips.length > 0))) && (
         <button
           className="more"
           ref={end}
@@ -471,6 +522,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                 <div className="actions">
                   {tab !== "You" && tab !== "Saved" && (
                     <button
+                      className="feed-refresh"
                       aria-label="Refresh"
                       onClick={() => {
                         window.scrollTo(0, 0);
