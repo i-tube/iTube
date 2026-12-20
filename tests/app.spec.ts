@@ -394,6 +394,11 @@ async function fixture(page: Page, mode: string, advanced = false) {
             baseUrl: "https://s.youtube.com/api/stats/playback",
           },
         },
+        storyboards: {
+          playerStoryboardSpecRenderer: {
+            spec: "https://i.ytimg.com/sb/abcdefghijk/storyboard3_L$L/$N.jpg|160#90#200#5#5#1000#M$M#signed",
+          },
+        },
         videoDetails: { videoId: "abcdefghijk", title: "Ocean sunset" },
         streamingData: {
           formats: [],
@@ -1058,6 +1063,46 @@ test.describe("phone navigation", () => {
         });
     };
     await expect.poll(() => clients).toEqual(["VISIONOS"]);
+    const clip = page.locator("video");
+    await clip.evaluate(
+      (v) => Object.defineProperty(v, "duration", { value: 25 }) && undefined,
+    );
+    await clip.dispatchEvent("loadedmetadata");
+    await clip.dispatchEvent("waiting");
+    await expect(page.getByLabel("Loading Short")).toBeVisible();
+    await expect(page.getByText("Buffering…")).toHaveCount(0);
+    await expect(page.locator(".shortActions button").first()).toHaveCSS(
+      "color",
+      "rgb(255, 255, 255)",
+    );
+    const rail = await page.locator(".rail").boundingBox(),
+      dock = await page.locator(".reel .dock").boundingBox();
+    expect(rail!.y + rail!.height).toBeLessThanOrEqual(dock!.y + dock!.height);
+    await clip.dispatchEvent("playing");
+    await page.touchscreen.tap(155, 380);
+    await expect(page.locator(".tapFlash")).toBeVisible();
+    await expect(page.locator(".tapFlash")).toHaveCount(0);
+    await clip.evaluate((v) => {
+      Object.defineProperty(v, "paused", { value: true, configurable: true });
+      (v as HTMLVideoElement).play = async () => {
+        if (!v.dataset.retried) {
+          v.dataset.retried = "yes";
+          throw new DOMException("interrupted", "AbortError");
+        }
+        Object.defineProperty(v, "paused", {
+          value: false,
+          configurable: true,
+        });
+        v.dispatchEvent(new Event("playing"));
+      };
+    });
+    await clip.dispatchEvent("pause");
+    await page.touchscreen.tap(155, 380);
+    await expect(page.locator(".tapFlash")).toHaveCount(0);
+    await expect(clip).toHaveJSProperty("paused", false);
+    await expect(
+      page.locator(".reel .transport, .toast, .failure"),
+    ).toHaveCount(0);
     await swipe(480, 165);
     await expect(title).toHaveText("12345678901");
     await page.getByLabel("Playback settings").click();
@@ -1252,4 +1297,81 @@ test("landscape keeps playback and moves the controls above the action bar", asy
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".filmFooter")).toHaveCount(0);
   expect(await el!.evaluate((v) => v.isConnected)).toBe(true);
+});
+
+test("dragging previews frames, fine seeks and commits once on release", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Off");
+  await tick(10);
+  const input = page.getByLabel("Seek", { exact: true });
+  const r = (await input.boundingBox())!;
+  const y = r.y + r.height / 2;
+  await page.mouse.move(r.x + r.width / 2, y);
+  await page.mouse.down();
+  await expect(page.locator(".scrub")).toContainText("1:40");
+  await expect(page.locator(".storyFrame img")).toHaveAttribute(
+    "src",
+    /M4.jpg/,
+  );
+  await page.mouse.move(r.x + r.width * 0.75, y - 55);
+  await expect(page.locator(".scrub")).toContainText("1:45 · Fine");
+  await expect(page.locator("video")).toHaveJSProperty("currentTime", 10);
+  await page.mouse.up();
+  await expect(page.locator("video")).toHaveJSProperty("currentTime", 105);
+  await expect(page.locator(".scrub")).toHaveCount(0);
+});
+test("sleep timer blocks queue advancement and can be cancelled", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  await page.getByLabel("Minimize").click();
+  await page
+    .locator("article")
+    .filter({ hasText: "Lake" })
+    .getByLabel("Video options")
+    .click();
+  await page.getByText("Add to queue").click();
+  await page.getByLabel("Expand player").press("Enter");
+  await page.getByLabel("Playback settings").click();
+  const timer = page.getByLabel("Sleep timer");
+  await timer.selectOption("15");
+  await expect(timer).toHaveValue("active");
+  await timer.selectOption("0");
+  await timer.selectOption("-1");
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.locator("video").dispatchEvent("ended");
+  await expect(page.locator(".nextQueued")).toContainText("Lake");
+  await page.getByLabel("Playback settings").click();
+  await expect(timer).toHaveValue("0");
+});
+test("pinch fills the player and landscape swipe opens recommendations", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  await page.setViewportSize({ width: 852, height: 393 });
+  await expect(page.locator(".filmTitle")).toBeVisible();
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  async function send(
+    type: "touchStart" | "touchMove" | "touchEnd",
+    ...points: number[][]
+  ) {
+    await touch.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+  }
+  await send("touchStart", [310, 150], [540, 150]);
+  await send("touchMove", [200, 150], [650, 150]);
+  await send("touchEnd");
+  await expect(page.locator("video")).toHaveCSS("object-fit", "cover");
+  await send("touchStart", [200, 150], [650, 150]);
+  await send("touchMove", [310, 150], [540, 150]);
+  await send("touchEnd");
+  await expect(page.locator("video")).toHaveCSS("object-fit", "contain");
+  await send("touchStart", [355, 232]);
+  await send("touchMove", [355, 111]);
+  await send("touchEnd");
+  await expect(page.locator(".relatedVideos")).toBeVisible();
 });

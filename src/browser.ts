@@ -352,5 +352,26 @@ export async function direct(yt: Client, id: string) {
     audio && /^https:\/\/[\w.-]+\.googlevideo\.com\//.test(audio)
       ? audio
       : undefined;
-  return { url: url.href, language, audioURL };
+  const boards =
+    info.storyboards && "boards" in info.storyboards
+      ? info.storyboards.boards
+      : [];
+  const board = boards
+    .filter(
+      (b) =>
+        b.type === "vod" &&
+        b.columns > 0 &&
+        b.rows > 0 &&
+        b.thumbnail_count > 0 &&
+        b.thumbnail_width > 0 &&
+        b.thumbnail_height > 0 &&
+        b.template_url.startsWith("https://i.ytimg.com/"),
+    )
+    .at(-1);
+  return {
+    url: url.href,
+    language,
+    audioURL,
+    board: board?.type === "vod" ? board : undefined,
+  };
 }
