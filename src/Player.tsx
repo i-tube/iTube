@@ -146,6 +146,7 @@ export function Player({
     mini,
     minimize,
     expand,
+    close,
     notify,
     () =>
       details?.related.length

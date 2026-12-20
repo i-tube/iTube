@@ -24,6 +24,7 @@ export function useGestures(
   mini: boolean,
   minimize: () => void,
   expand: () => void,
+  close: () => void,
   notify: (s: string) => void,
   more: () => void,
   stepShort?: (step: number) => void,
@@ -33,8 +34,15 @@ export function useGestures(
   const transition = useRef<DOMRect | null>(null);
   const [edge, hide] = useState(0);
   const [fast, speed] = useState(false);
-  const callbacks = useRef({ minimize, expand, notify, more, stepShort });
-  callbacks.current = { minimize, expand, notify, more, stepShort };
+  const callbacks = useRef({
+    minimize,
+    expand,
+    close,
+    notify,
+    more,
+    stepShort,
+  });
+  callbacks.current = { minimize, expand, close, notify, more, stepShort };
   useLayoutEffect(() => {
     const root = dock.current!,
       video = media.current! as Media,
@@ -88,7 +96,10 @@ export function useGestures(
             live ? -width * 0.6 : 8,
             innerWidth - (live ? width * 0.4 : width + 8),
           );
-      const y = clamp(pos.y, top, bottom - (width * 9) / 16);
+      const limit = bottom - (width * 9) / 16;
+      const y = clamp(pos.y, top, live ? innerHeight : limit);
+      root.style.opacity =
+        live && y > limit ? String(Math.max(0.35, 1 - (y - limit) / 160)) : "";
       placed.current = { width, x, y, edge: pos.edge };
       root.style.width = width + "px";
       root.style.left = x + "px";
@@ -264,6 +275,40 @@ export function useGestures(
       if (mini) {
         if (!ignore && dragging && e.type !== "pointercancel") {
           const pos = placed.current!;
+          const pastBottom = pos.y + (pos.width * 9) / 16 - bounds().bottom;
+          if (
+            delta > Math.abs(dx) * 1.25 &&
+            (pastBottom > 48 || (delta > 58 && delta / elapsed > 0.8))
+          ) {
+            video.pause();
+            if (reduced) {
+              callbacks.current.close();
+              return;
+            }
+            root.style.pointerEvents = "none";
+            const exit = root.animate(
+              [
+                { transform: "translateY(0)" },
+                {
+                  transform: "translateY(" + (innerHeight - pos.y) + "px)",
+                  opacity: 0,
+                },
+              ],
+              { duration: 150, easing: "ease-out", fill: "forwards" },
+            );
+            exit.onfinish = () => {
+              if (!signal.signal.aborted) callbacks.current.close();
+            };
+            signal.signal.addEventListener(
+              "abort",
+              () => {
+                exit.cancel();
+                root.style.removeProperty("pointer-events");
+              },
+              { once: true },
+            );
+            return;
+          }
           const flick = Math.abs(dx) > 48 && Math.abs(dx) / elapsed > 0.8;
           const side =
             pos.x < -pos.width * 0.24
@@ -308,6 +353,7 @@ export function useGestures(
     }
     reset();
     if (!mini) {
+      root.style.removeProperty("opacity");
       root.style.removeProperty("top");
       root.style.removeProperty("left");
       root.style.removeProperty("width");

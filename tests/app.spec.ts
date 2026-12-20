@@ -809,6 +809,36 @@ test.describe("mobile player gestures", () => {
     await expect(page.locator(".watch")).toBeVisible();
     expect(await video!.evaluate((v) => v.isConnected)).toBe(true);
   });
+  test("mini player snaps back after a short pull and closes on downward swipe", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    await page.getByLabel("Minimize").click();
+    const mini = page.locator(".mini .dock");
+    await expect(mini).toBeVisible();
+    await page.waitForTimeout(280);
+    const touch = await page.context().newCDPSession(page);
+    async function drag(distance: number) {
+      const box = (await mini.boundingBox())!;
+      const x = box.x + box.width / 2,
+        y = box.y + box.height / 2;
+      for (const [type, cy] of [
+        ["touchStart", y],
+        ["touchMove", y + distance],
+        ["touchEnd", 0],
+      ] as const) {
+        await touch.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: cy ? [{ x, y: cy }] : [],
+        });
+      }
+    }
+    await drag(24);
+    await expect(mini).toHaveCSS("opacity", "1");
+    await drag(82);
+    await expect(page.locator("video,audio,.mini")).toHaveCount(0);
+    await expect(page.locator("article").first()).toBeVisible();
+  });
   test("hold plays at 2x temporarily and swiping up requests fullscreen", async ({
     page,
   }) => {
