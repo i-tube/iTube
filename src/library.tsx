@@ -1,3 +1,4 @@
+import { cachedLogo, loadLogo } from "./logos";
 import {
   createContext,
   useContext,
@@ -47,7 +48,7 @@ export const Context = createContext<{
   setMode: (mode: SkipMode) => void;
 }>(null!);
 export function Avatar({ name, url }: { name: string; url?: string }) {
-  const [broken, set] = useState(false);
+  const [broken, set] = useState<string>();
   return (
     <span
       aria-hidden
@@ -57,8 +58,8 @@ export function Avatar({ name, url }: { name: string; url?: string }) {
           "hsl(" + (((name.charCodeAt(0) || 0) * 43) % 360) + " 43% 38%)",
       }}
     >
-      {url && !broken ? (
-        <img alt="" src={url} onError={() => set(true)} />
+      {url && broken !== url ? (
+        <img alt="" src={url} onError={() => set(url)} />
       ) : (
         Array.from(name)[0] || <Play size={16} />
       )}
@@ -69,8 +70,35 @@ export function Card({ video: v }: { video: Video }) {
   const { play, menu, channel } = useContext(Context);
   const [quality, set] = useState("hqdefault");
   const pct = progress(v);
+  const card = useRef<HTMLElement>(null);
+  const [logo, showLogo] = useState(() => cachedLogo(v));
+  useEffect(() => {
+    if (logo || v.avatar) return;
+    let visible = false,
+      active = true,
+      inFlight = false;
+    const load = () => {
+      if (!visible || !active || inFlight || document.hidden) return;
+      inFlight = true;
+      loadLogo(v, () => active && visible).then((src) => {
+        inFlight = false;
+        if (active && src) showLogo(src);
+      });
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      load();
+    });
+    observer.observe(card.current!);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      active = false;
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [v, logo]);
   return (
-    <article>
+    <article ref={card}>
       <button className="card" onClick={() => play(v)}>
         <div className="thumb">
           {quality ? (
@@ -102,7 +130,7 @@ export function Card({ video: v }: { video: Video }) {
           disabled={!v.channel && !v.by}
           onClick={() => channel(v)}
         >
-          <Avatar name={v.by} url={v.avatar} />
+          <Avatar name={v.by} url={v.avatar || logo} />
         </button>
         <button aria-label="Video options" onClick={() => menu(v)}>
           <EllipsisVertical size={19} />

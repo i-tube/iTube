@@ -1,3 +1,4 @@
+import { imageUrl } from "./logos";
 import { Innertube, Log } from "youtubei.js/web";
 Log.setLevel();
 export type Video = {
@@ -130,10 +131,11 @@ export function videos(data: unknown) {
       stats,
       channel: field(v, "browseId") || "",
       duration: duration || badge,
-      avatar: avatar(
-        field(v, "channelThumbnailSupportedRenderers") ||
-          field(v, "avatarViewModel"),
-      ),
+      avatar:
+        avatar(v.channelThumbnail) ||
+        avatar(v.channelThumbnailSupportedRenderers) ||
+        avatar(field(v, "avatarViewModel")) ||
+        avatar(field(v, "authorThumbnail")),
       live:
         field(v, "thumbnailOverlayTimeStatusRenderer")?.style === "LIVE" ||
         duration === "LIVE",
@@ -144,11 +146,14 @@ export function videos(data: unknown) {
   return [...out.values()];
 }
 function avatar(node: any) {
-  const src = field(node, "url");
-  return typeof src === "string" &&
-    /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(src)
-    ? src
-    : undefined;
+  const images = node?.thumbnails || node?.image?.sources;
+  if (Array.isArray(images)) {
+    const best = images.find((i) => i.width >= 80);
+    return (
+      imageUrl(best?.url) || images.map((i) => imageUrl(i.url)).find(Boolean)
+    );
+  }
+  return imageUrl(field(node, "url"));
 }
 export const feeds = {
   Home: "FEwhat_to_watch",

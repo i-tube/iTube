@@ -4,17 +4,7 @@ import { App } from "./App";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
-const account = connect();
-void account.catch(() => {});
-const credentials = "itube-session";
-function remember(yt: Client) {
-  try {
-    sessionStorage.setItem(
-      credentials,
-      JSON.stringify(yt.session.oauth.oauth2_tokens),
-    );
-  } catch {}
-}
+import { savedGrant, remember, forget } from "./session";
 type Activation = Awaited<
   ReturnType<Client["session"]["oauth"]["getDeviceAndUserCode"]>
 >;
@@ -82,14 +72,17 @@ function ActivationCard({ request }: { request: Activation }) {
 function Root() {
   const [user, login] = useState<Client>();
   const [code, prompt] = useState<Activation>();
-  const [busy, wait] = useState(() => !!sessionStorage.getItem(credentials));
+  const [busy, wait] = useState(true);
+  const [failedRestore, failed] = useState(false);
+  const [temporary, temp] = useState(false);
   const [message, say] = useState("");
-  async function signIn(saved?: string) {
+  async function signIn(saved?: Awaited<ReturnType<typeof savedGrant>>) {
+    failed(false);
     wait(true);
     say("Connecting to YouTube…");
     try {
-      const yt = await account;
-      yt.session.on("update-credentials", () => remember(yt));
+      const yt = await connect();
+
       const pending = !saved && restore();
       if (pending) {
         prompt(pending);
@@ -119,33 +112,54 @@ function Root() {
             prompt(request);
             say("");
           });
-        await yt.session.signIn(saved ? JSON.parse(saved) : undefined);
+        await yt.session.signIn(saved);
       }
-      remember(yt);
+      temp(!(await remember(yt)));
+      yt.session.on("update-credentials", () => {
+        void remember(yt)
+          .then((ok) => temp(!ok))
+          .catch(() => temp(true));
+      });
       login(yt);
       say("");
     } catch {
-      sessionStorage.removeItem(credentials);
-      say("Could not sign in. Reload and try again.");
+      failed(!!saved);
+      say(
+        saved
+          ? "Couldn’t restore your session. Check your connection and retry, or sign in again."
+          : "Could not sign in. Try again.",
+      );
     } finally {
       sessionStorage.removeItem(pendingKey);
       prompt(undefined);
       wait(false);
     }
   }
+  async function restoreLogin() {
+    wait(true);
+    try {
+      const saved = await savedGrant();
+      if (saved || restore()) await signIn(saved);
+      else wait(false);
+    } catch {
+      failed(true);
+      say("Couldn’t read this device’s saved sign-in.");
+      wait(false);
+    }
+  }
   useEffect(() => {
-    const saved = sessionStorage.getItem(credentials);
-    if (saved || restore()) void signIn(saved || undefined);
+    void restoreLogin();
   }, []);
   if (user)
     return (
-      <App
-        user={user}
-        logout={() => {
-          sessionStorage.removeItem(credentials);
-          location.replace(location.pathname);
-        }}
-      />
+      <>
+        <App user={user} logout={forget} />
+        {temporary && (
+          <button className="toast" onClick={() => temp(false)}>
+            Storage unavailable. Signed in for this tab only. ×
+          </button>
+        )}
+      </>
     );
   return (
     <main className="welcome">
@@ -163,6 +177,11 @@ function Root() {
             browse your subscriptions.
           </p>
         )}
+        {!busy && failedRestore && (
+          <button className="connect" onClick={restoreLogin}>
+            Retry saved sign-in
+          </button>
+        )}
         {!busy && (
           <button className="connect" onClick={() => signIn()}>
             Sign in to YouTube
@@ -171,7 +190,8 @@ function Root() {
         {message && <p role="status">{message}</p>}
         <small>
           Approve only the code shown here. Your sign-in passes through this
-          server and stays in this browser session.
+          server and stays on this device until you sign out or clear website
+          data.
         </small>
       </section>
     </main>
