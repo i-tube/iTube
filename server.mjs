@@ -1,5 +1,8 @@
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { pipeline } from "node:stream/promises";
+import { createBrotliCompress, createGzip, constants } from "node:zlib";
+import { readdir, readFile } from "node:fs/promises";
 import { extname } from "node:path";
 const mime = {
   ".html": "text/html",
@@ -9,6 +12,71 @@ const mime = {
   ".svg": "image/svg+xml",
   ".webmanifest": "application/manifest+json",
 };
+const files = new Map();
+for (const name of await readdir("dist", { recursive: true })) {
+  const type = mime[extname(name)];
+  if (!type) continue;
+  const path = "dist/" + name;
+  const identity = await readFile(path);
+  const etag =
+    'W/"' + createHash("sha256").update(identity).digest("base64url") + '"';
+  const variants = { identity };
+  if (type !== "image/png") {
+    variants.br = await readFile(path + ".br");
+    variants.gzip = await readFile(path + ".gz");
+  }
+  const cache = /^assets\/[\w-]+-[\w-]{8,}\.(js|css)$/.test(name)
+    ? "public, max-age=31536000, immutable"
+    : type === "text/html"
+      ? "public, no-cache, must-revalidate"
+      : type === "application/manifest+json"
+        ? "public, max-age=300, must-revalidate"
+        : "public, max-age=86400";
+  files.set("/" + name, { type, etag, cache, variants });
+}
+function encoding(req, available) {
+  const weights = new Map();
+  for (const part of (req.headers["accept-encoding"] || "")
+    .toLowerCase()
+    .split(",")) {
+    const [name, quality] = part.trim().split(/\s*;\s*q=/);
+    weights.set(name, quality === undefined ? 1 : Number(quality));
+  }
+  let result = null,
+    best = 0;
+  for (const name of available) {
+    const q = weights.get(name) ?? weights.get("*") ?? 0;
+    if (q > best && q <= 1) {
+      result = name;
+      best = q;
+    }
+  }
+  if (!result && !weights.has("identity") && weights.get("*") !== 0)
+    return "identity";
+  return result;
+}
+function serve(req, res, file) {
+  const { type, etag, cache, variants } = file;
+  const format = encoding(
+    req,
+    ["br", "gzip", "identity"].filter((key) => key in variants),
+  );
+  if (!format) return res.writeHead(406).end();
+  res.setHeader("Content-Type", type);
+  res.setHeader("Cache-Control", cache);
+  res.setHeader("ETag", etag);
+  if (variants.br) res.setHeader("Vary", "Accept-Encoding");
+  if (format !== "identity") res.setHeader("Content-Encoding", format);
+  const tags = req.headers["if-none-match"]?.split(/\s*,\s*/);
+  if (
+    tags?.includes(etag) ||
+    tags?.includes("*") ||
+    tags?.includes(etag.slice(2))
+  )
+    return res.writeHead(304).end();
+  res.setHeader("Content-Length", variants[format].length);
+  res.end(req.method === "HEAD" ? undefined : variants[format]);
+}
 const allowed = new Map([
   ["/tv", "GET"],
   ["/sw.js_data", "GET"],
@@ -44,10 +112,20 @@ async function relay(req, res) {
     if (size > 65536) return res.writeHead(413).end();
     chunks.push(part);
   }
-  const { url, method, headers, body } = JSON.parse(
-    Buffer.concat(chunks).toString(),
-  );
-  const u = new URL(url);
+  let input, u;
+  try {
+    input = JSON.parse(Buffer.concat(chunks).toString());
+    u = new URL(input.url);
+  } catch {
+    return res.writeHead(400).end();
+  }
+  const { method, headers = {}, body } = input;
+  if (
+    !headers ||
+    typeof headers !== "object" ||
+    (body != null && typeof body !== "string")
+  )
+    return res.writeHead(400).end();
   const script = /^\/s\/_\/kabuki\/_\/js\/[\w.,=/+-]+$/.test(u.pathname);
   if (
     u.origin !== "https://www.youtube.com" ||
@@ -83,15 +161,37 @@ async function relay(req, res) {
     if (headers["x-youtube-client-name"] === "7")
       upstream.set("user-agent", tv);
   }
+  // Avoid compression of credential responses and transformations at the edge.
+  const credentials = u.pathname.startsWith("/o/oauth2/");
+  if (credentials)
+    res.setHeader("Cache-Control", "private, no-store, no-transform");
+  const format = encoding(
+    req,
+    credentials ? ["identity"] : ["br", "gzip", "identity"],
+  );
+  if (!format) return res.writeHead(406).end();
+  const controller = new AbortController();
+  res.once("close", () => controller.abort());
   const r = await fetch(u, {
     method,
     headers: upstream,
     body: method === "POST" ? body : undefined,
     redirect: "error",
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
   });
-  res.writeHead(r.status, { "content-type": "application/json" });
-  res.end(Buffer.from(await r.arrayBuffer()));
+  res.statusCode = r.status;
+  res.setHeader("Content-Type", "application/json");
+  if (!r.body) return res.end();
+  res.setHeader("Vary", "Accept-Encoding");
+  if (format === "identity") return pipeline(r.body, res);
+  res.setHeader("Content-Encoding", format);
+  const compress =
+    format === "br"
+      ? createBrotliCompress({
+          params: { [constants.BROTLI_PARAM_QUALITY]: 3 },
+        })
+      : createGzip({ level: 3 });
+  await pipeline(r.body, compress, res);
 }
 createServer(async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
@@ -102,17 +202,15 @@ createServer(async (req, res) => {
     "default-src 'self'; connect-src 'self' https://sponsor.ajay.app https://*.googlevideo.com; worker-src 'self' blob:; img-src 'self' https://dearrow-thumb.ajay.app https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; media-src blob: https://*.googlevideo.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
   );
   try {
-    if (req.url === "/relay") return await relay(req, res);
-    const file = req.url === "/" ? "/index.html" : req.url;
-    if (
-      req.method !== "GET" ||
-      !/^\/(assets\/)?[\w-]+\.[a-z]+$/.test(file) ||
-      !Object.hasOwn(mime, extname(file))
-    )
+    const path = req.url.split("?", 1)[0];
+    if (path === "/relay" && req.url === path) return await relay(req, res);
+    const file = files.get(path === "/" ? "/index.html" : path);
+    if (!file || !["GET", "HEAD"].includes(req.method))
       return res.writeHead(404).end();
-    const data = await readFile("dist" + file);
-    res.writeHead(200, { "content-type": mime[extname(file)] }).end(data);
+    serve(req, res, file);
   } catch {
-    res.writeHead(req.url === "/relay" ? 502 : 404).end();
+    if (res.headersSent || res.destroyed) return res.destroy();
+    res.removeHeader("Content-Encoding");
+    res.writeHead(502).end();
   }
 }).listen(Number(process.env.PORT || 8080), process.env.HOST || "127.0.0.1");

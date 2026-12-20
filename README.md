@@ -4,7 +4,7 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 
 ## Use
 
-1. Open the protected site in Safari, then use Share → Add to Home Screen for standalone mode. Sign in inside the installed app because Safari and standalone storage can be separate.
+1. Open the site in Safari, then use Share → Add to Home Screen for standalone mode. Sign in inside the installed app because Safari and standalone storage can be separate.
 2. Select **Sign in to YouTube**. Copy the device code and open Google, approve only the code you requested, then close the Google tab. If Safari blocks clipboard access or a popup, use the manual link.
 3. Browse Home, Subscriptions, History or You. Find a video with Search, tap a channel, or open a card’s menu to share or save. Watch later and Liked videos read YouTube lists. Saved is local to this device.
 4. Pull down at the top of a feed to refresh or use the refresh button with a mouse. When Home repeats recommendations, iTube checks one more batch and moves unseen results to the top. Home displays a portrait Shorts shelf and a Shorts filter. If Home lacks Shorts, iTube requests YouTube’s Shorts sequence. Subscriptions only shows Shorts from that feed. Cards request 720p thumbnails and fall back to smaller images on older uploads.
@@ -29,9 +29,11 @@ Both community APIs receive a four-character SHA-256 prefix of the video ID and 
 
 ## Hosting
 
-Build the Dockerfile and serve its port 8080 behind HTTPS and private authentication covering **all paths**, including POST /relay. For local development use Node 24, `npm ci` and `npm run dev` on localhost:8080. The relay has no built-in access control. Restrict access to trusted users. Never log request bodies or cache relay traffic. The server sees tokens in transit. It stores no user state.
+Build the Dockerfile and serve its port 8080 behind HTTPS. For local development use Node 24, `npm ci` and `npm run dev` on localhost:8080. The relay has no built-in access control. On a public deployment, anyone can use the permitted YouTube endpoints through your IP address. Rate-limit requests at the ingress and use a trusted TLS provider. Never log request bodies or cache relay traffic. The server sees tokens in transit. It stores no user state.
 
-iTube keeps the YouTube grant on this device across launches. A non-exportable Web Crypto key and the encrypted grant live in IndexedDB. Code running on the app origin can still use the key. If durable storage is unavailable, the app warns you and uses tab storage. Clearing website data, storage eviction or Google revocation can require another sign-in. Settings → Sign out clears the local grant without revoking it at Google. Keycloak sessions are independent.
+The production build precompresses text files with Brotli and gzip. Hashed bundles are immutable for one year. The HTML shell revalidates using an ETag. Icons and the web manifest have shorter lifetimes. Keep the CDN configured to respect origin headers, bypass /relay and preserve OAuth responses without transformations. A TLS-terminating CDN can see the relay traffic.
+
+iTube keeps the YouTube grant on this device across launches. A non-exportable Web Crypto key and the encrypted grant live in IndexedDB. Code running on the app origin can still use the key. If durable storage is unavailable, the app warns you and uses tab storage. Clearing website data, storage eviction or Google revocation can require another sign-in. Settings → Sign out clears the local grant without revoking it at Google.
 
 Visible cards without a logo use an anonymous YouTube owner lookup through the relay. The browser caches logo URLs by channel for seven days. Initials remain a fallback.
 
