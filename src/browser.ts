@@ -263,6 +263,7 @@ export async function watch(yt: Client, id: string) {
     description: label(desc?.descriptionBodyText),
     chapters: chapters(data, id, label(desc?.descriptionBodyText)),
     comment: label(entry?.contentText),
+    commentAvatar: avatar(entry?.authorThumbnail),
     count: label(entry?.commentCount),
     comments: field(data, "reloadContinuationData")?.continuation as
       string | undefined,

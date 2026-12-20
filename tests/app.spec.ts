@@ -402,7 +402,7 @@ test("Off sends no sponsor requests and playback reports watch progress", async 
   for (let t = 1; t <= 12; t++) expect(await tick(t)).toBe(t);
   await expect.poll(() => stats.writes).toBe(2);
   expect(stats.lookups).toBe(0);
-  await page.getByText("Save", { exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByLabel("Minimize").click();
   await page.getByRole("button", { name: "You", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(1);
@@ -819,9 +819,9 @@ test("Home fills missing Shorts and refreshes repeated recommendations without d
     });
   });
   await page.goto("/");
-  await expect(page.locator(".shortRow button")).toHaveCount(2);
+  await expect(page.locator(".shortRow .clipOpen")).toHaveCount(2);
   await page.getByRole("button", { name: "Shorts", exact: true }).click();
-  await expect(page.locator(".shortGrid button")).toHaveCount(2);
+  await expect(page.locator(".shortGrid .clipOpen")).toHaveCount(2);
   await page.getByRole("button", { name: "All", exact: true }).click();
   await page.getByLabel("Refresh", { exact: true }).click();
   await expect(page.locator("article").first()).toContainText(
@@ -836,4 +836,147 @@ test("Home fills missing Shorts and refreshes repeated recommendations without d
   await expect(page.locator("article").first()).toContainText(
     "Fresh recommendation",
   );
+});
+
+test.describe("phone navigation", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("Shorts gestures switch clips and return to the feed, search keeps previews and You shows the selected profile", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        "itube-session",
+        JSON.stringify({
+          access_token: "test",
+          refresh_token: "dummy",
+          expiry_date: "2099-01-01",
+        }),
+      );
+      HTMLMediaElement.prototype.canPlayType = () => "probably";
+      Object.defineProperty(HTMLMediaElement.prototype, "src", { set() {} });
+      HTMLMediaElement.prototype.play = async function () {
+        this.dispatchEvent(new Event("playing"));
+      };
+    });
+    await page.route("https://**/*", (r) => r.abort());
+    await page.route("**/relay", (r) => {
+      const { url, body, headers } = r.request().postDataJSON();
+      if (url.includes("sw.js_data"))
+        return r.fulfill({
+          body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+        });
+      const req = JSON.parse(body);
+      if (url.includes("/account/accounts_list")) {
+        expect(headers.authorization).toBe("Bearer test");
+        return r.fulfill({
+          json: {
+            contents: [
+              {
+                accountSectionListRenderer: {
+                  contents: [
+                    {
+                      accountItemSectionRenderer: {
+                        contents: [
+                          {
+                            accountItem: {
+                              isSelected: true,
+                              accountName: { simpleText: "Sample channel" },
+                              channelHandle: { simpleText: "@sample" },
+                              accountPhoto: { thumbnails: [] },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes("/browse") || url.includes("/search"))
+        return r.fulfill({
+          json: {
+            contents: [
+              {
+                shelfRenderer: {
+                  tvhtml5ShelfRendererType:
+                    "TVHTML5_SHELF_RENDERER_TYPE_SHORTS",
+                  content: {
+                    horizontalListRenderer: {
+                      items: ["abcdefghijk", "12345678901"].map((id, i) => ({
+                        tileRenderer: {
+                          videoId: id,
+                          metadata: {
+                            tileMetadataRenderer: {
+                              title: { simpleText: "Sample " + i },
+                            },
+                          },
+                        },
+                      })),
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        });
+      if (url.includes("/next"))
+        return r.fulfill({
+          json: {
+            videoMetadataRenderer: { title: { simpleText: req.videoId } },
+          },
+        });
+      if (url.includes("/player"))
+        return r.fulfill({
+          json: {
+            playabilityStatus: { status: "OK" },
+            videoDetails: { videoId: req.videoId, title: "Video" },
+            streamingData: {
+              formats: [],
+              adaptiveFormats: [],
+              hlsManifestUrl: "https://test.googlevideo.com/test.m3u8",
+            },
+          },
+        });
+      return r.fulfill({ json: {} });
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Sample 0" }).click();
+    const title = page.locator(".shortTitle");
+    await expect(title).toHaveText("abcdefghijk");
+    await expect(page.locator("video")).toHaveJSProperty("loop", true);
+    const touch = await page.context().newCDPSession(page);
+    const swipe = async (y: number, to: number) => {
+      for (const [type, cy] of [
+        ["touchStart", y],
+        ["touchMove", to],
+        ["touchEnd", 0],
+      ] as const)
+        await touch.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: cy ? [{ x: 155, y: cy }] : [],
+        });
+    };
+    await swipe(480, 165);
+    await expect(title).toHaveText("12345678901");
+    await swipe(165, 480);
+    await expect(title).toHaveText("abcdefghijk");
+    await page.getByLabel("Back to feed").click();
+    await page.getByLabel("Search", { exact: true }).click();
+    await page.getByLabel("Search YouTube").fill("ocean");
+    await page.getByLabel("Submit search").click();
+    await expect(page.locator("article").first()).toBeVisible();
+    await page.getByLabel("Back", { exact: true }).click();
+    await expect(page.locator(".recent img")).toHaveAttribute(
+      "src",
+      /abcdefghijk/,
+    );
+    await page.getByLabel("Edit ocean").click();
+    await expect(page.getByLabel("Search YouTube")).toHaveValue("ocean");
+    await page.getByRole("button", { name: "You", exact: true }).click();
+    await expect(page.locator(".profile h1")).toHaveText("Sample channel");
+    await expect(page.locator(".historyStrip button")).toHaveCount(2);
+  });
 });

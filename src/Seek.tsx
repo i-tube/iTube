@@ -3,17 +3,34 @@ import { categories, type Marks } from "./sponsor";
 import { clock, type Chapter } from "./chapters";
 
 type Media = RefObject<HTMLVideoElement | null>;
-export function SeekZones({ media, step }: { media: Media; step: number }) {
+export function SeekZones({
+  media,
+  step,
+  single,
+}: {
+  media: Media;
+  step: number;
+  single: () => void;
+}) {
   const last = useRef({ side: 0, at: 0, total: 0 });
   const [flash, set] = useState(0);
-  const timer = useRef(0);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const timer = useRef(0),
+    taps = useRef(0);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      clearTimeout(taps.current);
+    },
+    [],
+  );
   function tap(side: number, keyboard: boolean) {
     const video = media.current!;
     const now = performance.now(),
       prior = last.current;
     const same = side === prior.side && now - prior.at < 360;
+    clearTimeout(taps.current);
     if (!same && !keyboard) {
+      taps.current = window.setTimeout(single, 360);
       last.current = { side, at: now, total: 0 };
       return;
     }

@@ -1,16 +1,18 @@
-import { useContext, useEffect, useState } from "react";
+import { loadLogo, shortTitles } from "./logos";
+import { useContext, useEffect, useState, useRef } from "react";
 import { Context, Thumbnail } from "./library";
 import type { Client, Page, Video } from "./browser";
 
 // The TV sequence normally starts with one Short and a continuation.
-async function sequence(user: Client, previous?: Page): Promise<Page> {
+export async function sequence(user: Client, previous?: Page): Promise<Page> {
   const items = new Map(previous?.items.map((v) => [v.id, v]));
   let token = previous?.token;
   for (let i = 0; i < 2; i++) {
     const result = await user.actions
       .execute("/reel/reel_watch_sequence", {
         client: "TV",
-        ...(token ? { continuation: token } : {}),
+        // YouTube.js ReelSequence with no seed ID, params.number 5 and feature2 25.
+        ...(token ? { continuation: token } : { sequenceParams: "KgIYBVAZ" }),
       })
       .catch((e) => {
         if (items.size && !previous) return null;
@@ -45,6 +47,53 @@ async function sequence(user: Client, previous?: Page): Promise<Page> {
   return { items: [...items.values()], token: token || "" };
 }
 
+function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
+  const { play, menu } = useContext(Context);
+  const ref = useRef<HTMLDivElement>(null);
+  const [title, set] = useState(shortTitles.get(v.id));
+  useEffect(() => {
+    if (v.title !== "Short" || title) return;
+    let active = true;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting || document.hidden) return;
+      observer.disconnect();
+      void loadLogo(v, () => active).then(() => {
+        if (active) set(shortTitles.get(v.id));
+      });
+    });
+    observer.observe(ref.current!);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [v, title]);
+  const clip = title ? { ...v, title } : v;
+  return (
+    <div ref={ref} className="clip">
+      <button
+        className="clipOpen"
+        aria-label={
+          clip.title === "Short" ? "Play Short " + (index + 1) : clip.title
+        }
+        onClick={() => play(clip, queue)}
+      >
+        <Thumbnail
+          id={v.id}
+          alternative={"https://i.ytimg.com/vi/" + v.id + "/frame0.jpg"}
+        />
+        {clip.title !== "Short" && <strong>{clip.title}</strong>}
+      </button>
+      <button
+        aria-label="Short options"
+        className="clipMenu"
+        onClick={() => menu(clip)}
+      >
+        •••
+      </button>
+    </div>
+  );
+}
+
 export function Shorts({
   embedded,
   expanded,
@@ -54,7 +103,7 @@ export function Shorts({
   expanded: boolean;
   visible: boolean;
 }) {
-  const { user, play } = useContext(Context);
+  const { user } = useContext(Context);
   const [page, set] = useState<Page>();
   const [more, load] = useState(false);
   const [error, fail] = useState(false);
@@ -85,18 +134,13 @@ export function Shorts({
     <section className="shortShelf" aria-label="Shorts">
       {!expanded && <h2>Shorts</h2>}
       <div className={expanded ? "shortGrid" : "shortRow"}>
-        {clips.map((v, i) => (
-          <button
+        {(expanded ? clips : clips.slice(0, 4)).map((v, i) => (
+          <Clip
             key={v.id}
-            aria-label={v.title === "Short" ? "Play Short " + (i + 1) : v.title}
-            onClick={() => play(v)}
-          >
-            <Thumbnail
-              id={v.id}
-              alternative={"https://i.ytimg.com/vi/" + v.id + "/frame0.jpg"}
-            />
-            {v.title !== "Short" && <strong>{v.title}</strong>}
-          </button>
+            v={v}
+            index={i}
+            queue={{ items: clips, token: fallback ? page?.token || "" : "" }}
+          />
         ))}
       </div>
       {expanded &&

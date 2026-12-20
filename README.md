@@ -8,13 +8,14 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 2. Select **Sign in to YouTube**. Copy the device code and open Google, approve only the code you requested, then close the Google tab. If Safari blocks clipboard access or a popup, use the manual link.
 3. Browse Home, Subscriptions, History or You. Find a video with Search, tap a channel, or open a card’s menu to share or save. Watch later and Liked videos read YouTube lists. Saved is local to this device.
 4. Pull down at the top of a feed to refresh or use the refresh button with a mouse. When Home repeats recommendations, iTube checks one more batch and moves unseen results to the top. Home displays a portrait Shorts shelf and a Shorts filter. If Home lacks Shorts, iTube requests YouTube’s Shorts sequence. Subscriptions only shows Shorts from that feed. Cards request 720p thumbnails and fall back to smaller images on older uploads.
-5. Swipe down on the video or tap the down arrow to keep watching in the mini-player. Tap the waveform for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. Account actions depend on YouTube accepting the TV session.
+5. Open a Short to swipe vertically through clips. Tap to pause and use the back arrow to return.
+6. Swipe down on the video or tap the down arrow to keep watching in the mini-player. Tap the gear for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. Account actions depend on YouTube accepting the TV session.
 
 ### Player gestures
 
 - Double-tap the left or right side to seek. Additional taps extend the jump. Settings offers 5–60 seconds or Off. Hold the video for temporary 2× playback. Swipe up to request fullscreen.
 - Drag the mini-player to move it. Pinch or double-tap to resize it. Drag it to an edge to tuck it away, tap the edge arrow to bring it back, or tap the video to expand.
-- Tap the chapter name below the timeline to jump between sections. iTube reads YouTube chapter markers and falls back to timestamps in descriptions. Safari controls native fullscreen, where inline gestures and overlays may be unavailable.
+- Tap the chapter name above the timeline to jump between sections. iTube reads YouTube chapter markers and falls back to timestamps in descriptions. Safari controls native fullscreen, where inline gestures and overlays may be unavailable.
 
 ### Community features
 

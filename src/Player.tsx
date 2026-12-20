@@ -1,4 +1,4 @@
-import { useGestures } from "./gestures";
+import { fullscreen, useGestures } from "./gestures";
 import {
   useContext,
   useEffect,
@@ -7,7 +7,19 @@ import {
   useState,
 } from "react";
 import {
-  Activity,
+  ChevronLeft,
+  Heart,
+  MessageSquareText,
+  Search,
+  Settings,
+  Airplay,
+  Captions,
+  SkipBack,
+  SkipForward,
+  Maximize2,
+  Volume2,
+  VolumeX,
+  Ellipsis,
   Bookmark,
   BookmarkCheck,
   ChevronDown,
@@ -15,21 +27,14 @@ import {
   Play,
   RotateCw,
   Share2,
-  ShieldCheck,
   ThumbsDown,
   ThumbsUp,
   X,
 } from "lucide-react";
-import {
-  comments,
-  connect,
-  direct,
-  watch,
-  type Details,
-  type Video,
-} from "./browser";
+import { connect, direct, watch, type Details, type Video } from "./browser";
 import {
   Avatar,
+  Comments,
   Card,
   Context,
   read,
@@ -45,63 +50,28 @@ import { useBranding } from "./branding";
 import { clock } from "./chapters";
 import { SeekZones, Timeline } from "./Seek";
 
-function Comments({ token }: { token: string }) {
-  const { user } = useContext(Context);
-  const [rows, set] = useState<Awaited<ReturnType<typeof comments>>["items"]>(
-    [],
-  );
-  const [next, more] = useState(token);
-  const [loading, busy] = useState(false);
-  const [error, fail] = useState(false);
-  async function load() {
-    busy(true);
-    fail(false);
-    try {
-      const page = await comments(user, next);
-      set((prev) => prev.concat(page.items));
-      more(page.token === next ? "" : page.token);
-    } catch {
-      fail(true);
-    } finally {
-      busy(false);
-    }
-  }
-  useEffect(() => {
-    void load();
-  }, []);
-  return (
-    <div className="comments">
-      {rows.map((r, i) => (
-        <div key={i}>
-          <Avatar name={r.author} url={r.avatar} />
-          <div>
-            <small>
-              {r.author} · {r.age}
-            </small>
-            <p>{r.body}</p>
-          </div>
-        </div>
-      ))}
-      {next ? (
-        <button disabled={loading} className="more" onClick={load}>
-          {loading ? "Loading…" : error ? "Try again" : "More comments"}
-        </button>
-      ) : (
-        !rows.length && <p>No comments available</p>
-      )}
-    </div>
-  );
-}
 type Props = {
+  stepShort: (step: number) => void;
+  search: () => void;
   item: Video;
   mini: boolean;
   minimize: () => void;
   close: () => void;
   expand: () => void;
 };
-export function Player({ item, mini, minimize, close, expand }: Props) {
+export function Player({
+  item,
+  mini,
+  minimize,
+  close,
+  expand,
+  stepShort,
+  search,
+}: Props) {
   const {
     user,
+    play,
+    menu,
     save,
     saved,
     share,
@@ -122,6 +92,7 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
     minimize,
     expand,
     notify,
+    item.short ? stepShort : undefined,
   );
   const [details, set] = useState<Details>();
   const [sheet, show] = useState("");
@@ -148,6 +119,9 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
     let active = true;
     const image = new Image();
     const urls = [
+      item.short
+        ? "https://i.ytimg.com/vi/" + item.id + "/frame0.jpg"
+        : undefined,
       alt.image,
       thumbnail(item.id),
       thumbnail(item.id, 1),
@@ -299,6 +273,7 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
       const t = pos?.time ?? (item.progress * video.duration) / 100;
       if (
         !item.live &&
+        !item.short &&
         Number.isFinite(video.duration) &&
         t >= 10 &&
         t < video.duration - 10
@@ -457,6 +432,42 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
       video.removeEventListener("timeupdate", inspect);
     };
   }, [mode, rules, id, retry]);
+  const [shown, reveal] = useState(true);
+  const [activity, wake] = useState(0);
+  const [autoplay, auto] = useState(() => read("autoplay", false));
+  const [muted, mute] = useState(false);
+  const [cc, caption] = useState<TextTrack>();
+  const [subtitles, display] = useState(false);
+  const miniBar = useRef<HTMLSpanElement>(null);
+  const air = media.current as
+    (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void }) | null;
+  const next = details?.related[0];
+  useEffect(() => {
+    const video = media.current!;
+    function tracks() {
+      const available = Array.from(video.textTracks).filter(
+        (t) => t.kind === "captions" || t.kind === "subtitles",
+      );
+      const selected = available.find((t) => t.mode === "showing");
+      caption(selected || available[0]);
+      display(!!selected);
+    }
+    tracks();
+    const controller = new AbortController();
+    for (const name of ["addtrack", "removetrack", "change"])
+      video.textTracks.addEventListener(name, tracks, {
+        signal: controller.signal,
+      });
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    if (!shown || paused || sheet || mini) return;
+    const t = setTimeout(() => reveal(false), 3200);
+    return () => clearTimeout(t);
+  }, [activity, shown, paused, sheet, mini]);
+  useEffect(() => {
+    reveal(true);
+  }, [paused, mini]);
   function toggle() {
     const el = media.current!;
     if (el.paused)
@@ -497,32 +508,239 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
     }
   }
   return (
-    <div className={mini ? "mini" : "watch"}>
-      <div ref={dock} className={"dock" + (mini && edge ? " tucked" : "")}>
-        {!mini && (
-          <header className="handle">
-            <button aria-label="Minimize" onClick={minimize}>
-              <ChevronDown />
-            </button>
-            <strong>Now playing</strong>
-            <button
-              aria-label="Playback settings"
-              onClick={() => show("Playback")}
-            >
-              <Activity />
-            </button>
-          </header>
-        )}
+    <div className={mini ? "mini" : item.short ? "watch reel" : "watch"}>
+      <div
+        ref={dock}
+        className={
+          "dock" +
+          (mini && edge ? " tucked" : "") +
+          (!mini && !shown && !error ? " quiet" : "")
+        }
+        onPointerDown={() => wake((n) => n + 1)}
+        onPointerMove={(e) => {
+          if (e.pointerType === "mouse") {
+            reveal(true);
+            wake((n) => n + 1);
+          }
+        }}
+        onFocus={(e) => {
+          if (e.target.matches(":focus-visible")) reveal(true);
+        }}
+      >
         <div className={item.short && !mini ? "stage vertical" : "stage"}>
           <video
             ref={media}
-            controls={!mini}
+            loop={!!item.short}
+            muted={muted}
+            onEnded={() => {
+              if (!item.short && autoplay && next && !mini && !document.hidden)
+                play(next);
+            }}
+            onTimeUpdate={(e) => {
+              const el = e.currentTarget;
+              if (
+                miniBar.current &&
+                Number.isFinite(el.duration) &&
+                el.duration
+              )
+                miniBar.current.style.width =
+                  (100 * el.currentTime) / el.duration + "%";
+            }}
+            onVolumeChange={(e) => mute(e.currentTarget.muted)}
+            onClick={() => (item.short ? toggle() : reveal(!shown))}
             playsInline
             preload="auto"
             poster={poster}
           />
-          {!mini && seek > 0 && !error && (
-            <SeekZones media={media} step={seek} />
+          {!mini && item.short && (
+            <>
+              <div className="playerTop">
+                <button aria-label="Back to feed" onClick={minimize}>
+                  <ChevronLeft />
+                </button>
+                <button aria-label="Search" onClick={search}>
+                  <Search />
+                </button>
+                <button
+                  aria-label="Playback settings"
+                  onClick={() => show("Playback")}
+                >
+                  <Settings />
+                </button>
+                <button aria-label="More options" onClick={() => menu(v)}>
+                  <Ellipsis />
+                </button>
+              </div>
+              {paused && !error && (
+                <div className="transport">
+                  <button className="resume" aria-label="Play" onClick={toggle}>
+                    <Play fill="white" />
+                  </button>
+                </div>
+              )}
+              <div className="shortActions">
+                {details && (
+                  <button
+                    aria-label="Like"
+                    disabled={busy}
+                    aria-pressed={details.rating === "LIKE"}
+                    onClick={() => interact("LIKE")}
+                  >
+                    <Heart />
+                    {details.likes || "Like"}
+                  </button>
+                )}
+                {(details?.comments || details?.comment) && (
+                  <button
+                    aria-label="Comments"
+                    onClick={() => show("Comments")}
+                  >
+                    <MessageSquareText />
+                    {details.count || "Comments"}
+                  </button>
+                )}
+                <button onClick={() => save(v)}>
+                  {marked ? <BookmarkCheck /> : <Bookmark />}
+                  {marked ? "Saved" : "Save"}
+                </button>
+                <button onClick={() => share(v)}>
+                  <Share2 />
+                  Share
+                </button>
+                <button
+                  aria-label={muted ? "Unmute" : "Mute"}
+                  onClick={() => mute(!muted)}
+                >
+                  {muted ? <VolumeX /> : <Volume2 />}
+                </button>
+              </div>
+              <div className="shortInfo">
+                <div>
+                  <button className="author" onClick={() => channel(v)}>
+                    <Avatar name={v.by} url={v.avatar} />
+                    <span>{v.by}</span>
+                  </button>
+                  {details?.subscribed !== undefined &&
+                    /^UC[\w-]{22}$/.test(v.channel) && (
+                      <button
+                        className="subscribe"
+                        disabled={busy}
+                        onClick={() => interact("subscribe")}
+                      >
+                        {details.subscribed ? "Subscribed" : "Subscribe"}
+                      </button>
+                    )}
+                </div>
+                <button
+                  className="shortTitle"
+                  onClick={() => show("Description")}
+                >
+                  {v.title}
+                </button>
+              </div>
+            </>
+          )}
+          {!mini && !item.short && (
+            <>
+              <div className="playerTop">
+                <button aria-label="Minimize" onClick={minimize}>
+                  <ChevronDown />
+                </button>
+                {next && (
+                  <button
+                    aria-label="Autoplay next video"
+                    aria-pressed={autoplay}
+                    onClick={() => {
+                      auto(!autoplay);
+                      store("autoplay", !autoplay);
+                      notify(autoplay ? "Autoplay off" : "Autoplay on");
+                    }}
+                  >
+                    <span className="autoSwitch">
+                      {autoplay ? (
+                        <Play size={13} fill="white" />
+                      ) : (
+                        <Pause size={13} fill="white" />
+                      )}
+                    </span>
+                  </button>
+                )}
+                <button
+                  aria-label={muted ? "Unmute" : "Mute"}
+                  onClick={() => mute(!muted)}
+                >
+                  {muted ? <VolumeX /> : <Volume2 />}
+                </button>
+                {air?.webkitShowPlaybackTargetPicker && (
+                  <button
+                    aria-label="AirPlay"
+                    onClick={() => air.webkitShowPlaybackTargetPicker?.()}
+                  >
+                    <Airplay />
+                  </button>
+                )}
+                {cc && (
+                  <button
+                    aria-label="Captions"
+                    aria-pressed={subtitles}
+                    onClick={() => {
+                      cc.mode = subtitles ? "disabled" : "showing";
+                      display(!subtitles);
+                    }}
+                  >
+                    <Captions />
+                  </button>
+                )}
+                <button
+                  aria-label="Playback settings"
+                  onClick={() => show("Playback")}
+                >
+                  <Settings />
+                </button>
+              </div>
+              {!error && (
+                <>
+                  <div className="transport">
+                    <button
+                      aria-label="Restart video"
+                      disabled={item.live}
+                      onClick={() => {
+                        media.current!.currentTime = 0;
+                      }}
+                    >
+                      <SkipBack fill="white" />
+                    </button>
+                    <button
+                      aria-label={paused ? "Play" : "Pause"}
+                      onClick={toggle}
+                    >
+                      {paused ? <Play fill="white" /> : <Pause fill="white" />}
+                    </button>
+                    <button
+                      aria-label="Next video"
+                      disabled={!next}
+                      onClick={() => next && play(next)}
+                    >
+                      <SkipForward fill="white" />
+                    </button>
+                  </div>
+                  <button
+                    className="fullButton"
+                    aria-label="Fullscreen"
+                    onClick={() => fullscreen(media.current!, notify)}
+                  >
+                    <Maximize2 size={20} />
+                  </button>
+                </>
+              )}
+            </>
+          )}
+          {!mini && !item.short && seek > 0 && !error && (
+            <SeekZones
+              media={media}
+              step={seek}
+              single={() => reveal(!shown)}
+            />
           )}
           {fast && !mini && <span className="fast">2× ▶▶</span>}
           {mini ? (
@@ -541,12 +759,7 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
                 Retry
               </button>
             </div>
-          ) : status === "Play" ? (
-            <button className="tap" onClick={toggle}>
-              <Play fill="currentColor" />
-              Play
-            </button>
-          ) : status ? (
+          ) : status && status !== "Play" ? (
             <span role="status" className="status">
               {status}
             </span>
@@ -562,6 +775,7 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
         )}
         {mini && (
           <>
+            <span ref={miniBar} className="miniBar" />
             {edge ? (
               <span className={edge < 0 ? "edge right" : "edge left"}>
                 {edge < 0 ? "›" : "‹"}
@@ -611,26 +825,24 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
           </div>
         )}
       </div>
-      {!mini && (
+      {!mini && !item.short && (
         <>
           <section className="details">
             <button className="title" onClick={() => show("Description")}>
               <h1>{v.title}</h1>
               <small>
-                {details?.stats || v.stats} <b>…more</b>
+                <b>{v.by}</b> {details?.stats || v.stats}{" "}
+                {details?.likes && " · " + details.likes + " likes"}
               </small>
             </button>
-            <div className="row">
+            <div className="tools">
               <button
                 className="author"
+                aria-label={"Channel " + v.by}
                 disabled={!v.by}
                 onClick={() => channel(v)}
               >
                 <Avatar name={v.by} url={v.avatar} />
-                <span>
-                  {v.by}
-                  <small>{details?.subscribers}</small>
-                </span>
               </button>
               {details?.subscribed !== undefined &&
                 /^UC[\w-]{22}$/.test(v.channel) && (
@@ -643,8 +855,6 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
                     {details.subscribed ? "Subscribed" : "Subscribe"}
                   </button>
                 )}
-            </div>
-            <div className="tools">
               {details && (
                 <>
                   <button
@@ -654,7 +864,6 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
                     onClick={() => interact("LIKE")}
                   >
                     <ThumbsUp />
-                    {details.likes || "Like"}
                   </button>
                   <button
                     disabled={busy}
@@ -666,27 +875,30 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
                   </button>
                 </>
               )}
-              <button onClick={() => share(v)}>
+              <button aria-label="Share" onClick={() => share(v)}>
                 <Share2 />
-                Share
               </button>
               <button
+                aria-label={marked ? "Remove from saved" : "Save"}
                 onClick={() =>
                   save({ ...v, title: details?.title || item.title })
                 }
               >
                 {marked ? <BookmarkCheck /> : <Bookmark />}
-                {marked ? "Saved" : "Save"}
               </button>
-              <button onClick={() => show("Playback")}>
-                <ShieldCheck />
-                SponsorBlock
+              <button aria-label="More options" onClick={() => menu(v)}>
+                <Ellipsis />
               </button>
             </div>
             {(details?.comments || details?.comment) && (
               <button className="preview" onClick={() => show("Comments")}>
-                <strong>Comments {details.count}</strong>
-                <span>{details.comment}</span>
+                <strong>Comments</strong> {details.count}
+                <span>
+                  {details.commentAvatar && (
+                    <img src={details.commentAvatar} alt="" />
+                  )}
+                  {details.comment}
+                </span>
               </button>
             )}
           </section>
