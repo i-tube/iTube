@@ -88,6 +88,7 @@ const allowed = new Map([
   ["/youtubei/v1/player", "POST"],
   ["/youtubei/v1/search", "POST"],
   ["/youtubei/v1/next", "POST"],
+  ["/youtubei/v1/comment/create_comment", "POST"],
   ["/youtubei/v1/like/like", "POST"],
   ["/youtubei/v1/like/dislike", "POST"],
   ["/youtubei/v1/like/removelike", "POST"],
@@ -133,6 +134,11 @@ async function relay(req, res) {
     u.password ||
     method !== (script ? "GET" : allowed.get(u.pathname)) ||
     !["GET", "POST"].includes(method)
+  )
+    return res.writeHead(403).end();
+  if (
+    u.pathname === "/youtubei/v1/comment/create_comment" &&
+    !/^Bearer \S+$/i.test(headers.authorization || "")
   )
     return res.writeHead(403).end();
   const upstream = new Headers({

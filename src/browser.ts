@@ -244,6 +244,13 @@ export async function watch(yt: Client, id: string) {
   const likes = field(data, "likeButtonRenderer");
   const entry = field(data, "commentsEntryPointRenderer");
   const desc = field(data, "expandableVideoDescriptionBodyRenderer");
+  const sorts: { title: string; token: string }[] = [];
+  for (const item of field(data, "sortFilterSubMenuRenderer")?.subMenuItems ||
+    []) {
+    const token = item.continuation?.reloadContinuationData?.continuation;
+    if (typeof token === "string" && typeof item.title === "string")
+      sorts.push({ title: item.title, token });
+  }
   return {
     title: label(v?.title),
     by: label(owner?.title),
@@ -264,9 +271,15 @@ export async function watch(yt: Client, id: string) {
     chapters: chapters(data, id, label(desc?.descriptionBodyText)),
     comment: label(entry?.contentText),
     commentAvatar: avatar(entry?.authorThumbnail),
-    count: label(entry?.commentCount),
-    comments: field(data, "reloadContinuationData")?.continuation as
-      string | undefined,
+    count:
+      String(
+        entry?.commentCount?.accessibility?.accessibilityData?.label || "",
+      ).match(/^([\d.,\s]+)\s+comments?$/i)?.[1] || label(entry?.commentCount),
+    sorts,
+    comments:
+      sorts[0]?.token ||
+      (field(data, "reloadContinuationData")?.continuation as
+        string | undefined),
     related: videos(data).filter((x) => x.id !== id),
   };
 }
@@ -276,26 +289,43 @@ export async function comments(yt: Client, token: string) {
     client: "TV",
     continuation: token,
   });
+  if (data.error) throw Error();
   const items: {
+    id: string;
     author: string;
     body: string;
     age: string;
     avatar?: string;
+    likes: string;
+    pinned: string;
+    replyCount: number;
+    replyToken?: string;
+    creator: boolean;
+    liked: boolean;
   }[] = [];
   function visit(n: any) {
     if (!n || typeof n !== "object") return;
     const c = n.commentRenderer;
-    if (c)
+    if (c) {
       items.push({
+        id: c.commentId || "",
         author: label(c.authorText),
         body: label(c.contentText),
         age: label(c.publishedTimeText),
         avatar: avatar(c.authorThumbnail),
+        likes: label(c.voteCount),
+        liked: !!c.isLiked,
+        creator: !!c.authorIsChannelOwner,
+        pinned: label(c.pinnedCommentBadge?.pinnedCommentBadgeRenderer?.label),
+        replyCount: Number(c.replyCount) || 0,
+        replyToken: field(c.detailViewEndpoint, "reloadContinuationData")
+          ?.continuation,
       });
-    else Object.values(n).forEach(visit);
+    } else Object.values(n).forEach(visit);
   }
-  visit(data);
-  return { items, token: continuation(data) };
+  const page = field(data, "itemSectionContinuation");
+  visit(page?.contents || data);
+  return { items, token: continuation(page?.continuations || data) };
 }
 export async function direct(yt: Client, id: string) {
   const info = await yt.getBasicInfo(id, { client: "VISIONOS" });

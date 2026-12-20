@@ -19,6 +19,10 @@ The player prefers the original audio track for videos and Shorts. Open the gear
 - Drag the mini-player to move it. Pinch or double-tap to resize it. Drag it to an edge to tuck it away, tap the edge arrow to bring it back, or tap the video to expand.
 - Tap the chapter name above the timeline to jump between sections. iTube reads YouTube chapter markers and falls back to timestamps in descriptions. Safari controls native fullscreen, where inline gestures and overlays may be unavailable.
 
+### Comments
+
+Select the preview below the player or the comment icon on a card. You can sort by Top or Newest when provided, expand replies, copy links and tap timestamps during playback. The comment field submits a public top-level comment only when you tap Post. Reply links open YouTube.
+
 ### Community features
 
 [DeArrow](https://dearrow.ajay.app/) titles are enabled by default. Choose Titles, Thumbnails, Both or Off in Settings. The video menu and description let you compare with the original. When no suitable community choice exists the original remains visible. Replacement images are opt-in because the thumbnail service receives the full video ID and timestamp.

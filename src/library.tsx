@@ -1,4 +1,4 @@
-import { comments, watch } from "./browser";
+import { Discussion } from "./Discussion";
 import { cachedLogo, loadLogo } from "./logos";
 import {
   createContext,
@@ -230,80 +230,9 @@ export function Card({ video: v }: { video: Video }) {
         </button>
       </div>
       {discussion && (
-        <Sheet title="Comments" close={() => discuss(false)}>
-          <Discussion id={v.id} />
-        </Sheet>
+        <Discussion id={v.id} user={user} close={() => discuss(false)} />
       )}
     </article>
-  );
-}
-function Discussion({ id }: { id: string }) {
-  const { user } = useContext(Context);
-  const [token, set] = useState<string>();
-  useEffect(() => {
-    let active = true;
-    watch(user, id)
-      .then((d) => {
-        if (active) set(d.comments || "");
-      })
-      .catch(() => {
-        if (active) set("");
-      });
-    return () => {
-      active = false;
-    };
-  }, [id, user]);
-  return token ? (
-    <Comments token={token} />
-  ) : (
-    <p>{token === undefined ? "Loading…" : "Comments unavailable."}</p>
-  );
-}
-export function Comments({ token }: { token: string }) {
-  const { user } = useContext(Context);
-  const [rows, set] = useState<Awaited<ReturnType<typeof comments>>["items"]>(
-    [],
-  );
-  const [next, more] = useState(token);
-  const [loading, busy] = useState(false);
-  const [error, fail] = useState(false);
-  async function load() {
-    busy(true);
-    fail(false);
-    try {
-      const page = await comments(user, next);
-      set((prev) => prev.concat(page.items));
-      more(page.token === next ? "" : page.token);
-    } catch {
-      fail(true);
-    } finally {
-      busy(false);
-    }
-  }
-  useEffect(() => {
-    void load();
-  }, []);
-  return (
-    <div className="comments">
-      {rows.map((r, i) => (
-        <div key={i}>
-          <Avatar name={r.author} url={r.avatar} />
-          <div>
-            <small>
-              {r.author} · {r.age}
-            </small>
-            <p>{r.body}</p>
-          </div>
-        </div>
-      ))}
-      {next ? (
-        <button disabled={loading} className="more" onClick={load}>
-          {loading ? "Loading…" : error ? "Try again" : "More comments"}
-        </button>
-      ) : (
-        !rows.length && <p>No comments available</p>
-      )}
-    </div>
   );
 }
 export function Sheet({
