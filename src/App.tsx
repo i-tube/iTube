@@ -1,3 +1,4 @@
+import { Pull } from "./Pull";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   House,
@@ -16,7 +17,6 @@ import {
   ThumbsUp,
   ChevronRight,
   Trash2,
-  ShieldCheck,
   ArrowUpLeft,
 } from "lucide-react";
 import {
@@ -26,9 +26,20 @@ import {
   type Page,
   type Video,
 } from "./browser";
-import { Avatar, Card, Context, progress, read, Sheet, store } from "./library";
+import {
+  Avatar,
+  Card,
+  Context,
+  progress,
+  read,
+  Sheet,
+  store,
+  SkipPreferences,
+  Thumbnail,
+} from "./library";
 import { Player } from "./Player";
-import type { SkipMode } from "./sponsor";
+import { defaults, type Rules, type SkipMode } from "./sponsor";
+import type { Branding } from "./branding";
 const tabs = {
   Home: House,
   Subscriptions: GalleryVerticalEnd,
@@ -210,17 +221,19 @@ function Feed({
   const list = items.filter(
     (v) =>
       filter === "All" ||
-      (filter === "Live"
-        ? v.live
-        : filter === "Unwatched"
-          ? !progress(v)
-          : progress(v) > 0 && progress(v) < 98),
+      (filter === "Shorts"
+        ? v.short
+        : filter === "Live"
+          ? v.live
+          : filter === "Unwatched"
+            ? !progress(v)
+            : progress(v) > 0 && progress(v) < 98),
   );
   return (
     <>
       {["Home", "Subscriptions"].includes(tab) && (
         <div className="chips">
-          {["All", "Unwatched", "In progress", "Live"].map((x) => (
+          {["All", "Shorts", "Unwatched", "In progress", "Live"].map((x) => (
             <button
               key={x}
               aria-pressed={x === filter}
@@ -234,6 +247,7 @@ function Feed({
           ))}
         </div>
       )}
+      {remote && <Pull busy={busy} refresh={() => load()} />}
       <div className="grid">
         {list.map((v) => (
           <Card key={v.id} video={v} />
@@ -277,6 +291,27 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [settings, configure] = useState(false);
   const [saved, bookmarks] = useState(() => read<Video[]>("saved", []));
   const [mode, prefer] = useState<SkipMode>(() => read("skip", "Auto"));
+  const [branding, brand] = useState<Branding>(() =>
+    read("branding", "Titles"),
+  );
+  const [originals, override] = useState(new Set<string>());
+  function flip(id: string) {
+    override((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  const [seek, steps] = useState(() => read<number>("seek", 10));
+  const [rules, changeRules] = useState<Rules>(() => ({
+    ...defaults,
+    ...read("rules", {}),
+  }));
+  function setRules(next: Rules) {
+    changeRules(next);
+    store("rules", next);
+  }
   const [message, tell] = useState("");
   const [refresh, update] = useState(0);
   const clock = useRef(0);
@@ -373,6 +408,12 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
         save,
         share,
         notify,
+        branding,
+        originals,
+        flip,
+        seek,
+        rules,
+        setRules,
         mode,
         setMode,
       }}
@@ -487,6 +528,25 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       {menu && (
         <Sheet title="Video options" close={close}>
           <div className="list">
+            {branding !== "Off" && (
+              <>
+                <div className="original">
+                  <Thumbnail id={menu.id} />
+                  <div>
+                    <small>Original</small>
+                    {menu.title}
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    flip(menu.id);
+                    close();
+                  }}
+                >
+                  {originals.has(menu.id) ? "Use DeArrow" : "Show original"}
+                </button>
+              </>
+            )}
             <button
               onClick={() => {
                 save(menu);
@@ -531,31 +591,59 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       {settings && (
         <Sheet title="Settings" close={() => configure(false)}>
           <div className="list">
-            <div className="row">
-              <strong>
-                <ShieldCheck size={18} /> SponsorBlock
-              </strong>
+            <label className="row">
+              DeArrow
               <select
-                aria-label="SponsorBlock"
-                value={mode}
-                onChange={(e) => setMode(e.target.value as SkipMode)}
+                value={branding}
+                onChange={(e) => {
+                  brand(e.target.value as Branding);
+                  store("branding", e.target.value);
+                }}
               >
-                {["Auto", "Ask", "Off"].map((m) => (
+                {["Off", "Titles", "Thumbnails", "Both"].map((m) => (
                   <option key={m}>{m}</option>
                 ))}
               </select>
-            </div>
+            </label>
             <small>
-              Skip community-marked sponsor messages. Only a short hash prefix
-              goes to{" "}
+              <a
+                href="https://dearrow.ajay.app/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                DeArrow
+              </a>{" "}
+              uses community alternatives when available. Thumbnail replacements
+              send video IDs to its image service. Use ⋮ on a video to see the
+              original.
+            </small>
+            <label className="row">
+              Double-tap seek
+              <select
+                value={seek}
+                onChange={(e) => {
+                  steps(+e.target.value);
+                  store("seek", +e.target.value);
+                }}
+              >
+                {[0, 5, 10, 15, 20, 30, 60].map((n) => (
+                  <option key={n} value={n}>
+                    {n ? n + " seconds" : "Off"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <SkipPreferences />
+            <small>
               <a
                 href="https://sponsor.ajay.app/"
                 target="_blank"
                 rel="noreferrer"
               >
                 SponsorBlock
-              </a>
-              . Choose Off to disable lookups.
+              </a>{" "}
+              and DeArrow look up community data using a short hash prefix.
+              Disable both to stop these requests.
             </small>
             <button
               onClick={() => {
@@ -565,7 +653,16 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   )
                 ) {
                   Object.keys(localStorage)
-                    .filter((k) => k.startsWith("itube:") && k !== "itube:skip")
+                    .filter(
+                      (k) =>
+                        k.startsWith("itube:") &&
+                        ![
+                          "itube:skip",
+                          "itube:rules",
+                          "itube:branding",
+                          "itube:seek",
+                        ].includes(k),
+                    )
                     .forEach((k) => localStorage.removeItem(k));
                   bookmarks([]);
                   notify("Local data cleared");

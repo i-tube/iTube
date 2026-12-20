@@ -1,3 +1,4 @@
+import { chapters } from "./chapters";
 import { imageUrl } from "./logos";
 import { Innertube, Log } from "youtubei.js/web";
 Log.setLevel();
@@ -11,6 +12,7 @@ export type Video = {
   channel: string;
   avatar?: string;
   live?: boolean;
+  short?: boolean;
 };
 export type Client = Innertube;
 let feedRequest: AbortController | undefined;
@@ -78,11 +80,12 @@ export function videos(data: unknown) {
       node.adSlotRenderer ||
       node.promotedVideoRenderer ||
       node.adPlacementRenderer ||
-      node.reelShelfRenderer ||
       node.promotedSparklesWebRenderer
     )
       return;
     const v =
+      node.shortsLockupViewModel ||
+      node.reelItemRenderer ||
       node.tileRenderer ||
       node.videoRenderer ||
       node.gridVideoRenderer ||
@@ -95,6 +98,7 @@ export function videos(data: unknown) {
     }
     const id =
       v.onSelectCommand?.watchEndpoint?.videoId ||
+      field(v, "reelWatchEndpoint")?.videoId ||
       v.contentId ||
       v.videoId ||
       field(v, "videoId");
@@ -102,7 +106,17 @@ export function videos(data: unknown) {
       v.metadata?.tileMetadataRenderer ||
       v.metadata?.lockupMetadataViewModel ||
       v;
-    const title = label(meta.title);
+    const short = !!(
+      node.shortsLockupViewModel ||
+      node.reelItemRenderer ||
+      /SHORT/i.test(v.contentType || "") ||
+      field(v, "reelWatchEndpoint")
+    );
+    const title =
+      label(meta.title) ||
+      label(v.headline) ||
+      label(v.overlayMetadata?.primaryText) ||
+      (short ? "Short" : "");
     if (!/^[\w-]{11}$/.test(id) || !title || out.has(id)) return;
     const by =
       label(v.shortBylineText) ||
@@ -127,6 +141,7 @@ export function videos(data: unknown) {
     out.set(id, {
       id,
       title,
+      short,
       by,
       stats,
       channel: field(v, "browseId") || "",
@@ -230,6 +245,7 @@ export async function watch(yt: Client, id: string) {
       .filter(Boolean)
       .join(" · "),
     description: label(desc?.descriptionBodyText),
+    chapters: chapters(data, id, label(desc?.descriptionBodyText)),
     comment: label(entry?.contentText),
     count: label(entry?.commentCount),
     comments: field(data, "reloadContinuationData")?.continuation as

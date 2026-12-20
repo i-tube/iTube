@@ -1,3 +1,4 @@
+import { useGestures } from "./gestures";
 import {
   useContext,
   useEffect,
@@ -35,9 +36,14 @@ import {
   Sheet,
   store,
   thumbnail,
+  SkipPreferences,
+  Thumbnail,
   type Position,
 } from "./library";
-import { sponsors, type SkipMode, type Segment } from "./sponsor";
+import { sponsors, categories, type Marks, type Segment } from "./sponsor";
+import { useBranding } from "./branding";
+import { clock } from "./chapters";
+import { SeekZones, Timeline } from "./Seek";
 
 function Comments({ token }: { token: string }) {
   const { user } = useContext(Context);
@@ -94,10 +100,29 @@ type Props = {
   expand: () => void;
 };
 export function Player({ item, mini, minimize, close, expand }: Props) {
-  const { user, save, saved, share, channel, mode, setMode, notify } =
-    useContext(Context);
-  const drag = useRef(0);
+  const {
+    user,
+    save,
+    saved,
+    share,
+    channel,
+    mode,
+    rules,
+    seek,
+    branding,
+    originals,
+    flip,
+    notify,
+  } = useContext(Context);
+
   const media = useRef<HTMLVideoElement>(null);
+  const { dock, edge, fast } = useGestures(
+    media,
+    mini,
+    minimize,
+    expand,
+    notify,
+  );
   const [details, set] = useState<Details>();
   const [sheet, show] = useState("");
   const [busy, wait] = useState(false);
@@ -115,7 +140,31 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
   });
   const [notice, prompt] = useState<{ segment: Segment; undo: boolean }>();
   const [lookup, lookupStatus] = useState("");
-  const ignored = useRef(new Set<number>());
+  const ignored = useRef(new Set<string>());
+  const [marks, mark] = useState<Marks>({ parts: [] });
+  const alt = useBranding(item.id, originals.has(item.id) ? "Off" : branding);
+  const [poster, changePoster] = useState(thumbnail(item.id));
+  useEffect(() => {
+    let active = true;
+    const image = new Image();
+    const urls = [
+      alt.image,
+      thumbnail(item.id),
+      thumbnail(item.id, 1),
+      thumbnail(item.id, 2),
+      thumbnail(item.id, 3),
+    ].filter(Boolean) as string[];
+    image.onload = () => {
+      if (active) changePoster(image.src);
+    };
+    image.onerror = () => {
+      if (active && urls.length) image.src = urls.shift()!;
+    };
+    image.src = urls.shift()!;
+    return () => {
+      active = false;
+    };
+  }, [item.id, alt.image]);
   const [speed, rate] = useState(1);
   const id = item.id;
   const v = {
@@ -123,7 +172,7 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
     by: details?.by || item.by,
     avatar: details?.avatar || item.avatar,
     channel: details?.channel || item.channel,
-    title: details?.title || item.title,
+    title: alt.title || details?.title || item.title,
   };
   useEffect(() => {
     if (!("mediaSession" in navigator) || typeof MediaMetadata === "undefined")
@@ -131,12 +180,12 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: v.title,
       artist: v.by,
-      artwork: [{ src: thumbnail(id), type: "image/jpeg" }],
+      artwork: [{ src: poster }],
     });
     return () => {
       navigator.mediaSession.metadata = null;
     };
-  }, [id, v.title, v.by]);
+  }, [id, v.title, v.by, poster]);
   const marked = saved.some((x) => x.id === id);
   useLayoutEffect(() => {
     if (!mini) window.scrollTo(0, 0);
@@ -347,6 +396,7 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
   useEffect(() => {
     const video = media.current!;
     prompt(undefined);
+    mark({ parts: [] });
     if (mode === "Off" || item.live) {
       lookupStatus(item.live ? "Live video" : "Off");
       return;
@@ -364,32 +414,35 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
           p.start <= video.currentTime &&
           video.currentTime < p.end &&
           p.end <= video.duration + 1 &&
-          !ignored.current.has(p.start),
+          !ignored.current.has(p.category + p.start),
       );
       if (!part) {
-        if (last && mode === "Ask") prompt(undefined);
+        if (last && !last.auto) prompt(undefined);
         last = undefined;
         return;
       }
       if (last === part) return;
       last = part;
       clearTimeout(timer);
-      if (mode === "Auto") {
+      if (part.auto) {
         video.currentTime = Math.min(part.end, video.duration);
         prompt({ segment: part, undo: true });
         timer = window.setTimeout(() => prompt(undefined), 7000);
       } else prompt({ segment: part, undo: false });
     }
-    void sponsors(id, controller.signal)
+    void sponsors(id, controller.signal, mode, rules)
       .then((result) => {
         if (controller.signal.aborted) return;
-        parts = result;
+        parts = result.parts;
+        mark(result);
         lookupStatus(
           parts.length
             ? parts.length +
-                " sponsor segment" +
+                (parts.every((p) => p.category === "sponsor")
+                  ? " sponsor segment"
+                  : " marked segment") +
                 (parts.length === 1 ? "" : "s")
-            : "No sponsors marked",
+            : "No segments marked",
         );
         inspect();
       })
@@ -403,7 +456,7 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
       clearTimeout(timer);
       video.removeEventListener("timeupdate", inspect);
     };
-  }, [mode, id, retry]);
+  }, [mode, rules, id, retry]);
   function toggle() {
     const el = media.current!;
     if (el.paused)
@@ -445,17 +498,9 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
   }
   return (
     <div className={mini ? "mini" : "watch"}>
-      <div className="dock">
+      <div ref={dock} className={"dock" + (mini && edge ? " tucked" : "")}>
         {!mini && (
-          <header
-            className="handle"
-            onTouchStart={(e) => {
-              drag.current = e.touches[0].clientY;
-            }}
-            onTouchEnd={(e) => {
-              if (e.changedTouches[0].clientY - drag.current > 65) minimize();
-            }}
-          >
+          <header className="handle">
             <button aria-label="Minimize" onClick={minimize}>
               <ChevronDown />
             </button>
@@ -468,19 +513,25 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
             </button>
           </header>
         )}
-        <div className="stage">
+        <div className={item.short && !mini ? "stage vertical" : "stage"}>
           <video
             ref={media}
             controls={!mini}
             playsInline
             preload="auto"
-            poster={thumbnail(id)}
+            poster={poster}
           />
+          {!mini && seek > 0 && !error && (
+            <SeekZones media={media} step={seek} />
+          )}
+          {fast && !mini && <span className="fast">2× ▶▶</span>}
           {mini ? (
             <button
               className="expand"
-              onClick={expand}
-              aria-label="Expand player"
+              onClick={(e) => {
+                if (e.detail === 0) expand();
+              }}
+              aria-label={edge ? "Show player" : "Expand player"}
             />
           ) : error ? (
             <div className="failure" role="alert">
@@ -501,31 +552,61 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
             </span>
           ) : null}
         </div>
+        {!mini && (
+          <Timeline
+            media={media}
+            chapters={details?.chapters || []}
+            marks={marks}
+            open={() => show("Chapters")}
+          />
+        )}
         {mini && (
           <>
-            <button className="miniTitle" onClick={expand}>
-              {v.title}
-            </button>
-            <button aria-label={paused ? "Play" : "Pause"} onClick={toggle}>
-              {paused ? <Play /> : <Pause />}
-            </button>
-            <button aria-label="Close player" onClick={close}>
-              <X />
-            </button>
+            {edge ? (
+              <span className={edge < 0 ? "edge right" : "edge left"}>
+                {edge < 0 ? "›" : "‹"}
+              </span>
+            ) : (
+              <>
+                <button
+                  className="miniAction left"
+                  aria-label={paused ? "Play" : "Pause"}
+                  onClick={toggle}
+                >
+                  {paused ? (
+                    <Play size={19} fill="white" />
+                  ) : (
+                    <Pause size={19} fill="white" />
+                  )}
+                </button>
+                <button
+                  className="miniAction right"
+                  aria-label="Close player"
+                  onClick={close}
+                >
+                  <X size={21} />
+                </button>
+              </>
+            )}
           </>
         )}
         {notice && !mini && (
           <div className="skip" role="status">
-            {notice.undo ? "Sponsor skipped" : "Sponsor segment"}
+            {categories[notice.segment.category][0]}
+            {notice.undo ? " skipped" : ""}
             <button
               onClick={() => {
                 const { segment, undo } = notice;
-                if (undo) ignored.current.add(segment.start);
+                if (undo) ignored.current.add(segment.category + segment.start);
                 media.current!.currentTime = undo ? segment.start : segment.end;
                 prompt(undefined);
               }}
             >
-              {notice.undo ? "Undo" : "Skip sponsor"}
+              {notice.undo
+                ? "Undo"
+                : notice.segment.category === "sponsor"
+                  ? "Skip sponsor"
+                  : "Skip"}
             </button>
           </div>
         )}
@@ -589,7 +670,11 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
                 <Share2 />
                 Share
               </button>
-              <button onClick={() => save(v)}>
+              <button
+                onClick={() =>
+                  save({ ...v, title: details?.title || item.title })
+                }
+              >
                 {marked ? <BookmarkCheck /> : <Bookmark />}
                 {marked ? "Saved" : "Save"}
               </button>
@@ -616,9 +701,38 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
       )}
       {sheet && (
         <Sheet title={sheet} close={() => show("")}>
-          {sheet === "Description" ? (
+          {sheet === "Chapters" ? (
+            <div className="list chapters">
+              {details?.chapters.map((c) => (
+                <button
+                  key={c.time}
+                  onClick={() => {
+                    media.current!.currentTime = c.time;
+                    show("");
+                  }}
+                >
+                  <time>{clock(c.time)}</time>
+                  {c.title}
+                </button>
+              ))}
+            </div>
+          ) : sheet === "Description" ? (
             <section className="copy">
               <h2>{v.title}</h2>
+              {branding !== "Off" && (
+                <>
+                  <div className="original">
+                    <Thumbnail id={id} />
+                    <div>
+                      <small>Original</small>
+                      {details?.title || item.title}
+                    </div>
+                  </div>
+                  <button onClick={() => flip(id)}>
+                    {originals.has(id) ? "Use DeArrow" : "Show original"}
+                  </button>
+                </>
+              )}
               <p>{details?.stats || v.stats}</p>
               <p>{details?.description || "No description available."}</p>
             </section>
@@ -647,17 +761,7 @@ export function Player({ item, mini, minimize, close, expand }: Props) {
                   ))}
                 </select>
               </label>
-              <label className="row">
-                SponsorBlock
-                <select
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value as SkipMode)}
-                >
-                  {["Auto", "Ask", "Off"].map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </label>
+              <SkipPreferences />
               <small>{lookup}</small>
               <h2>Playback diagnostics</h2>
               <p>

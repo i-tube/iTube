@@ -9,7 +9,13 @@ import {
 } from "react";
 import { EllipsisVertical, Play, X } from "lucide-react";
 import type { Video, Client } from "./browser";
-import type { SkipMode } from "./sponsor";
+import {
+  categories,
+  type Rules,
+  type Category,
+  type SkipMode,
+} from "./sponsor";
+import { useBranding, type Branding } from "./branding";
 
 export function read<T>(key: string, fallback: T): T {
   try {
@@ -32,8 +38,38 @@ export function progress(v: Video) {
     ? Math.min(100, (pos.time * 100) / pos.length)
     : v.progress;
 }
-export function thumbnail(id: string) {
-  return "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg";
+const variants = [
+  "hq720",
+  "maxresdefault",
+  "sddefault",
+  "hqdefault",
+  "mqdefault",
+];
+export function thumbnail(id: string, index = 0) {
+  return "https://i.ytimg.com/vi/" + id + "/" + variants[index] + ".jpg";
+}
+export function Thumbnail({
+  id,
+  alternative,
+}: {
+  id: string;
+  alternative?: string;
+}) {
+  const [quality, set] = useState(0);
+  const [failed, bad] = useState(false);
+  const image = !failed && alternative;
+  return image || quality < variants.length ? (
+    <img
+      src={image || thumbnail(id, quality)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => (image ? bad(true) : set((q) => q + 1))}
+    />
+  ) : (
+    <Play />
+  );
 }
 export const Context = createContext<{
   user: Client;
@@ -44,6 +80,12 @@ export const Context = createContext<{
   save: (v: Video) => void;
   share: (v: Video) => void;
   notify: (message: string) => void;
+  branding: Branding;
+  rules: Rules;
+  setRules: (r: Rules) => void;
+  seek: number;
+  originals: Set<string>;
+  flip: (id: string) => void;
   mode: SkipMode;
   setMode: (mode: SkipMode) => void;
 }>(null!);
@@ -67,10 +109,12 @@ export function Avatar({ name, url }: { name: string; url?: string }) {
   );
 }
 export function Card({ video: v }: { video: Video }) {
-  const { play, menu, channel } = useContext(Context);
-  const [quality, set] = useState("hqdefault");
+  const { play, menu, channel, branding, originals } = useContext(Context);
+
   const pct = progress(v);
   const card = useRef<HTMLElement>(null);
+  const alt = useBranding(v.id, originals.has(v.id) ? "Off" : branding, card);
+
   const [logo, showLogo] = useState(() => cachedLogo(v));
   useEffect(() => {
     if (logo || v.avatar) return;
@@ -101,17 +145,8 @@ export function Card({ video: v }: { video: Video }) {
     <article ref={card}>
       <button className="card" onClick={() => play(v)}>
         <div className="thumb">
-          {quality ? (
-            <img
-              src={thumbnail(v.id).replace("hqdefault", quality)}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              onError={() => set(quality === "hqdefault" ? "mqdefault" : "")}
-            />
-          ) : (
-            <Play />
-          )}
+          <Thumbnail id={v.id} alternative={alt.image} />
+          {v.short && <b className="shortTag">Shorts</b>}
           {(v.live || v.duration) && (
             <b className={v.live ? "live" : ""}>
               {v.live ? "LIVE" : v.duration}
@@ -120,7 +155,7 @@ export function Card({ video: v }: { video: Video }) {
           {pct > 0 && <i style={{ width: pct + "%" }} />}
         </div>
         <div className="caption">
-          <strong>{v.title}</strong>
+          <strong>{alt.title || v.title}</strong>
           <small>{[v.by, v.stats].filter(Boolean).join(" · ")}</small>
         </div>
       </button>
@@ -173,5 +208,61 @@ export function Sheet({
         {children}
       </div>
     </dialog>
+  );
+}
+
+export function SkipPreferences() {
+  const { mode, setMode, rules, setRules } = useContext(Context);
+  return (
+    <>
+      <label className="row">
+        SponsorBlock
+        <select
+          aria-label="SponsorBlock"
+          value={mode}
+          onChange={(e) => setMode(e.target.value as SkipMode)}
+        >
+          <option value="Auto">Custom</option>
+          <option value="Ask">Ask for all</option>
+          <option value="Off">Off</option>
+        </select>
+      </label>
+      {mode !== "Off" && (
+        <details className="rules">
+          <summary>Categories &amp; highlights</summary>
+          {mode === "Ask" && (
+            <small>
+              Ask for all overrides automatic skips. Off categories stay off.
+            </small>
+          )}
+          {(Object.keys(categories) as Category[]).map((k) => (
+            <label key={k} className="row">
+              <span>
+                <i style={{ background: categories[k][1] }} />
+                {categories[k][0]}
+              </span>
+              <select
+                value={rules[k]}
+                onChange={(e) => setRules({ ...rules, [k]: e.target.value })}
+              >
+                {["Auto", "Ask", "Off"].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <label className="row">
+            Jump to highlight
+            <input
+              type="checkbox"
+              checked={rules.highlight}
+              onChange={(e) =>
+                setRules({ ...rules, highlight: e.target.checked })
+              }
+            />
+          </label>
+        </details>
+      )}
+    </>
   );
 }

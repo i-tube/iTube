@@ -7,11 +7,22 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 1. Open the protected site in Safari, then use Share → Add to Home Screen for standalone mode. Sign in inside the installed app because Safari and standalone storage can be separate.
 2. Select **Sign in to YouTube**. Copy the device code and open Google, approve only the code you requested, then close the Google tab. If Safari blocks clipboard access or a popup, use the manual link.
 3. Browse Home, Subscriptions, History or You. Find a video with Search, tap a channel, or open a card’s menu to share or save. Watch later and Liked videos read YouTube lists. Saved is local to this device.
-4. Tap the down arrow or swipe down on the player header to keep watching in the mini-player. Tap the waveform for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. Account actions depend on YouTube accepting the TV session.
+4. Pull down at the top of a feed to refresh. Shorts stay in the feed and have their own filter. Cards request 720p thumbnails and fall back to smaller images on older uploads.
+5. Swipe down on the video or tap the down arrow to keep watching in the mini-player. Tap the waveform for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. Account actions depend on YouTube accepting the TV session.
 
-### SponsorBlock
+### Player gestures
 
-Community annotations come from [SponsorBlock](https://sponsor.ajay.app/). Auto skips sponsor segments only. Undo replays the segment without skipping it again during the current video. Ask shows a skip button. Off disables lookups. Choose the mode in Settings or Playback. Lookups send a four-character SHA-256 prefix of the video ID directly to SponsorBlock, which also sees the requesting IP. The app matches records locally. No Google credentials go to SponsorBlock. Coverage varies and native fullscreen can hide inline controls.
+- Double-tap the left or right side to seek. Additional taps extend the jump. Settings offers 5–60 seconds or Off. Hold the video for temporary 2× playback. Swipe up to request fullscreen.
+- Drag the mini-player to move it. Pinch or double-tap to resize it. Drag it to an edge to tuck it away, tap the edge arrow to bring it back, or tap the video to expand.
+- Tap the chapter name below the timeline to jump between sections. iTube reads YouTube chapter markers and falls back to timestamps in descriptions. Safari controls native fullscreen, where inline gestures and overlays may be unavailable.
+
+### Community features
+
+[DeArrow](https://dearrow.ajay.app/) titles are enabled by default. Choose Titles, Thumbnails, Both or Off in Settings. The video menu and description let you compare with the original. When no suitable community choice exists the original remains visible. Replacement images are opt-in because the thumbnail service receives the full video ID and timestamp.
+
+Under [SponsorBlock](https://sponsor.ajay.app/), expand **Categories & highlights** in Settings or Playback. Custom mode defaults to automatically skipping sponsors, self-promotion, interaction reminders, intros and outros. Configure Auto, Ask or Off separately by category. Ask for all prompts for enabled categories. Undo replays an automatically skipped segment. Colored markers identify segments, and a highlight button jumps to the community-selected moment when available.
+
+Both community APIs receive a four-character SHA-256 prefix of the video ID and the requesting IP. Matching happens locally without sending Google credentials. Disable both to stop these requests.
 
 ## Hosting
 
