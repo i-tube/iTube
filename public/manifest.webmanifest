@@ -1,0 +1,13 @@
+{
+  "name": "iTube",
+  "short_name": "iTube",
+  "display": "standalone",
+  "scope": "/",
+  "start_url": "/",
+  "background_color": "#101012",
+  "theme_color": "#101012",
+  "icons": [
+    { "src": "/192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}
