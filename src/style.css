@@ -51,7 +51,6 @@ svg {
   stroke-width: 1.9;
 }
 .top,
-.watch header,
 nav {
   position: sticky;
   top: 0;
@@ -79,6 +78,11 @@ header {
   padding: 0 8px 0 14px;
   font-size: 20px;
   letter-spacing: -0.7px;
+}
+@media (pointer: coarse) {
+  .feed-refresh {
+    display: none;
+  }
 }
 .brand {
   font-size: 25px;
@@ -305,22 +309,11 @@ nav button svg {
   padding: 0;
 }
 .card .caption {
-  padding: 11px 42px 2px 61px;
   display: block;
-  min-height: 60px;
-}
-article {
-  container-type: inline-size;
 }
 .meta {
   display: flex;
-  position: absolute;
   justify-content: space-between;
-  align-items: start;
-  top: calc(56.25cqw + 6px);
-  left: 6px;
-  right: 0;
-  pointer-events: none;
 }
 .meta button {
   pointer-events: auto;
@@ -561,12 +554,6 @@ body:has(dialog[open]) {
   z-index: 3;
   background: var(--bg);
 }
-.watch header {
-  height: calc(48px + var(--safe));
-  font-size: 16px;
-  letter-spacing: -0.2px;
-  padding: var(--safe) 6px 0;
-}
 .stage {
   background: #000;
   width: 100%;
@@ -737,8 +724,7 @@ video {
   border-radius: 12px;
 }
 .watch .stage,
-.watch .seekZone,
-.handle {
+.watch .seekZone {
   touch-action: none;
   -webkit-touch-callout: none;
   user-select: none;
@@ -997,5 +983,614 @@ html:has(.pull) {
 @keyframes rotate {
   to {
     transform: rotate(360deg);
+  }
+}
+.feedNote {
+  color: var(--dim);
+  text-align: center;
+  font-size: 14px;
+}
+.shortShelf {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.shortShelf:has(.shortRow) {
+  order: 1;
+}
+.shortShelf ~ article:not(:first-of-type) {
+  order: 2;
+}
+.shortShelf .clipOpen {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  background: var(--soft);
+}
+.shortShelf img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+  inset: 0;
+}
+.shortShelf strong {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  text-align: left;
+
+  color: white;
+
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+/* Feed cards */
+article,
+.shortShelf {
+  border-radius: 14px;
+  overflow: hidden;
+  background: light-dark(#f6f6f7, #222);
+}
+.card .caption {
+  padding: 12px 16px 3px;
+  min-height: 0;
+}
+.meta {
+  position: static;
+  align-items: center;
+  padding: 0 6px 9px 10px;
+}
+.meta button {
+  padding: 0;
+  min-width: 40px;
+}
+.meta button:first-child {
+  flex: 1;
+  min-width: 0;
+  justify-content: start;
+  padding-left: 4px;
+  text-align: left;
+}
+.meta svg {
+  width: 20px;
+}
+.meta [aria-pressed="true"] svg,
+.shortActions [aria-pressed="true"] svg {
+  fill: currentColor;
+}
+.byline {
+  display: grid;
+  min-width: 0;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.42;
+}
+.byline span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.thumb b {
+  border-radius: 20px;
+  padding: 3px 7px;
+}
+.chips button {
+  border-radius: 20px;
+  background: none;
+  font-size: 16px;
+  padding: 0 8px;
+}
+.chips {
+  gap: 0;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(20px);
+}
+.chips [aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--hair);
+  padding: 0 14px;
+}
+.shortShelf h2 {
+  margin: 14px 16px;
+  font-size: 22px;
+}
+.shortShelf .shortRow,
+.shortShelf .shortGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0;
+}
+.shortShelf .shortRow button,
+.shortShelf .shortGrid button {
+  border-radius: 0;
+  width: 100%;
+  aspect-ratio: 2/3;
+}
+@media (min-width: 700px) {
+  .shortShelf .shortRow,
+  .shortShelf .shortGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.shortShelf strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.watch .dock {
+  padding-top: var(--safe);
+  background: #121212;
+  color: white;
+}
+.playerTop,
+.transport,
+.fullButton,
+.timing {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  color: white;
+  transition: opacity 0.16s;
+}
+.playerTop {
+  top: 0;
+  inset-inline: 0;
+  padding: 5px 5px 22px;
+  background: linear-gradient(#0007, transparent);
+  pointer-events: none;
+}
+.playerTop button,
+.transport button {
+  pointer-events: auto;
+}
+.playerTop button:first-child {
+  margin-right: auto;
+}
+.playerTop svg,
+.shortActions svg {
+  filter: drop-shadow(0 1px 3px #0007);
+}
+.autoSwitch {
+  display: flex;
+  align-items: center;
+  width: 39px;
+  background: #ffffff55;
+  border-radius: 20px;
+}
+.autoSwitch svg {
+  background: #333a;
+  border-radius: 50%;
+  box-sizing: content-box;
+  padding: 5px;
+}
+[aria-pressed="true"] .autoSwitch {
+  justify-content: end;
+  background: #fff9;
+}
+.transport {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  gap: clamp(22px, 6vw, 48px);
+  pointer-events: none;
+}
+.transport button,
+.fullButton {
+  border-radius: 50%;
+  background: #15151588;
+  backdrop-filter: blur(8px);
+}
+.transport button:nth-child(2),
+.transport .resume {
+  width: 56px;
+  height: 56px;
+}
+.transport button:nth-child(2) svg,
+.resume svg {
+  width: 32px;
+  height: 32px;
+}
+.transport button:disabled {
+  opacity: 0.42;
+}
+.fullButton {
+  bottom: 6px;
+  right: 4px;
+}
+.quiet:not(.reel)
+  :is(.playerTop, .transport, .fullButton, .timing, .track > span),
+.quiet:not(.reel) :is(.playerTop, .transport, .timing) button {
+  opacity: 0;
+  pointer-events: none;
+}
+.watch .stage:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(transparent 62%, #0006);
+}
+.watch .quiet .stage:after {
+  opacity: 0;
+}
+.watch .timeline {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  padding: 0;
+  background: none;
+}
+.track {
+  height: 20px;
+  transform: translateY(50%);
+}
+.rail {
+  height: 3px;
+  background: #ffffff70;
+}
+.rail .divider {
+  width: 2px;
+  background: #151515;
+}
+.watch .timing {
+  left: 6px;
+  right: 52px;
+  bottom: 15px;
+  gap: 4px;
+}
+.timing span,
+.timing button {
+  color: white;
+  background: #20202099;
+  border-radius: 24px;
+  padding: 4px 8px;
+  font-weight: 600;
+  min-height: 0;
+  font-size: 12px;
+}
+.timing .jump {
+  color: white;
+  background: #863566;
+  flex: 0 1 auto;
+}
+.watch .status {
+  top: 26%;
+  padding: 5px 10px;
+}
+.fast {
+  z-index: 4;
+}
+.dock .skip {
+  bottom: 53px;
+  z-index: 5;
+}
+.details {
+  padding-top: 15px;
+  background: linear-gradient(160deg, var(--soft), transparent 60%);
+}
+.title h1 {
+  font-size: 18px;
+  line-height: 1.25;
+  margin: 0 0 6px;
+}
+.title small b {
+  margin-right: 6px;
+}
+.tools {
+  gap: 0;
+  align-items: center;
+  margin-top: 8px;
+}
+.tools button:not(.subscribe) {
+  background: none;
+  color: var(--fg);
+  padding: 0;
+  min-height: 44px;
+  min-width: 40px;
+}
+.tools .subscribe {
+  background: var(--fg);
+  color: var(--bg);
+  padding: 7px 12px;
+  font-size: 13px;
+  margin: 0 auto 0 4px;
+  min-height: 32px;
+}
+.tools .subscribe[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--fg);
+}
+.tools .author:not(:has(+ .subscribe)) {
+  margin-right: auto;
+}
+.tools svg {
+  width: 21px;
+}
+.preview {
+  margin-top: 10px;
+}
+.preview img {
+  float: left;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  margin-right: 9px;
+}
+.miniBar {
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  background: var(--red);
+  pointer-events: none;
+}
+.mini .dock {
+  overflow: hidden;
+}
+body:has(.reel) {
+  overflow: hidden;
+}
+.reel .dock {
+  position: fixed;
+  inset: 0 0 var(--foot);
+  padding: 0;
+  background: black;
+  overflow: hidden;
+}
+.reel .stage.vertical {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+}
+.reel video {
+  object-fit: cover;
+}
+@media (min-aspect-ratio: 3/4) {
+  .reel video {
+    object-fit: contain;
+  }
+}
+.reel .playerTop {
+  padding-top: var(--safe);
+}
+.reel .timing {
+  display: none;
+}
+.shortActions,
+.shortInfo {
+  position: absolute;
+  z-index: 2;
+  text-shadow: 0 1px 4px #000b;
+}
+.shortActions {
+  right: 5px;
+  bottom: 20px;
+  display: grid;
+  gap: 10px;
+}
+.shortActions button {
+  flex-direction: column;
+  gap: 2px;
+  text-shadow: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.shortActions svg {
+  width: 26px;
+  height: 26px;
+}
+.shortInfo {
+  left: 14px;
+  right: 75px;
+  bottom: 15px;
+}
+.shortInfo > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.shortInfo .author {
+  font-size: 14px;
+  text-shadow: inherit;
+}
+.shortInfo .subscribe {
+  background: white;
+  color: black;
+  padding: 6px 11px;
+  font-size: 13px;
+  min-height: 32px;
+}
+.shortTitle {
+  padding: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  text-align: left;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 15px;
+  min-height: 0;
+  text-shadow: inherit;
+}
+body:has(.reel) nav {
+  background: #101010;
+  color: white;
+  z-index: 4;
+}
+body:has(.reel) nav button {
+  border-radius: 30px;
+}
+body:has(.reel) nav button[aria-current] {
+  background: #ffffff33;
+}
+.recent {
+  padding: 0 6px 0 12px;
+}
+.recent > div {
+  display: flex;
+  align-items: center;
+}
+.recent button:first-child {
+  flex: 1;
+  min-width: 0;
+  gap: 18px;
+  text-align: left;
+  justify-content: start;
+  min-height: 54px;
+}
+.recent strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+.recent img {
+  width: 56px;
+  aspect-ratio: 16/9;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.recent > button {
+  color: var(--dim);
+  margin: auto;
+}
+.profile .identity {
+  border: 0;
+  padding: 16px 0 6px;
+}
+.profile .avatar {
+  width: 72px;
+  height: 72px;
+  font-size: 36px;
+}
+.profile .channelLink {
+  display: block;
+  color: var(--bg);
+  background: var(--fg);
+  text-align: center;
+  padding: 11px;
+  border-radius: 22px;
+  font-weight: 600;
+}
+.profile .historyTitle {
+  font-size: 20px;
+  font-weight: bold;
+  padding: 0;
+  gap: 4px;
+  margin-top: 12px;
+}
+.profile .historyTitle svg:last-child {
+  margin-left: 0;
+}
+.historyStrip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.historyStrip button {
+  display: block;
+  flex: 0 0 146px;
+  text-align: left;
+  padding: 0;
+  align-self: start;
+}
+.historyStrip .thumb {
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+.historyStrip strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 14px;
+}
+.historyStrip small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clip {
+  position: relative;
+  min-width: 0;
+}
+.shortShelf .clip .clipMenu {
+  position: absolute;
+  top: 0;
+  right: 0;
+  color: white;
+  background: none;
+  text-shadow: 0 1px 5px #000;
+  width: 44px;
+  height: 44px;
+  font-size: 13px;
+}
+.shortShelf .clip .clipOpen {
+  width: 100%;
+  aspect-ratio: 2/3;
+}
+.shortShelf .clip strong {
+  padding: 0 10px 0;
+  bottom: 10px;
+  text-shadow: 0 1px 4px #000;
+  background: none;
+  z-index: 1;
+}
+.clipOpen:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#0003, transparent 25%, transparent 60%, #0007);
+}
+
+@media (max-width: 699px) {
+  nav {
+    inset: auto 10px max(8px, env(safe-area-inset-bottom));
+    border: 1px solid var(--hair);
+    border-radius: 38px;
+    padding: 3px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    box-shadow: 0 2px 14px #0003;
+  }
+  nav button {
+    border-radius: 32px;
+    min-height: 46px;
+    font-size: clamp(9px, 2.4vw, 11px);
+    gap: 1px;
+    padding: 3px 0;
+  }
+  nav button[aria-current] {
+    background: var(--hair);
+  }
+  .reel .dock {
+    bottom: calc(65px + env(safe-area-inset-bottom));
+  }
+  body:has(.reel) {
+    background: #111;
+  }
+}
+.watch .track {
+  overflow-x: clip;
+}
+.reel .shortActions {
+  max-height: 62dvh;
+  overflow-y: auto;
+  scrollbar-width: none;
+  touch-action: pan-y;
+}
+.reel .shortInfo .author {
+  min-width: 0;
+}
+.reel .shortInfo .subscribe {
+  flex: none;
+}
+@media (min-width: 700px) {
+  .shortShelf ~ article:not(:first-of-type) {
+    order: 0;
   }
 }

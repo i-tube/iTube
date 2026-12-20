@@ -15,6 +15,8 @@ const allowed = new Map([
   ["/o/oauth2/device/code", "POST"],
   ["/o/oauth2/token", "POST"],
   ["/youtubei/v1/browse", "POST"],
+  ["/youtubei/v1/account/accounts_list", "POST"],
+  ["/youtubei/v1/reel/reel_watch_sequence", "POST"],
   ["/youtubei/v1/player", "POST"],
   ["/youtubei/v1/search", "POST"],
   ["/youtubei/v1/next", "POST"],

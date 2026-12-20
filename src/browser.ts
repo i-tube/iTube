@@ -73,7 +73,7 @@ function field(node: any, key: string): any {
 }
 export function videos(data: unknown) {
   const out = new Map<string, Video>();
-  function visit(node: any) {
+  function visit(node: any, inShortShelf = false) {
     if (
       !node ||
       typeof node !== "object" ||
@@ -93,7 +93,13 @@ export function videos(data: unknown) {
       node.lockupViewModel ||
       node.playlistVideoRenderer;
     if (!v) {
-      Object.values(node).forEach(visit);
+      const shorts =
+        inShortShelf ||
+        !!node.reelShelfRenderer ||
+        node.shelfRenderer?.tvhtml5ShelfRendererType ===
+          "TVHTML5_SHELF_RENDERER_TYPE_SHORTS" ||
+        node.shelfRenderer?.shelfType === "TVHTML5_SHELF_RENDERER_TYPE_SHORTS";
+      Object.values(node).forEach((child) => visit(child, shorts));
       return;
     }
     const id =
@@ -107,6 +113,8 @@ export function videos(data: unknown) {
       v.metadata?.lockupMetadataViewModel ||
       v;
     const short = !!(
+      inShortShelf ||
+      field(v, "thumbnailOverlayTimeStatusRenderer")?.style === "SHORTS" ||
       node.shortsLockupViewModel ||
       node.reelItemRenderer ||
       /SHORT/i.test(v.contentType || "") ||
@@ -189,6 +197,14 @@ function continuation(data: any): string {
     if (next) token = next;
     else Object.values(n).forEach(visit);
   }
+  // Prefer a page continuation over a token for a nested horizontal shelf.
+  const section =
+    field(data, "sectionListContinuation") ||
+    field(data, "sectionListRenderer");
+  const pageToken = section?.continuations?.find(
+    (c: any) => c.nextContinuationData,
+  )?.nextContinuationData?.continuation;
+  if (pageToken) return pageToken;
   visit(data);
   return token;
 }
@@ -247,6 +263,7 @@ export async function watch(yt: Client, id: string) {
     description: label(desc?.descriptionBodyText),
     chapters: chapters(data, id, label(desc?.descriptionBodyText)),
     comment: label(entry?.contentText),
+    commentAvatar: avatar(entry?.authorThumbnail),
     count: label(entry?.commentCount),
     comments: field(data, "reloadContinuationData")?.continuation as
       string | undefined,

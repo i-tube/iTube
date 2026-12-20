@@ -75,6 +75,7 @@ test("browser loads authenticated TV feed and points video at CDN", async ({
     });
   });
   await page.goto("/");
+  await expect(page.getByLabel("Refresh", { exact: true })).toBeVisible();
   await page.getByText("Ocean sunset").click({ timeout: 4000 });
   expect(signed).toBe(true);
   await expect(page.locator("video")).toHaveAttribute(
@@ -401,7 +402,7 @@ test("Off sends no sponsor requests and playback reports watch progress", async 
   for (let t = 1; t <= 12; t++) expect(await tick(t)).toBe(t);
   await expect.poll(() => stats.writes).toBe(2);
   expect(stats.lookups).toBe(0);
-  await page.getByText("Save", { exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByLabel("Minimize").click();
   await page.getByRole("button", { name: "You", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(1);
@@ -463,6 +464,8 @@ test("migrates the tab grant, restores after a cold open and clears on logout", 
         },
       });
     }
+    if (path.endsWith("/reel_watch_sequence"))
+      return r.fulfill({ json: { entries: [] } });
     expect(path).toBe("/youtubei/v1/browse");
     expect(headers.authorization).toBe("Bearer refreshed");
     const contents = ["abcdefghijk", "12345678901"].map((videoId) => ({
@@ -599,8 +602,8 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
               items: [
                 {
                   reelItemRenderer: {
-                    videoId: "abcdefghijk",
-                    headline: { simpleText: "Original title" },
+                    videoId: "12345678901",
+                    headline: { simpleText: "Short clip" },
                   },
                 },
               ],
@@ -608,8 +611,10 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
           },
           {
             videoRenderer: {
-              videoId: "12345678901",
-              title: { simpleText: "Regular " + feeds },
+              videoId: feeds === 1 ? "abcdefghijk" : "abcdefghij2",
+              title: {
+                simpleText: feeds === 1 ? "Original title" : "Regular " + feeds,
+              },
             },
           },
         ],
@@ -626,14 +631,15 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
     )
     .toBe(true);
   await expect
-    .poll(() => images.some((u) => u.endsWith("12345678901/maxresdefault.jpg")))
+    .poll(() => images.some((u) => u.endsWith("abcdefghijk/maxresdefault.jpg")))
     .toBe(true);
   await page.getByLabel("Video options").first().click();
   await expect(page.getByText("Original title")).toBeVisible();
   await page.getByText("Show original").click();
   await expect(page.locator("article").first()).toContainText("Original title");
   await page.getByRole("button", { name: "Shorts", exact: true }).click();
-  await expect(page.locator("article")).toHaveCount(1);
+  await expect(page.locator("article")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Short clip" })).toBeVisible();
   await page.getByRole("button", { name: "All", exact: true }).click();
   const swipe = async (distance: number) =>
     page.locator(".grid").evaluate((grid, dy) => {
@@ -656,6 +662,9 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
       send("touchmove", 120 + dy);
       send("touchend", 120 + dy);
     }, distance);
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await expect(page.getByLabel("Refresh", { exact: true })).toBeHidden();
   await swipe(45);
   expect(feeds).toBe(1);
   await swipe(140);
@@ -743,5 +752,231 @@ test.describe("mobile player gestures", () => {
     await send("touchMove", 90);
     await send("touchEnd");
     await expect(video).toHaveAttribute("data-fullscreen", "true");
+  });
+});
+
+test("Home fills missing Shorts and refreshes repeated recommendations without duplicates", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      "itube-session",
+      JSON.stringify({
+        access_token: "test",
+        refresh_token: "dummy",
+        expiry_date: "2099-01-01",
+      }),
+    ),
+  );
+  await page.route("https://**/*", (r) => r.abort());
+  let batches = 0;
+  const tile = (videoId: string, title: string) => ({
+    videoRenderer: { videoId, title: { simpleText: title } },
+  });
+  const initial = Array.from({ length: 6 }, (_, i) =>
+    tile("1234567890" + i, "Original " + i),
+  );
+  const reel = (videoId: string) => ({
+    command: { reelWatchEndpoint: { videoId } },
+  });
+  await page.route("**/relay", (r) => {
+    const { url, headers, body } = r.request().postDataJSON();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    const { continuation } = JSON.parse(body);
+    if (url.includes("/reel/reel_watch_sequence")) {
+      expect(headers.authorization).toBe("Bearer test");
+      return r.fulfill({
+        json:
+          continuation === "clips"
+            ? { entries: [reel("abcdefghijk"), reel("abcdefghij2")] }
+            : { entries: [reel("abcdefghijk")], continuation: "clips" },
+      });
+    }
+    if (!url.includes("/browse")) return r.fulfill({ json: {} });
+    if (continuation) {
+      expect(continuation).toBe("home-more");
+      batches++;
+      return r.fulfill({
+        json: {
+          contents: [initial[0], tile("abcdefghij3", "Fresh recommendation")],
+        },
+      });
+    }
+    return r.fulfill({
+      json: {
+        contents: {
+          sectionListRenderer: {
+            contents: initial,
+            continuations: [
+              { nextContinuationData: { continuation: "home-more" } },
+            ],
+          },
+        },
+      },
+    });
+  });
+  await page.goto("/");
+  await expect(page.locator(".shortRow .clipOpen")).toHaveCount(2);
+  await page.getByRole("button", { name: "Shorts", exact: true }).click();
+  await expect(page.locator(".shortGrid .clipOpen")).toHaveCount(2);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.locator("article").first()).toContainText(
+    "Fresh recommendation",
+  );
+  await expect(page.locator("article")).toHaveCount(7);
+  expect(batches).toBe(1);
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(
+    page.getByText("No new recommendations right now."),
+  ).toBeVisible();
+  await expect(page.locator("article").first()).toContainText(
+    "Fresh recommendation",
+  );
+});
+
+test.describe("phone navigation", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("Shorts gestures switch clips and return to the feed, search keeps previews and You shows the selected profile", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        "itube-session",
+        JSON.stringify({
+          access_token: "test",
+          refresh_token: "dummy",
+          expiry_date: "2099-01-01",
+        }),
+      );
+      HTMLMediaElement.prototype.canPlayType = () => "probably";
+      Object.defineProperty(HTMLMediaElement.prototype, "src", { set() {} });
+      HTMLMediaElement.prototype.play = async function () {
+        this.dispatchEvent(new Event("playing"));
+      };
+    });
+    await page.route("https://**/*", (r) => r.abort());
+    await page.route("**/relay", (r) => {
+      const { url, body, headers } = r.request().postDataJSON();
+      if (url.includes("sw.js_data"))
+        return r.fulfill({
+          body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+        });
+      const req = JSON.parse(body);
+      if (url.includes("/account/accounts_list")) {
+        expect(headers.authorization).toBe("Bearer test");
+        return r.fulfill({
+          json: {
+            contents: [
+              {
+                accountSectionListRenderer: {
+                  contents: [
+                    {
+                      accountItemSectionRenderer: {
+                        contents: [
+                          {
+                            accountItem: {
+                              isSelected: true,
+                              accountName: { simpleText: "Sample channel" },
+                              channelHandle: { simpleText: "@sample" },
+                              accountPhoto: { thumbnails: [] },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes("/browse") || url.includes("/search"))
+        return r.fulfill({
+          json: {
+            contents: [
+              {
+                shelfRenderer: {
+                  tvhtml5ShelfRendererType:
+                    "TVHTML5_SHELF_RENDERER_TYPE_SHORTS",
+                  content: {
+                    horizontalListRenderer: {
+                      items: ["abcdefghijk", "12345678901"].map((id, i) => ({
+                        tileRenderer: {
+                          videoId: id,
+                          metadata: {
+                            tileMetadataRenderer: {
+                              title: { simpleText: "Sample " + i },
+                            },
+                          },
+                        },
+                      })),
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        });
+      if (url.includes("/next"))
+        return r.fulfill({
+          json: {
+            videoMetadataRenderer: { title: { simpleText: req.videoId } },
+          },
+        });
+      if (url.includes("/player"))
+        return r.fulfill({
+          json: {
+            playabilityStatus: { status: "OK" },
+            videoDetails: { videoId: req.videoId, title: "Video" },
+            streamingData: {
+              formats: [],
+              adaptiveFormats: [],
+              hlsManifestUrl: "https://test.googlevideo.com/test.m3u8",
+            },
+          },
+        });
+      return r.fulfill({ json: {} });
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Sample 0" }).click();
+    const title = page.locator(".shortTitle");
+    await expect(title).toHaveText("abcdefghijk");
+    await expect(page.locator("video")).toHaveJSProperty("loop", true);
+    const touch = await page.context().newCDPSession(page);
+    const swipe = async (y: number, to: number) => {
+      for (const [type, cy] of [
+        ["touchStart", y],
+        ["touchMove", to],
+        ["touchEnd", 0],
+      ] as const)
+        await touch.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: cy ? [{ x: 155, y: cy }] : [],
+        });
+    };
+    await swipe(480, 165);
+    await expect(title).toHaveText("12345678901");
+    await swipe(165, 480);
+    await expect(title).toHaveText("abcdefghijk");
+    await page.getByLabel("Back to feed").click();
+    await page.getByLabel("Search", { exact: true }).click();
+    await page.getByLabel("Search YouTube").fill("ocean");
+    await page.getByLabel("Submit search").click();
+    await expect(page.locator("article").first()).toBeVisible();
+    await page.getByLabel("Back", { exact: true }).click();
+    await expect(page.locator(".recent img")).toHaveAttribute(
+      "src",
+      /abcdefghijk/,
+    );
+    await page.getByLabel("Edit ocean").click();
+    await expect(page.getByLabel("Search YouTube")).toHaveValue("ocean");
+    await page.getByRole("button", { name: "You", exact: true }).click();
+    await expect(page.locator(".profile h1")).toHaveText("Sample channel");
+    await expect(page.locator(".historyStrip button")).toHaveCount(2);
   });
 });

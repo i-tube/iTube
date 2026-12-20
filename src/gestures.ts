@@ -6,6 +6,18 @@ type Position = Point & { width: number; edge: number };
 const clamp = (n: number, min: number, max: number) =>
   Math.max(min, Math.min(n, max));
 
+export function fullscreen(video: Media, notify: (s: string) => void) {
+  const failed = () => notify("Fullscreen is unavailable for this video.");
+  try {
+    if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+    else if (video.requestFullscreen)
+      void video.requestFullscreen().catch(failed);
+    else failed();
+  } catch {
+    failed();
+  }
+}
+
 // Keep the same inline video element through resizing and both player modes.
 export function useGestures(
   media: RefObject<HTMLVideoElement | null>,
@@ -13,14 +25,15 @@ export function useGestures(
   minimize: () => void,
   expand: () => void,
   notify: (s: string) => void,
+  stepShort?: (step: number) => void,
 ) {
   const dock = useRef<HTMLDivElement>(null);
   const placed = useRef<Position | null>(null);
   const transition = useRef<DOMRect | null>(null);
   const [edge, hide] = useState(0);
   const [fast, speed] = useState(false);
-  const callbacks = useRef({ minimize, expand, notify });
-  callbacks.current = { minimize, expand, notify };
+  const callbacks = useRef({ minimize, expand, notify, stepShort });
+  callbacks.current = { minimize, expand, notify, stepShort };
   useLayoutEffect(() => {
     const root = dock.current!,
       video = media.current! as Media,
@@ -127,18 +140,16 @@ export function useGestures(
       const target = e.target as Element;
       if (
         e.button !== 0 ||
-        target.closest(".skip,.timeline,.failure,.tap,.miniAction")
+        target.closest(
+          ".skip,.timeline,.failure,.playerTop button,.shortActions,.shortInfo,.fullButton,.miniAction",
+        )
       )
         return;
-      if (
-        !mini &&
-        (!target.closest(".stage,.handle") || target.closest(".handle button"))
-      )
-        return;
+      if (!mini && !target.closest(".stage")) return;
       if (
         !mini &&
         target.closest(".stage") &&
-        e.clientY > stage.getBoundingClientRect().bottom - 46
+        e.clientY > stage.getBoundingClientRect().bottom - 30
       )
         return;
       const point = { x: e.clientX, y: e.clientY };
@@ -198,6 +209,10 @@ export function useGestures(
       if (mini)
         place({ ...origin, x: origin.x + dx, y: origin.y + dy, edge: 0 }, true);
       else {
+        if (callbacks.current.stepShort) {
+          stage.style.transform = "translateY(" + dy * 0.68 + "px)";
+          return;
+        }
         const scale = 1 - Math.min(0.42, (Math.max(0, dy) / innerHeight) * 0.8);
         stage.style.transform =
           "translateY(" + Math.max(-45, dy * 0.82) + "px) scale(" + scale + ")";
@@ -254,22 +269,14 @@ export function useGestures(
         stage.style.removeProperty("transform");
         stage.style.removeProperty("border-radius");
         if (!ignore && dragging && e.type !== "pointercancel") {
-          if (delta > 65 || (delta > 30 && delta / elapsed > 0.55)) {
+          if (callbacks.current.stepShort) {
+            if (Math.abs(delta) > 50)
+              callbacks.current.stepShort(delta < 0 ? 1 : -1);
+          } else if (delta > 65 || (delta > 30 && delta / elapsed > 0.55)) {
             transition.current = from;
             callbacks.current.minimize();
           } else if (delta < -55) {
-            const fallback = () =>
-              callbacks.current.notify(
-                "Use the fullscreen button in the video controls.",
-              );
-            try {
-              if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
-              else if (video.requestFullscreen)
-                void video.requestFullscreen().catch(fallback);
-              else fallback();
-            } catch {
-              fallback();
-            }
+            fullscreen(video, callbacks.current.notify);
           }
         }
       }

@@ -1,7 +1,15 @@
+import { Shorts, sequence } from "./Shorts";
 import { Pull } from "./Pull";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   House,
+  Clapperboard,
   History,
   GalleryVerticalEnd,
   ChevronLeft,
@@ -42,6 +50,7 @@ import { defaults, type Rules, type SkipMode } from "./sponsor";
 import type { Branding } from "./branding";
 const tabs = {
   Home: House,
+  Shorts: Clapperboard,
   Subscriptions: GalleryVerticalEnd,
   History,
   You: UserRound,
@@ -51,6 +60,109 @@ const first = { tab: "Home", arg: "", title: "Home" };
 const cache = new Map<string, Page>();
 const scrolls = new Map<string, number>();
 const keyFor = (r: Route) => r.tab + "/" + r.arg;
+function Profile({
+  open,
+}: {
+  open: (tab: string, arg?: string, title?: string) => void;
+}) {
+  const { user, play, saved } = useContext(Context);
+  const [profile, set] = useState<{
+    name: string;
+    handle: string;
+    url?: string;
+  }>();
+  const [history, show] = useState<Video[]>([]);
+  useEffect(() => {
+    let active = true;
+    void user.account
+      .getInfo()
+      .then((info) => {
+        const channel = info.contents?.contents.find(
+          (x) => "account_name" in x && x.is_selected,
+        );
+        if (active && channel && "account_name" in channel)
+          set({
+            name: channel.account_name.toString(),
+            handle: channel.channel_handle?.toString() || "",
+            url: channel.account_photo?.[0]?.url,
+          });
+      })
+      .catch(() => {});
+    void browse(user, "History", "")
+      .then((page) => {
+        if (active) show(page.items.slice(0, 12));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
+  return (
+    <section className="list profile">
+      <div className="identity">
+        <Avatar name={profile?.name || "You"} url={profile?.url} />
+        <div>
+          <h1>{profile?.name || "Your library"}</h1>
+          <small>{profile?.handle || "Connected to YouTube"}</small>
+        </div>
+      </div>
+      {profile?.handle?.startsWith("@") && (
+        <a
+          className="channelLink"
+          href={
+            "https://www.youtube.com/" +
+            encodeURIComponent(profile.handle).replace("%40", "@")
+          }
+          target="_blank"
+          rel="noreferrer"
+        >
+          View channel on YouTube
+        </a>
+      )}
+      <button className="historyTitle" onClick={() => open("History")}>
+        History <ChevronRight />
+      </button>
+      <div className="historyStrip">
+        {history.map((v) => (
+          <button key={v.id} onClick={() => play(v)}>
+            <div className="thumb">
+              <Thumbnail id={v.id} />
+              {v.short && <b>Shorts</b>}
+              <i style={{ width: progress(v) + "%" }} />
+            </div>
+            <strong>{v.title}</strong>
+            <small>{v.by}</small>
+          </button>
+        ))}
+      </div>
+      <h2>Library</h2>
+      {(
+        [
+          ["Watch later", Clock3],
+          ["Liked", ThumbsUp],
+          ["Saved", Bookmark],
+        ] as const
+      ).map(([name, Icon]) => (
+        <button key={name} onClick={() => open(name)}>
+          <Icon />
+          {name === "Liked" ? "Liked videos" : name}
+          {name === "Saved" && <small>On this device · {saved.length}</small>}
+          <ChevronRight />
+        </button>
+      ))}
+      {!!saved.length && (
+        <>
+          <h2>Recently saved</h2>
+          <div className="grid">
+            {saved.slice(0, 6).map((v) => (
+              <Card key={v.id} video={v} />
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 function Feed({
   route,
   user,
@@ -70,6 +182,8 @@ function Feed({
   const [page, set] = useState(() => cache.get(key));
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
+  const [generation, renew] = useState(0);
+  const [unchanged, same] = useState(false);
   const [manual, pause] = useState(false);
   const [filter, choose] = useState("All");
   const end = useRef<HTMLButtonElement>(null);
@@ -85,9 +199,39 @@ function Feed({
     loading.current = true;
     wait(true);
     fail(false);
+    same(false);
     try {
       const next = await browse(user, tab, arg, prev?.token);
       if (seq !== current.current) return;
+      if (!prev && tab === "Home" && page?.items.length) {
+        const seen = new Set(page.items.map((v) => v.id));
+        const fresh = (v: Video) => !seen.has(v.id);
+        // Keep Home responsive even if a repeated first page has a stale continuation.
+        if (
+          !next.items
+            .filter((v) => !v.short)
+            .slice(0, 5)
+            .some(fresh) &&
+          (page.token || next.token)
+        ) {
+          const token = page.token || next.token;
+          const batch = await browse(user, tab, arg, token).catch(() => null);
+          if (seq !== current.current) return;
+          if (batch?.items.some(fresh)) {
+            next.items.push(...batch.items, ...page.items);
+            next.token = batch.token === token ? "" : batch.token;
+          }
+        }
+        if (!next.items.some(fresh)) {
+          same(true);
+          renew((n) => n + 1);
+          return;
+        }
+        next.items = [
+          ...next.items.filter(fresh),
+          ...next.items.filter((v) => !fresh(v)),
+        ];
+      }
       const unique = new Map(prev?.items.map((c) => [c.id, c]));
       next.items.forEach((c) => unique.set(c.id, c));
       pause(unique.size === (prev?.items.length || 0));
@@ -95,6 +239,17 @@ function Feed({
       next.items = [...unique.values()];
       if (cache.size >= 12 && !cache.has(key))
         cache.delete(cache.keys().next().value!);
+      if (!prev) renew((n) => n + 1);
+      if (!prev && tab === "Search" && next.items[0]) {
+        const prior = read<[string, string][]>("searchPreviews", []);
+        store(
+          "searchPreviews",
+          [[arg, next.items[0].id], ...prior.filter(([q]) => q !== arg)].slice(
+            0,
+            12,
+          ),
+        );
+      }
       cache.set(key, next);
       set(next);
     } catch {
@@ -151,74 +306,58 @@ function Feed({
       observer.disconnect();
     };
   }, [page, refresh, visible, manual, filter, busy, error]);
-  if (searching)
+  if (searching) {
+    const previews = read<[string, string][]>("searchPreviews", []);
     return (
-      <section className="list">
-        {terms.length ? (
-          <>
-            <div className="row">
-              <h2>Recent searches</h2>
+      <section className="recent">
+        {terms.map((t) => {
+          const id = previews.find(([q]) => q === t)?.[1];
+          return (
+            <div key={t}>
+              <button onClick={() => open("Search", t)}>
+                <History />
+                <strong>{t}</strong>
+                {id && <Thumbnail id={id} />}
+              </button>
               <button
+                aria-label={"Edit " + t}
                 onClick={() => {
-                  recent([]);
-                  store("search", []);
+                  const input =
+                    document.querySelector<HTMLInputElement>('input[name="q"]');
+                  if (input) {
+                    input.value = t;
+                    input.focus();
+                  }
                 }}
               >
-                Clear
-              </button>
-            </div>
-            {terms.map((t) => (
-              <button key={t} onClick={() => open("Search", t)}>
-                <History />
-                {t}
                 <ArrowUpLeft />
               </button>
-            ))}
-          </>
+            </div>
+          );
+        })}
+        {terms.length ? (
+          <button
+            onClick={() => {
+              recent([]);
+              store("search", []);
+              store("searchPreviews", []);
+            }}
+          >
+            Clear recent searches
+          </button>
         ) : (
           <p className="empty">Search for a video or channel</p>
         )}
       </section>
     );
-  if (tab === "You")
-    return (
-      <section className="list">
-        <div className="identity">
-          <Avatar name="You" />
-          <div>
-            <h1>Your library</h1>
-            <small>Connected to YouTube</small>
-          </div>
-        </div>
-        {(
-          [
-            ["History", History],
-            ["Watch later", Clock3],
-            ["Liked", ThumbsUp],
-            ["Saved", Bookmark],
-          ] as const
-        ).map(([name, Icon]) => (
-          <button key={name} onClick={() => open(name)}>
-            <Icon />
-            {name === "Liked" ? "Liked videos" : name}
-            {name === "Saved" && <small>On this device · {saved.length}</small>}
-            <ChevronRight />
-          </button>
-        ))}
-        {saved.length > 0 && (
-          <>
-            <h2>Recently saved</h2>
-            <div className="grid">
-              {saved.slice(0, 6).map((v) => (
-                <Card key={v.id} video={v} />
-              ))}
-            </div>
-          </>
-        )}
-      </section>
-    );
+  }
+  if (tab === "You") return <Profile open={open} />;
   const items = local ? saved : page?.items || [];
-  const list = items.filter(
+  const shelf =
+    tab === "Home" && !!page && (filter === "All" || filter === "Shorts");
+  const clips = shelf ? items.filter((v) => v.short) : [];
+  const onlyShorts = shelf && filter === "Shorts";
+  const list = (shelf ? items.filter((v) => !v.short) : items).filter(
     (v) =>
       filter === "All" ||
       (filter === "Shorts"
@@ -248,7 +387,20 @@ function Feed({
         </div>
       )}
       {remote && <Pull busy={busy} refresh={() => load()} />}
+      {unchanged && !onlyShorts && (
+        <p role="status" className="feedNote">
+          No new recommendations right now.
+        </p>
+      )}
       <div className="grid">
+        {shelf && (
+          <Shorts
+            key={generation}
+            embedded={clips}
+            visible={visible}
+            expanded={onlyShorts}
+          />
+        )}
         {list.map((v) => (
           <Card key={v.id} video={v} />
         ))}
@@ -256,7 +408,7 @@ function Feed({
           !items.length &&
           [1, 2, 3].map((i) => <div key={i} className="skeleton" />)}
       </div>
-      {!busy && !error && !list.length && (
+      {!busy && !error && !list.length && !onlyShorts && !clips.length && (
         <p className="empty">
           {local
             ? "Save videos from the ⋮ menu to find them here."
@@ -270,7 +422,7 @@ function Feed({
           Couldn’t load videos. Reload the page if your session expired.
         </p>
       )}
-      {(error || page?.token) && (
+      {(error || (page?.token && (!onlyShorts || clips.length > 0))) && (
         <button
           className="more"
           ref={end}
@@ -348,7 +500,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     }
   }
   function open(tab: string, arg = "", title = tab) {
-    if (video) shrink(true);
+    if (video?.short) watch(undefined);
+    else if (video) shrink(true);
     if (tab === "Search" && arg) {
       store(
         "search",
@@ -375,10 +528,52 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     if (/^UC[\w-]{22}$/.test(v.channel)) open("Channel", v.channel, v.by);
     else if (v.by) open("Search", v.by);
   }
-  function play(v: Video) {
+  const queue = useRef<Page>({ items: [], token: "" });
+  const pendingShort = useRef(false);
+  function play(v: Video, list?: Page) {
+    if (v.short && list) queue.current = list;
+    else if (v.short && !queue.current.items.some((x) => x.id === v.id))
+      queue.current = { items: [v], token: "" };
+
     if (!full) history.pushState({ route, watch: true }, "");
     watch(v);
     shrink(false);
+  }
+  async function stepShort(direction: number) {
+    const current = queue.current;
+    const requestRoute = history.state?.route;
+    const index = video?.short
+      ? current.items.findIndex((c) => c.id === video.id)
+      : -1;
+    if (direction < 0 && index <= 0) {
+      minimize();
+      return;
+    }
+    const target = current.items[index + direction];
+    if (target) return play(target);
+    if (pendingShort.current) return;
+    pendingShort.current = true;
+    try {
+      const batch = await sequence(user, current.token ? current : undefined);
+      if (
+        queue.current !== current ||
+        history.state?.route !== requestRoute ||
+        document.hidden ||
+        !!history.state?.watch !== full
+      )
+        return;
+      const ids = new Set(current.items.map((v) => v.id));
+      const extra = batch.items.filter((v) => !ids.has(v.id));
+      if (!extra.length) throw Error();
+      play(extra[0], {
+        items: [...current.items, ...extra],
+        token: batch.token,
+      });
+    } catch {
+      notify("No more Shorts available right now.");
+    } finally {
+      pendingShort.current = false;
+    }
   }
   function minimize() {
     if (history.state?.watch) history.back();
@@ -389,6 +584,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     history.scrollRestoration = "manual";
     const back = (e: PopStateEvent) => {
       go(e.state?.route || first);
+      if (!e.state?.watch) watch((v) => (v?.short ? undefined : v));
       shrink(!e.state?.watch);
       options(undefined);
       configure(false);
@@ -444,6 +640,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   aria-label="Search YouTube"
                   placeholder="Search YouTube"
                   type="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
                   defaultValue={arg}
                   autoFocus={!arg}
                 />
@@ -471,6 +669,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                 <div className="actions">
                   {tab !== "You" && tab !== "Saved" && (
                     <button
+                      className="feed-refresh"
                       aria-label="Refresh"
                       onClick={() => {
                         window.scrollTo(0, 0);
@@ -498,28 +697,37 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             saved={saved}
             refresh={refresh}
           />
-          <nav>
-            {(Object.keys(tabs) as (keyof typeof tabs)[]).map((t) => {
-              const Icon = tabs[t];
-              return (
-                <button
-                  key={t}
-                  aria-current={tab === t ? "page" : undefined}
-                  onClick={() => open(t)}
-                >
-                  <Icon fill={tab === t ? "currentColor" : "none"} />
-                  {t}
-                </button>
-              );
-            })}
-          </nav>
         </main>
+      )}
+      {(!full || video?.short) && (
+        <nav>
+          {(Object.keys(tabs) as (keyof typeof tabs)[]).map((t) => {
+            const Icon = tabs[t];
+            return (
+              <button
+                key={t}
+                aria-label={t === "Shorts" ? "Watch Shorts" : t}
+                aria-current={
+                  (full ? "Shorts" : tab) === t ? "page" : undefined
+                }
+                onClick={() => (t === "Shorts" ? stepShort(1) : open(t))}
+              >
+                <Icon
+                  fill={(full ? "Shorts" : tab) === t ? "currentColor" : "none"}
+                />
+                {!full && t}
+              </button>
+            );
+          })}
+        </nav>
       )}
       {video && (
         <Player
           key={video.id}
           item={video}
           mini={mini}
+          stepShort={stepShort}
+          search={() => open("Search")}
           minimize={minimize}
           close={() => watch(undefined)}
           expand={() => play(video)}
@@ -661,6 +869,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                           "itube:rules",
                           "itube:branding",
                           "itube:seek",
+                          "itube:autoplay",
                         ].includes(k),
                     )
                     .forEach((k) => localStorage.removeItem(k));

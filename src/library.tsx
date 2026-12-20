@@ -1,3 +1,4 @@
+import { comments, watch } from "./browser";
 import { cachedLogo, loadLogo } from "./logos";
 import {
   createContext,
@@ -7,8 +8,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { EllipsisVertical, Play, X } from "lucide-react";
-import type { Video, Client } from "./browser";
+import {
+  Ellipsis,
+  ThumbsUp,
+  MessageSquareText,
+  Bookmark,
+  BookmarkCheck,
+  Play,
+  X,
+} from "lucide-react";
+import type { Video, Client, Page } from "./browser";
 import {
   categories,
   type Rules,
@@ -73,7 +82,7 @@ export function Thumbnail({
 }
 export const Context = createContext<{
   user: Client;
-  play: (v: Video) => void;
+  play: (v: Video, list?: Page) => void;
   menu: (v: Video) => void;
   channel: (v: Video) => void;
   saved: Video[];
@@ -109,8 +118,37 @@ export function Avatar({ name, url }: { name: string; url?: string }) {
   );
 }
 export function Card({ video: v }: { video: Video }) {
-  const { play, menu, channel, branding, originals } = useContext(Context);
+  const {
+    play,
+    menu,
+    channel,
+    branding,
+    originals,
+    user,
+    save,
+    saved,
+    notify,
+  } = useContext(Context);
 
+  const [liked, like] = useState(false),
+    [busy, wait] = useState(false),
+    [discussion, discuss] = useState(false);
+  const marked = saved.some((x) => x.id === v.id);
+  async function rate() {
+    wait(true);
+    try {
+      const r = await (liked
+        ? user.interact.removeRating(v.id)
+        : user.interact.like(v.id));
+      if (!r.success || r.data.error) throw Error();
+      like(!liked);
+      notify(liked ? "Like removed" : "Liked on YouTube");
+    } catch {
+      notify("Couldn’t update your rating.");
+    } finally {
+      wait(false);
+    }
+  }
   const pct = progress(v);
   const card = useRef<HTMLElement>(null);
   const alt = useBranding(v.id, originals.has(v.id) ? "Off" : branding, card);
@@ -156,7 +194,6 @@ export function Card({ video: v }: { video: Video }) {
         </div>
         <div className="caption">
           <strong>{alt.title || v.title}</strong>
-          <small>{[v.by, v.stats].filter(Boolean).join(" · ")}</small>
         </div>
       </button>
       <div className="meta">
@@ -166,12 +203,107 @@ export function Card({ video: v }: { video: Video }) {
           onClick={() => channel(v)}
         >
           <Avatar name={v.by} url={v.avatar || logo} />
+          <span className="byline">
+            <span>{v.by}</span>
+            <span>{v.stats}</span>
+          </span>
+        </button>
+        <button
+          aria-label="Like video"
+          aria-pressed={liked}
+          disabled={busy}
+          onClick={rate}
+        >
+          <ThumbsUp />
+        </button>
+        <button aria-label="Open comments" onClick={() => discuss(true)}>
+          <MessageSquareText />
+        </button>
+        <button
+          aria-label={marked ? "Unsave video" : "Save video"}
+          onClick={() => save(v)}
+        >
+          {marked ? <BookmarkCheck /> : <Bookmark />}
         </button>
         <button aria-label="Video options" onClick={() => menu(v)}>
-          <EllipsisVertical size={19} />
+          <Ellipsis />
         </button>
       </div>
+      {discussion && (
+        <Sheet title="Comments" close={() => discuss(false)}>
+          <Discussion id={v.id} />
+        </Sheet>
+      )}
     </article>
+  );
+}
+function Discussion({ id }: { id: string }) {
+  const { user } = useContext(Context);
+  const [token, set] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    watch(user, id)
+      .then((d) => {
+        if (active) set(d.comments || "");
+      })
+      .catch(() => {
+        if (active) set("");
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, user]);
+  return token ? (
+    <Comments token={token} />
+  ) : (
+    <p>{token === undefined ? "Loading…" : "Comments unavailable."}</p>
+  );
+}
+export function Comments({ token }: { token: string }) {
+  const { user } = useContext(Context);
+  const [rows, set] = useState<Awaited<ReturnType<typeof comments>>["items"]>(
+    [],
+  );
+  const [next, more] = useState(token);
+  const [loading, busy] = useState(false);
+  const [error, fail] = useState(false);
+  async function load() {
+    busy(true);
+    fail(false);
+    try {
+      const page = await comments(user, next);
+      set((prev) => prev.concat(page.items));
+      more(page.token === next ? "" : page.token);
+    } catch {
+      fail(true);
+    } finally {
+      busy(false);
+    }
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+  return (
+    <div className="comments">
+      {rows.map((r, i) => (
+        <div key={i}>
+          <Avatar name={r.author} url={r.avatar} />
+          <div>
+            <small>
+              {r.author} · {r.age}
+            </small>
+            <p>{r.body}</p>
+          </div>
+        </div>
+      ))}
+      {next ? (
+        <button disabled={loading} className="more" onClick={load}>
+          {loading ? "Loading…" : error ? "Try again" : "More comments"}
+        </button>
+      ) : (
+        !rows.length && <p>No comments available</p>
+      )}
+    </div>
   );
 }
 export function Sheet({

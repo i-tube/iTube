@@ -1,6 +1,7 @@
 import { Constants } from "youtubei.js/web";
 import type { Video } from "./browser";
 
+export const shortTitles = new Map<string, string>();
 const known = new Map<string, string>();
 const pending = new Map<string, Promise<string | undefined>>();
 const waiting: (() => void)[] = [];
@@ -52,7 +53,14 @@ async function lookup(v: Video) {
         method: "POST",
         url:
           "https://www.youtube.com/youtubei/v1/next?" +
-          new URLSearchParams({ fields }),
+          new URLSearchParams({
+            fields: v.short
+              ? fields.replace(
+                  "videoMetadataRenderer/owner/videoOwnerRenderer(thumbnail,navigationEndpoint/browseEndpoint/browseId)",
+                  "videoMetadataRenderer(title,owner/videoOwnerRenderer(thumbnail,navigationEndpoint/browseEndpoint/browseId))",
+                )
+              : fields,
+          }),
         headers: {
           "x-youtube-client-name": "7",
           "x-youtube-client-version": clientVersion,
@@ -69,6 +77,15 @@ async function lookup(v: Video) {
         ?.results?.contents || [];
     for (const section of sections) {
       for (const row of section.itemSectionRenderer?.contents || []) {
+        const text = row.videoMetadataRenderer?.title;
+        const title =
+          text?.simpleText ||
+          text?.runs?.map((t: { text: string }) => t.text).join("");
+        if (v.short && title) {
+          if (shortTitles.size >= 100)
+            shortTitles.delete(shortTitles.keys().next().value!);
+          shortTitles.set(v.id, title);
+        }
         const owner = row.videoMetadataRenderer?.owner?.videoOwnerRenderer;
         const images = owner?.thumbnail?.thumbnails;
         if (!Array.isArray(images)) continue;
@@ -95,7 +112,7 @@ export function loadLogo(v: Video, active: () => boolean) {
     waiting.push(() => {
       if (!active() || document.hidden) return resolve(undefined);
       const cached = cachedLogo(v);
-      if (cached) return resolve(cached);
+      if (cached && (!v.short || shortTitles.has(v.id))) return resolve(cached);
       const id = key(v);
       let job = pending.get(id);
       if (!job) {
