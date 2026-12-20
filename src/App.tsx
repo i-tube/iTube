@@ -1,0 +1,593 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  House,
+  History,
+  GalleryVerticalEnd,
+  ChevronLeft,
+  Search,
+  Settings,
+  RotateCw,
+  LogOut,
+  Bookmark,
+  BookmarkCheck,
+  Share2,
+  UserRound,
+  Clock3,
+  ThumbsUp,
+  ChevronRight,
+  Trash2,
+  ShieldCheck,
+  ArrowUpLeft,
+} from "lucide-react";
+import {
+  browse,
+  cancelFeed,
+  type Client,
+  type Page,
+  type Video,
+} from "./browser";
+import { Avatar, Card, Context, progress, read, Sheet, store } from "./library";
+import { Player } from "./Player";
+import type { SkipMode } from "./sponsor";
+const tabs = {
+  Home: House,
+  Subscriptions: GalleryVerticalEnd,
+  History,
+  You: UserRound,
+};
+type Route = { tab: string; arg: string; title: string };
+const first = { tab: "Home", arg: "", title: "Home" };
+const cache = new Map<string, Page>();
+const scrolls = new Map<string, number>();
+const keyFor = (r: Route) => r.tab + "/" + r.arg;
+function Feed({
+  route,
+  user,
+  open,
+  saved,
+  refresh,
+}: {
+  route: Route;
+  user: Client;
+  open: (tab: string, arg?: string, title?: string) => void;
+  saved: Video[];
+  refresh: number;
+}) {
+  const { tab, arg } = route,
+    key = keyFor(route);
+  const local = tab === "Saved";
+  const [page, set] = useState(() => cache.get(key));
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState(false);
+  const [manual, pause] = useState(false);
+  const [filter, choose] = useState("All");
+  const end = useRef<HTMLButtonElement>(null);
+  const current = useRef(0);
+  const loading = useRef(false);
+  const [visible, show] = useState(!document.hidden);
+  const [terms, recent] = useState(() => read<string[]>("search", []));
+  const searching = tab === "Search" && !arg;
+  const remote = !local && !searching && tab !== "You";
+  async function load(prev?: Page) {
+    if (document.hidden || loading.current || !remote) return;
+    const seq = ++current.current;
+    loading.current = true;
+    wait(true);
+    fail(false);
+    try {
+      const next = await browse(user, tab, arg, prev?.token);
+      if (seq !== current.current) return;
+      const unique = new Map(prev?.items.map((c) => [c.id, c]));
+      next.items.forEach((c) => unique.set(c.id, c));
+      pause(unique.size === (prev?.items.length || 0));
+      if (next.token === prev?.token) next.token = "";
+      next.items = [...unique.values()];
+      if (cache.size >= 12 && !cache.has(key))
+        cache.delete(cache.keys().next().value!);
+      cache.set(key, next);
+      set(next);
+    } catch {
+      if (seq === current.current) fail(true);
+    } finally {
+      if (seq === current.current) {
+        loading.current = false;
+        wait(false);
+      }
+    }
+  }
+  useLayoutEffect(() => {
+    const stop = () => {
+      current.current++;
+      loading.current = false;
+      cancelFeed();
+    };
+    const visibility = () => {
+      show(!document.hidden);
+      if (document.hidden) {
+        stop();
+        wait(false);
+      }
+    };
+    document.addEventListener("visibilitychange", visibility);
+    window.scrollTo(0, scrolls.get(key) || 0);
+    return () => {
+      scrolls.set(key, scrollY);
+      stop();
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
+  const previous = useRef(refresh);
+  useEffect(() => {
+    if (previous.current !== refresh) {
+      previous.current = refresh;
+      choose("All");
+      void load();
+      return;
+    }
+    if (!visible || !remote || error || busy) return;
+    if (!page) {
+      void load();
+      return;
+    }
+    if (!page.token || !end.current || manual || filter !== "All") return;
+    let active = true;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (active && entry.isIntersecting) void load(page);
+    });
+    observer.observe(end.current);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [page, refresh, visible, manual, filter, busy, error]);
+  if (searching)
+    return (
+      <section className="list">
+        {terms.length ? (
+          <>
+            <div className="row">
+              <h2>Recent searches</h2>
+              <button
+                onClick={() => {
+                  recent([]);
+                  store("search", []);
+                }}
+              >
+                Clear
+              </button>
+            </div>
+            {terms.map((t) => (
+              <button key={t} onClick={() => open("Search", t)}>
+                <History />
+                {t}
+                <ArrowUpLeft />
+              </button>
+            ))}
+          </>
+        ) : (
+          <p className="empty">Search for a video or channel</p>
+        )}
+      </section>
+    );
+  if (tab === "You")
+    return (
+      <section className="list">
+        <div className="identity">
+          <Avatar name="You" />
+          <div>
+            <h1>Your library</h1>
+            <small>Connected to YouTube</small>
+          </div>
+        </div>
+        {(
+          [
+            ["History", History],
+            ["Watch later", Clock3],
+            ["Liked", ThumbsUp],
+            ["Saved", Bookmark],
+          ] as const
+        ).map(([name, Icon]) => (
+          <button key={name} onClick={() => open(name)}>
+            <Icon />
+            {name === "Liked" ? "Liked videos" : name}
+            {name === "Saved" && <small>On this device · {saved.length}</small>}
+            <ChevronRight />
+          </button>
+        ))}
+        {saved.length > 0 && (
+          <>
+            <h2>Recently saved</h2>
+            <div className="grid">
+              {saved.slice(0, 6).map((v) => (
+                <Card key={v.id} video={v} />
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+    );
+  const items = local ? saved : page?.items || [];
+  const list = items.filter(
+    (v) =>
+      filter === "All" ||
+      (filter === "Live"
+        ? v.live
+        : filter === "Unwatched"
+          ? !progress(v)
+          : progress(v) > 0 && progress(v) < 98),
+  );
+  return (
+    <>
+      {["Home", "Subscriptions"].includes(tab) && (
+        <div className="chips">
+          {["All", "Unwatched", "In progress", "Live"].map((x) => (
+            <button
+              key={x}
+              aria-pressed={x === filter}
+              onClick={() => {
+                choose(x);
+                window.scrollTo(0, 0);
+              }}
+            >
+              {x}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="grid">
+        {list.map((v) => (
+          <Card key={v.id} video={v} />
+        ))}
+        {busy &&
+          !items.length &&
+          [1, 2, 3].map((i) => <div key={i} className="skeleton" />)}
+      </div>
+      {!busy && !error && !list.length && (
+        <p className="empty">
+          {local
+            ? "Save videos from the ⋮ menu to find them here."
+            : items.length
+              ? "No matches in the videos loaded so far."
+              : "No videos found."}
+        </p>
+      )}
+      {error && (
+        <p role="alert">
+          Couldn’t load videos. Reload the page if your session expired.
+        </p>
+      )}
+      {(error || page?.token) && (
+        <button
+          className="more"
+          ref={end}
+          disabled={busy}
+          onClick={() => load(page)}
+        >
+          {busy ? "Loading…" : error ? "Try again" : "Load more"}
+        </button>
+      )}
+    </>
+  );
+}
+export function App({ user, logout }: { user: Client; logout: () => void }) {
+  const [route, go] = useState<Route>(first);
+  const [video, watch] = useState<Video>();
+  const [mini, shrink] = useState(false);
+  const [menu, options] = useState<Video>();
+  const [settings, configure] = useState(false);
+  const [saved, bookmarks] = useState(() => read<Video[]>("saved", []));
+  const [mode, prefer] = useState<SkipMode>(() => read("skip", "Auto"));
+  const [message, tell] = useState("");
+  const [refresh, update] = useState(0);
+  const clock = useRef(0);
+  const full = !!video && !mini;
+  const { tab, arg } = route;
+  function notify(t: string) {
+    tell(t);
+    clearTimeout(clock.current);
+    clock.current = window.setTimeout(() => tell(""), 2600);
+  }
+  function setMode(m: SkipMode) {
+    prefer(m);
+    store("skip", m);
+  }
+  function save(v: Video) {
+    const rest = saved.filter((x) => x.id !== v.id),
+      remove = rest.length !== saved.length;
+    const next = remove ? rest : [v, ...rest];
+    bookmarks(next);
+    store("saved", next);
+    notify(remove ? "Removed from saved" : "Saved on this device");
+  }
+  async function share(v: Video) {
+    const url = "https://youtu.be/" + v.id;
+    try {
+      if (navigator.share) await navigator.share({ title: v.title, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        notify("Link copied");
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError")
+        window.prompt("Copy video link", url);
+    }
+  }
+  function open(tab: string, arg = "", title = tab) {
+    if (video) shrink(true);
+    if (tab === "Search" && arg) {
+      store(
+        "search",
+        [arg, ...read<string[]>("search", []).filter((s) => s !== arg)].slice(
+          0,
+          12,
+        ),
+      );
+    }
+    if (["History", "Liked", "Subscriptions"].includes(tab))
+      cache.delete(tab + "/");
+    const next = { tab, arg, title };
+    if (keyFor(next) === keyFor(route) && !full) {
+      window.scrollTo(0, 0);
+      update((n) => n + 1);
+      return;
+    }
+    scrolls.delete(keyFor(next));
+    if (full) history.replaceState({ route: next }, "");
+    else history.pushState({ route: next }, "");
+    go(next);
+  }
+  function channel(v: Video) {
+    if (/^UC[\w-]{22}$/.test(v.channel)) open("Channel", v.channel, v.by);
+    else if (v.by) open("Search", v.by);
+  }
+  function play(v: Video) {
+    if (!full) history.pushState({ route, watch: true }, "");
+    watch(v);
+    shrink(false);
+  }
+  function minimize() {
+    if (history.state?.watch) history.back();
+    else shrink(true);
+  }
+  useEffect(() => {
+    history.replaceState({ route: first }, "");
+    history.scrollRestoration = "manual";
+    const back = (e: PopStateEvent) => {
+      go(e.state?.route || first);
+      shrink(!e.state?.watch);
+      options(undefined);
+      configure(false);
+    };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
+  const close = () => options(undefined);
+  return (
+    <Context.Provider
+      value={{
+        user,
+        play,
+        menu: options,
+        channel,
+        saved,
+        save,
+        share,
+        notify,
+        mode,
+        setMode,
+      }}
+    >
+      {!full && (
+        <main className={video ? "space" : ""}>
+          <header className="top">
+            {tab === "Search" ? (
+              <form
+                key={arg}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const q = String(
+                    new FormData(e.currentTarget).get("q"),
+                  ).trim();
+                  if (q) open("Search", q);
+                }}
+              >
+                <button
+                  type="button"
+                  aria-label="Back"
+                  onClick={() => history.back()}
+                >
+                  <ChevronLeft />
+                </button>
+                <input
+                  name="q"
+                  aria-label="Search YouTube"
+                  placeholder="Search YouTube"
+                  type="search"
+                  defaultValue={arg}
+                  autoFocus={!arg}
+                />
+                <button aria-label="Submit search">
+                  <Search />
+                </button>
+              </form>
+            ) : (
+              <>
+                {tab === "Home" ? (
+                  <div className="brand">
+                    <img src="/icon.svg" alt="" />
+                    iTube
+                  </div>
+                ) : (
+                  <div className="heading">
+                    {!(tab in tabs) && (
+                      <button aria-label="Back" onClick={() => history.back()}>
+                        <ChevronLeft />
+                      </button>
+                    )}
+                    <strong>{route.title}</strong>
+                  </div>
+                )}
+                <div className="actions">
+                  {tab !== "You" && tab !== "Saved" && (
+                    <button
+                      aria-label="Refresh"
+                      onClick={() => {
+                        window.scrollTo(0, 0);
+                        update((n) => n + 1);
+                      }}
+                    >
+                      <RotateCw size={20} />
+                    </button>
+                  )}
+                  <button aria-label="Search" onClick={() => open("Search")}>
+                    <Search />
+                  </button>
+                  <button aria-label="Settings" onClick={() => configure(true)}>
+                    <Settings size={22} />
+                  </button>
+                </div>
+              </>
+            )}
+          </header>
+          <Feed
+            key={keyFor(route)}
+            route={route}
+            open={open}
+            user={user}
+            saved={saved}
+            refresh={refresh}
+          />
+          <nav>
+            {(Object.keys(tabs) as (keyof typeof tabs)[]).map((t) => {
+              const Icon = tabs[t];
+              return (
+                <button
+                  key={t}
+                  aria-current={tab === t ? "page" : undefined}
+                  onClick={() => open(t)}
+                >
+                  <Icon fill={tab === t ? "currentColor" : "none"} />
+                  {t}
+                </button>
+              );
+            })}
+          </nav>
+        </main>
+      )}
+      {video && (
+        <Player
+          key={video.id}
+          item={video}
+          mini={mini}
+          minimize={minimize}
+          close={() => watch(undefined)}
+          expand={() => play(video)}
+        />
+      )}
+      {menu && (
+        <Sheet title="Video options" close={close}>
+          <div className="list">
+            <button
+              onClick={() => {
+                save(menu);
+                close();
+              }}
+            >
+              {saved.some((v) => v.id === menu.id) ? (
+                <>
+                  <BookmarkCheck />
+                  Remove from saved
+                </>
+              ) : (
+                <>
+                  <Bookmark />
+                  Save on this device
+                </>
+              )}
+            </button>
+            <button
+              onClick={() => {
+                void share(menu);
+                close();
+              }}
+            >
+              <Share2 />
+              Share
+            </button>
+            {!!menu.by && (
+              <button
+                onClick={() => {
+                  channel(menu);
+                  close();
+                }}
+              >
+                <UserRound />
+                {menu.channel ? "View channel" : "Search for " + menu.by}
+              </button>
+            )}
+          </div>
+        </Sheet>
+      )}
+      {settings && (
+        <Sheet title="Settings" close={() => configure(false)}>
+          <div className="list">
+            <div className="row">
+              <strong>
+                <ShieldCheck size={18} /> SponsorBlock
+              </strong>
+              <select
+                aria-label="SponsorBlock"
+                value={mode}
+                onChange={(e) => setMode(e.target.value as SkipMode)}
+              >
+                {["Auto", "Ask", "Off"].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </div>
+            <small>
+              Skip community-marked sponsor messages. Only a short hash prefix
+              goes to{" "}
+              <a
+                href="https://sponsor.ajay.app/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                SponsorBlock
+              </a>
+              . Choose Off to disable lookups.
+            </small>
+            <button
+              onClick={() => {
+                if (
+                  confirm(
+                    "Clear local saves, recent searches and resume positions?",
+                  )
+                ) {
+                  Object.keys(localStorage)
+                    .filter((k) => k.startsWith("itube:") && k !== "itube:skip")
+                    .forEach((k) => localStorage.removeItem(k));
+                  bookmarks([]);
+                  notify("Local data cleared");
+                  configure(false);
+                }
+              }}
+            >
+              <Trash2 />
+              Clear local data
+            </button>
+            <button onClick={logout}>
+              <LogOut />
+              Sign out of YouTube on this device
+            </button>
+          </div>
+        </Sheet>
+      )}
+      {message && (
+        <div className="toast" role="status">
+          {message}
+        </div>
+      )}
+    </Context.Provider>
+  );
+}

@@ -1,369 +1,686 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, Activity, Play, RotateCw, X } from "lucide-react";
-import { get, local, ratio, type Clip, type Stream } from "./api";
-import { Card, back } from "./main";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  Activity,
+  Bookmark,
+  BookmarkCheck,
+  ChevronDown,
+  Pause,
+  Play,
+  RotateCw,
+  Share2,
+  ShieldCheck,
+  ThumbsDown,
+  ThumbsUp,
+  X,
+} from "lucide-react";
+import {
+  comments,
+  connect,
+  direct,
+  watch,
+  type Details,
+  type Video,
+} from "./browser";
+import {
+  Avatar,
+  Card,
+  Context,
+  read,
+  Sheet,
+  store,
+  thumbnail,
+  type Position,
+} from "./library";
+import { sponsors, type SkipMode, type Segment } from "./sponsor";
 
-type Stat = {
-  event: string;
-  mode: string;
-  elapsed: number;
-  position: number;
-  buffer: number;
-  ready: number;
-  drops: number;
-  frames: number;
-  error: number;
-};
-const position = (n: number) =>
-  Number.isFinite(n) ? Math.round(n * 10) / 10 : 0;
-export function Player({ id, initial }: { id: string; initial?: Clip }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const [clip, setClip] = useState<Clip | undefined>(initial);
-  const [related, setRelated] = useState<Clip[]>([]);
-  const [error, setError] = useState("");
-  const [state, setState] = useState("Finding stream…");
-  const [attempt, retry] = useState(0);
-  const [stats, setStats] = useState<Stat[]>([]);
-  const [open, show] = useState(false);
+function Comments({ token }: { token: string }) {
+  const { user } = useContext(Context);
+  const [rows, set] = useState<Awaited<ReturnType<typeof comments>>["items"]>(
+    [],
+  );
+  const [next, more] = useState(token);
+  const [loading, busy] = useState(false);
+  const [error, fail] = useState(false);
+  async function load() {
+    busy(true);
+    fail(false);
+    try {
+      const page = await comments(user, next);
+      set((prev) => prev.concat(page.items));
+      more(page.token === next ? "" : page.token);
+    } catch {
+      fail(true);
+    } finally {
+      busy(false);
+    }
+  }
   useEffect(() => {
-    window.scrollTo(0, 0);
-    const v = ref.current!,
-      controller = new AbortController(),
-      { signal } = controller;
-    let mode = "loading",
-      seq = 0,
-      stopped = false,
-      started = false,
-      token = "",
-      live = false,
-      restored = false;
-    let engine: import("hls.js").default | undefined;
-    let stallTimer = 0,
-      loadTimer = 0,
-      lastSave = 0,
-      lastTrack = 0,
-      lastSend = 0,
-      count = 0,
-      requests = 0;
-    const start = performance.now();
-    setError("");
-    setState("Finding stream…");
-    function note(event: string, send = true) {
-      if (stopped) return;
-      const quality = v.getVideoPlaybackQuality?.();
-      let buffer = 0;
-      for (let i = 0; i < v.buffered.length; i++)
-        if (
-          v.buffered.start(i) <= v.currentTime &&
-          v.buffered.end(i) > v.currentTime
-        )
-          buffer = v.buffered.end(i) - v.currentTime;
-      const row = {
-        event,
-        mode,
-        elapsed: Math.round(performance.now() - start),
-        position: position(v.currentTime),
-        buffer: position(buffer),
-        ready: v.readyState,
-        drops: quality?.droppedVideoFrames || 0,
-        frames: quality?.totalVideoFrames || 0,
-        error: v.error?.code || 0,
-      };
-      setStats((prev) => [row, ...prev].slice(0, 40));
-      // Only numeric fields and fixed labels. No URLs, identifiers, titles, or raw exceptions.
-      if (
-        send &&
-        count < 60 &&
-        (count < 8 || performance.now() - lastSend > 750 || event === "error")
-      ) {
-        count++;
-        lastSend = performance.now();
-        void fetch("/api/log", {
-          method: "POST",
-          headers: { "Content-Type": "text/plain" },
-          body: "itube " + JSON.stringify(row),
-          redirect: "error",
-          keepalive: true,
-        }).catch(() => {});
-      }
-    }
-    function save(force = false) {
-      const t = v.currentTime,
-        d = v.duration,
-        now = Date.now();
-      if (live || !started || !isFinite(d) || !d || !t) return;
-      if (force || now - lastSave >= 5000) {
-        lastSave = now;
-        try {
-          localStorage.setItem("pos:" + id, JSON.stringify({ t, d }));
-        } catch {}
-      }
-      if (
-        token &&
-        (force || now - lastTrack > 30000) &&
-        (t > 10 || v.ended) &&
-        now - lastTrack > 3000
-      ) {
-        lastTrack = now;
-        const params = new URLSearchParams({
-          tok: token,
-          t: String(Math.round(t)),
-          d: String(Math.round(d)),
-          done: v.ended ? "1" : "0",
-        });
-        void fetch("/api/track?" + params, {
-          keepalive: true,
-          redirect: "error",
-        })
-          .then((r) => r.json())
-          .then((data) => {
-            if (!data.ok) note("progress-sync-failed", false);
-          })
-          .catch(() => {});
-      }
-    }
-    function reset() {
-      clearTimeout(stallTimer);
-      clearTimeout(loadTimer);
-      engine?.destroy();
-      engine = undefined;
-      v.pause();
-      v.removeAttribute("src");
-      v.load();
-    }
-    function fail(reason: string) {
-      if (stopped) return;
-      note(reason);
-      if (mode !== "mp4" && !live) {
-        save(true);
-        restored = false;
-        void resolve(true);
-        return;
-      }
-      stopped = true;
-      seq++;
-      reset();
-      setState("");
-      setError("Playback failed. Try again or reload to refresh your session.");
-    }
-    function play() {
-      const current = seq;
-      void v.play().catch((e) => {
-        if (current !== seq || stopped || e.name === "AbortError") return;
-        if (e.name === "NotAllowedError") {
-          note("tap-required");
-          setState("Play");
-          clearTimeout(loadTimer);
-        } else if (!v.error) fail("play-failed");
-      });
-    }
-    async function resolve(fallback = false) {
-      const current = ++seq;
-      reset();
-      mode = fallback ? "mp4" : "loading";
-      setState(fallback ? "Trying MP4…" : "Finding stream…");
-      loadTimer = window.setTimeout(
-        () => {
-          if (current === seq) fail("startup-timeout");
-        },
-        fallback ? 50000 : 24000,
-      );
-      try {
-        const data = await get<Stream>(
-          "/api/play?id=" + id + (fallback ? "&muxed=1" : "&hls=1"),
-          signal,
-        );
-        if (current !== seq || stopped) return;
-        setClip((prev) => ({ ...prev, ...data, id }));
-        live = !!data.live;
-        token = data.track || "";
-        const url = data.hls || (!data.audio && data.video);
-        if (!url || !/^\/api\/(hls[?\/]|media\/)/.test(url))
-          return fail("no-compatible-stream");
-        const pos = local(id) ?? data.resume;
-        v.onloadedmetadata = () => {
-          if (current !== seq) return;
-          if (!live && !restored && isFinite(v.duration)) {
-            const t = pos?.t || ratio(pos) * v.duration;
-            if (t >= 10 && t < v.duration - 10) v.currentTime = t;
-            restored = true;
-          }
-          note("metadata", false);
-        };
-        setState("Starting…");
-        if (!data.hls) {
-          mode = "mp4";
-          v.src = url;
-        } else if (
-          (navigator.vendor === "Apple Computer, Inc." ||
-            !window.MediaSource) &&
-          (v.canPlayType("application/vnd.apple.mpegurl") ||
-            v.canPlayType("application/x-mpegURL"))
-        ) {
-          mode = "native-hls";
-          v.src = url;
-        } else {
-          const { default: Hls } = await import("hls.js");
-          if (stopped || current !== seq) return;
-          if (!Hls.isSupported()) return fail("hls-unsupported");
-          mode = "hls.js";
-          engine = new Hls({ maxBufferLength: 30, backBufferLength: 30 });
-          engine.on(Hls.Events.ERROR, (_, data) => {
-            if (data.fatal && current === seq) fail("hls-fatal");
-          });
-          engine.attachMedia(v);
-          engine.loadSource(url);
-        }
-        note("attached");
-        play();
-      } catch {
-        if (!stopped && current === seq) fail("resolve-failed");
-      }
-    }
-    function listen(name: string, fn: () => void) {
-      v.addEventListener(name, fn, { signal });
-    }
-    listen("error", () => {
-      if (v.error && !stopped) fail("error");
+    void load();
+  }, []);
+  return (
+    <div className="comments">
+      {rows.map((r, i) => (
+        <div key={i}>
+          <Avatar name={r.author} url={r.avatar} />
+          <div>
+            <small>
+              {r.author} · {r.age}
+            </small>
+            <p>{r.body}</p>
+          </div>
+        </div>
+      ))}
+      {next ? (
+        <button disabled={loading} className="more" onClick={load}>
+          {loading ? "Loading…" : error ? "Try again" : "More comments"}
+        </button>
+      ) : (
+        !rows.length && <p>No comments available</p>
+      )}
+    </div>
+  );
+}
+type Props = {
+  item: Video;
+  mini: boolean;
+  minimize: () => void;
+  close: () => void;
+  expand: () => void;
+};
+export function Player({ item, mini, minimize, close, expand }: Props) {
+  const { user, save, saved, share, channel, mode, setMode, notify } =
+    useContext(Context);
+  const drag = useRef(0);
+  const media = useRef<HTMLVideoElement>(null);
+  const [details, set] = useState<Details>();
+  const [sheet, show] = useState("");
+  const [busy, wait] = useState(false);
+  const [paused, pause] = useState(true);
+  const [error, fail] = useState("");
+  const [status, say] = useState("Loading…");
+  const [retry, again] = useState(0);
+  const [sync, historyStatus] = useState("Waiting for 10 seconds of playback");
+  const [stats, report] = useState({
+    buffer: 0,
+    stalls: 0,
+    dropped: 0,
+    frames: 0,
+    engine: "",
+  });
+  const [notice, prompt] = useState<{ segment: Segment; undo: boolean }>();
+  const [lookup, lookupStatus] = useState("");
+  const ignored = useRef(new Set<number>());
+  const [speed, rate] = useState(1);
+  const id = item.id;
+  const v = {
+    ...item,
+    by: details?.by || item.by,
+    avatar: details?.avatar || item.avatar,
+    channel: details?.channel || item.channel,
+    title: details?.title || item.title,
+  };
+  useEffect(() => {
+    if (!("mediaSession" in navigator) || typeof MediaMetadata === "undefined")
+      return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: v.title,
+      artist: v.by,
+      artwork: [{ src: thumbnail(id), type: "image/jpeg" }],
     });
-    listen("playing", () => {
-      if (stopped) return;
-      clearTimeout(loadTimer);
-      clearTimeout(stallTimer);
-      setState("");
-      note("playing");
-      if (!started) {
-        started = true;
-        lastTrack = Date.now();
-        void get<{ videos: Clip[] }>("/api/related?id=" + id, signal)
-          .then((data) => setRelated(data.videos.filter((c) => c.id !== id)))
-          .catch(() => {});
-      }
-    });
-    listen("pause", () => {
-      if (!stopped && started && !v.ended) {
-        clearTimeout(stallTimer);
-        setState("");
-        note("pause");
-        save(true);
-      }
-    });
-    listen("waiting", () => {
-      if (v.paused || stopped) return;
-      note("waiting");
-      setState("Buffering…");
-      clearTimeout(stallTimer);
-      stallTimer = window.setTimeout(() => {
-        if (!v.paused && v.readyState < 3) fail("buffer-timeout");
-      }, 15000);
-    });
-    for (const name of ["seeking", "seeked", "stalled", "ended", "ratechange"])
-      listen(name, () => {
-        note(name);
-        if (name === "ended") {
-          save(true);
-          setState("");
-        }
-      });
-    listen("timeupdate", () => save());
-    window.addEventListener("pagehide", () => save(true), { signal });
-    const timer = setInterval(() => {
-      if (!started || v.paused || document.hidden || stopped) return;
-      note("sample", ++requests % 4 === 0);
-    }, 3000);
-    void resolve();
     return () => {
-      save(true);
-      stopped = true;
-      seq++;
+      navigator.mediaSession.metadata = null;
+    };
+  }, [id, v.title, v.by]);
+  const marked = saved.some((x) => x.id === id);
+  useLayoutEffect(() => {
+    if (!mini) window.scrollTo(0, 0);
+  }, [mini]);
+  useEffect(() => {
+    let active = true;
+    void watch(user, id)
+      .then((data) => {
+        if (active) set(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [id, user]);
+  useEffect(() => {
+    const video = media.current!;
+    let alive = true,
+      engine = "Native HLS",
+      hls: import("hls.js").default | undefined;
+    let started = false,
+      stalls = 0,
+      watched = 0,
+      last = 0,
+      lastSent = 0,
+      lastSave = 0,
+      sending = false,
+      registered = false;
+    let watchdog = 0;
+    function guard() {
+      clearTimeout(watchdog);
+      watchdog = window.setTimeout(() => {
+        if (alive && !document.hidden && (!started || !video.paused)) broken();
+      }, 30000);
+    }
+    guard();
+    const tracker = user
+      .getBasicInfo(id, { client: "TV" })
+      .catch(() => undefined);
+    const controller = new AbortController();
+    const on = (event: string, handler: () => void) =>
+      video.addEventListener(event, handler, { signal: controller.signal });
+    fail("");
+    say("Loading…");
+    pause(true);
+    function snapshot() {
+      const q = video.getVideoPlaybackQuality?.();
+      let ahead = 0;
+      for (let i = 0; i < video.buffered.length; i++)
+        if (
+          video.buffered.start(i) <= video.currentTime &&
+          video.currentTime < video.buffered.end(i)
+        )
+          ahead = video.buffered.end(i) - video.currentTime;
+      report({
+        buffer: Math.round(ahead),
+        stalls,
+        frames: q?.totalVideoFrames || 0,
+        dropped: q?.droppedVideoFrames || 0,
+        engine,
+      });
+    }
+    function savePosition(force = false) {
+      if (
+        !started ||
+        item.live ||
+        !Number.isFinite(video.duration) ||
+        !video.currentTime
+      )
+        return;
+      const t = video.currentTime;
+      if (force || Date.now() - lastSave > 4000) {
+        store("pos:" + id, { time: t, length: video.duration });
+        lastSave = Date.now();
+      }
+      if (
+        sending ||
+        watched < 10 ||
+        watched - lastSent < (lastSent ? (force ? 2 : 30) : 0)
+      )
+        return;
+      sending = true;
+      lastSent = watched;
+      void tracker
+        .then(async (info) => {
+          if (!info) throw Error();
+          if (!registered) {
+            await info.addToWatchHistory();
+            registered = true;
+          }
+          await info.updateWatchTime(t);
+          if (alive) historyStatus("Progress sent to YouTube");
+        })
+        .catch(() => {
+          if (alive) historyStatus("Could not send progress");
+        })
+        .finally(() => {
+          sending = false;
+        });
+    }
+    function broken() {
+      clearTimeout(watchdog);
+      if (alive) {
+        say("");
+        fail("This stream couldn’t play. Retry or open in Safari.");
+        pause(true);
+      }
+    }
+    on("loadedmetadata", () => {
+      const pos = read<Position | null>("pos:" + id, null);
+      const t = pos?.time ?? (item.progress * video.duration) / 100;
+      if (
+        !item.live &&
+        Number.isFinite(video.duration) &&
+        t >= 10 &&
+        t < video.duration - 10
+      )
+        video.currentTime = t;
+      snapshot();
+    });
+    on("playing", () => {
+      clearTimeout(watchdog);
+      say("");
+      fail("");
+      started = true;
+      pause(false);
+      snapshot();
+    });
+    on("waiting", () => {
+      if (!video.seeking && !video.paused) {
+        guard();
+        say("Buffering…");
+        if (started) stalls++;
+        snapshot();
+      }
+    });
+    on("pause", () => {
+      clearTimeout(watchdog);
+      pause(true);
+      say("");
+      savePosition(true);
+    });
+    on("ended", () => {
+      pause(true);
+      savePosition(true);
+    });
+    on("error", broken);
+    on("timeupdate", () => {
+      const dt = video.currentTime - last;
+      last = video.currentTime;
+      if (started && !video.seeking && dt > 0 && dt < 3) {
+        watched += dt;
+        savePosition();
+      }
+    });
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden) savePosition(true);
+      },
+      { signal: controller.signal },
+    );
+    const timer = setInterval(() => {
+      if (!video.paused && !document.hidden) snapshot();
+    }, 3000);
+    async function start() {
+      const yt = await connect();
+      if (!alive) return;
+      const url = await direct(yt, id);
+      if (!alive) return;
+      if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = url;
+      else {
+        const { default: Hls } = await import("hls.js");
+        if (!alive) return;
+        if (!Hls.isSupported()) return broken();
+        engine = "hls.js";
+        hls = new Hls({ backBufferLength: 30 });
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) broken();
+        });
+        hls.attachMedia(video);
+        hls.loadSource(url);
+      }
+      video.playbackRate = speed;
+      try {
+        await video.play();
+      } catch (e) {
+        if (!alive) return;
+        if ((e as Error).name === "NotAllowedError") {
+          clearTimeout(watchdog);
+          say("Play");
+        } else if ((e as Error).name !== "AbortError") broken();
+      }
+    }
+    void start().catch(broken);
+    return () => {
+      savePosition(true);
+      alive = false;
+      clearTimeout(watchdog);
       controller.abort();
       clearInterval(timer);
-      v.onloadedmetadata = null;
-      reset();
+      hls?.destroy();
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
     };
-  }, [id, attempt]);
-  const s = stats[0];
+  }, [id, user, retry]);
+  useEffect(() => {
+    const video = media.current!;
+    prompt(undefined);
+    if (mode === "Off" || item.live) {
+      lookupStatus(item.live ? "Live video" : "Off");
+      return;
+    }
+    const controller = new AbortController();
+    let parts: Segment[] = [],
+      timer = 0,
+      last: Segment | undefined;
+    lookupStatus("Checking…");
+    function inspect() {
+      if (video.paused || video.seeking || !Number.isFinite(video.duration))
+        return;
+      const part = parts.find(
+        (p) =>
+          p.start <= video.currentTime &&
+          video.currentTime < p.end &&
+          p.end <= video.duration + 1 &&
+          !ignored.current.has(p.start),
+      );
+      if (!part) {
+        if (last && mode === "Ask") prompt(undefined);
+        last = undefined;
+        return;
+      }
+      if (last === part) return;
+      last = part;
+      clearTimeout(timer);
+      if (mode === "Auto") {
+        video.currentTime = Math.min(part.end, video.duration);
+        prompt({ segment: part, undo: true });
+        timer = window.setTimeout(() => prompt(undefined), 7000);
+      } else prompt({ segment: part, undo: false });
+    }
+    void sponsors(id, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        parts = result;
+        lookupStatus(
+          parts.length
+            ? parts.length +
+                " sponsor segment" +
+                (parts.length === 1 ? "" : "s")
+            : "No sponsors marked",
+        );
+        inspect();
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          lookupStatus("SponsorBlock unavailable");
+      });
+    video.addEventListener("timeupdate", inspect);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      video.removeEventListener("timeupdate", inspect);
+    };
+  }, [mode, id, retry]);
+  function toggle() {
+    const el = media.current!;
+    if (el.paused)
+      void el.play().catch(() => notify("Try opening the player again"));
+    else el.pause();
+  }
+  async function interact(action: "LIKE" | "DISLIKE" | "subscribe") {
+    if (!details || busy) return;
+    wait(true);
+    try {
+      if (action === "subscribe") {
+        const sub = details.subscribed;
+        if (sub && !confirm("Unsubscribe from " + v.by + "?")) return;
+        const response = await user.actions.execute(
+          sub ? "/subscription/unsubscribe" : "/subscription/subscribe",
+          {
+            client: "TV",
+            channelIds: [v.channel],
+            params: sub ? "CgIIAhgA" : "EgIIAhgA",
+          },
+        );
+        if (!response.success || response.data.error) throw Error();
+        set({ ...details, subscribed: !sub });
+      } else {
+        const clear = details.rating === action;
+        const result = await (clear
+          ? user.interact.removeRating(id)
+          : action === "LIKE"
+            ? user.interact.like(id)
+            : user.interact.dislike(id));
+        if (!result.success || result.data.error) throw Error();
+        set({ ...details, rating: clear ? "INDIFFERENT" : action });
+      }
+    } catch {
+      notify("YouTube couldn’t update your account.");
+    } finally {
+      wait(false);
+    }
+  }
   return (
-    <main className="watch">
-      <header>
-        <button aria-label="Back" onClick={back}>
-          <ChevronLeft />
-        </button>
-        <strong>Now playing</strong>
-        <button aria-label="Diagnostics" onClick={() => show(!open)}>
-          <Activity />
-        </button>
-      </header>
-      <div className="stage">
-        <video ref={ref} controls playsInline preload="auto" />
-        {state === "Play" ? (
-          <button
-            className="tap"
-            onClick={() => ref.current?.play().catch(() => setState("Play"))}
+    <div className={mini ? "mini" : "watch"}>
+      <div className="dock">
+        {!mini && (
+          <header
+            className="handle"
+            onTouchStart={(e) => {
+              drag.current = e.touches[0].clientY;
+            }}
+            onTouchEnd={(e) => {
+              if (e.changedTouches[0].clientY - drag.current > 65) minimize();
+            }}
           >
-            <Play fill="currentColor" /> Play
-          </button>
-        ) : (
-          state && (
-            <span className="status" role="status">
-              {state}
-            </span>
-          )
+            <button aria-label="Minimize" onClick={minimize}>
+              <ChevronDown />
+            </button>
+            <strong>Now playing</strong>
+            <button
+              aria-label="Playback settings"
+              onClick={() => show("Playback")}
+            >
+              <Activity />
+            </button>
+          </header>
         )}
-        {error && (
-          <div className="failure" role="alert">
-            {error}
-            <button onClick={() => retry((i) => i + 1)}>
-              <RotateCw size={17} /> Retry
+        <div className="stage">
+          <video
+            ref={media}
+            controls={!mini}
+            playsInline
+            preload="auto"
+            poster={thumbnail(id)}
+          />
+          {mini ? (
+            <button
+              className="expand"
+              onClick={expand}
+              aria-label="Expand player"
+            />
+          ) : error ? (
+            <div className="failure" role="alert">
+              {error}
+              <button onClick={() => again((n) => n + 1)}>
+                <RotateCw size={18} />
+                Retry
+              </button>
+            </div>
+          ) : status === "Play" ? (
+            <button className="tap" onClick={toggle}>
+              <Play fill="currentColor" />
+              Play
+            </button>
+          ) : status ? (
+            <span role="status" className="status">
+              {status}
+            </span>
+          ) : null}
+        </div>
+        {mini && (
+          <>
+            <button className="miniTitle" onClick={expand}>
+              {v.title}
+            </button>
+            <button aria-label={paused ? "Play" : "Pause"} onClick={toggle}>
+              {paused ? <Play /> : <Pause />}
+            </button>
+            <button aria-label="Close player" onClick={close}>
+              <X />
+            </button>
+          </>
+        )}
+        {notice && !mini && (
+          <div className="skip" role="status">
+            {notice.undo ? "Sponsor skipped" : "Sponsor segment"}
+            <button
+              onClick={() => {
+                const { segment, undo } = notice;
+                if (undo) ignored.current.add(segment.start);
+                media.current!.currentTime = undo ? segment.start : segment.end;
+                prompt(undefined);
+              }}
+            >
+              {notice.undo ? "Undo" : "Skip sponsor"}
             </button>
           </div>
         )}
       </div>
-      {open && (
-        <section className="panel">
-          <div className="row">
-            <strong>Playback diagnostics</strong>
-            <button aria-label="Close diagnostics" onClick={() => show(false)}>
-              <X />
-            </button>
-          </div>
-          <p>
-            {s?.mode} · {s?.buffer ?? 0}s buffered · {s?.drops ?? 0} of{" "}
-            {s?.frames ?? 0} frames dropped
-          </p>
-          <div className="events">
-            {stats.map((e, i) => (
-              <div key={i}>
-                {(e.elapsed / 1000).toFixed(1)}s · {e.event} · {e.position}s ·
-                ready {e.ready}
-                {e.error ? " · error " + e.error : ""}
-              </div>
-            ))}
-          </div>
-          <small>
-            Playback metrics go to this server without video titles, IDs or
-            stream URLs.
-          </small>
-        </section>
-      )}
-      <section className="details">
-        <h1>{clip?.title || "Loading video…"}</h1>
-        {clip?.channelId ? (
-          <a href={"#channel/" + clip.channelId}>{clip.channel}</a>
-        ) : (
-          clip?.channel
-        )}
-      </section>
-      {related.length > 0 && (
+      {!mini && (
         <>
-          <h2>Up next</h2>
-          <div className="grid">
-            {related.map((c) => (
-              <Card key={c.id} clip={c} />
-            ))}
-          </div>
+          <section className="details">
+            <button className="title" onClick={() => show("Description")}>
+              <h1>{v.title}</h1>
+              <small>
+                {details?.stats || v.stats} <b>…more</b>
+              </small>
+            </button>
+            <div className="row">
+              <button
+                className="author"
+                disabled={!v.by}
+                onClick={() => channel(v)}
+              >
+                <Avatar name={v.by} url={v.avatar} />
+                <span>
+                  {v.by}
+                  <small>{details?.subscribers}</small>
+                </span>
+              </button>
+              {details?.subscribed !== undefined &&
+                /^UC[\w-]{22}$/.test(v.channel) && (
+                  <button
+                    className="subscribe"
+                    disabled={busy}
+                    aria-pressed={details.subscribed}
+                    onClick={() => interact("subscribe")}
+                  >
+                    {details.subscribed ? "Subscribed" : "Subscribe"}
+                  </button>
+                )}
+            </div>
+            <div className="tools">
+              {details && (
+                <>
+                  <button
+                    disabled={busy}
+                    aria-label="Like"
+                    aria-pressed={details.rating === "LIKE"}
+                    onClick={() => interact("LIKE")}
+                  >
+                    <ThumbsUp />
+                    {details.likes || "Like"}
+                  </button>
+                  <button
+                    disabled={busy}
+                    aria-label="Dislike"
+                    aria-pressed={details.rating === "DISLIKE"}
+                    onClick={() => interact("DISLIKE")}
+                  >
+                    <ThumbsDown />
+                  </button>
+                </>
+              )}
+              <button onClick={() => share(v)}>
+                <Share2 />
+                Share
+              </button>
+              <button onClick={() => save(v)}>
+                {marked ? <BookmarkCheck /> : <Bookmark />}
+                {marked ? "Saved" : "Save"}
+              </button>
+              <button onClick={() => show("Playback")}>
+                <ShieldCheck />
+                SponsorBlock
+              </button>
+            </div>
+            {(details?.comments || details?.comment) && (
+              <button className="preview" onClick={() => show("Comments")}>
+                <strong>Comments {details.count}</strong>
+                <span>{details.comment}</span>
+              </button>
+            )}
+          </section>
+          {!!details?.related.length && (
+            <div className="grid">
+              {details.related.map((c) => (
+                <Card key={c.id} video={c} />
+              ))}
+            </div>
+          )}
         </>
       )}
-    </main>
+      {sheet && (
+        <Sheet title={sheet} close={() => show("")}>
+          {sheet === "Description" ? (
+            <section className="copy">
+              <h2>{v.title}</h2>
+              <p>{details?.stats || v.stats}</p>
+              <p>{details?.description || "No description available."}</p>
+            </section>
+          ) : sheet === "Comments" ? (
+            details?.comments ? (
+              <Comments token={details.comments} />
+            ) : (
+              <p>{details?.comment}</p>
+            )
+          ) : (
+            <div className="list">
+              <label className="row">
+                Playback speed
+                <select
+                  value={speed}
+                  onChange={(e) => {
+                    const s = Number(e.target.value);
+                    rate(s);
+                    media.current!.playbackRate = s;
+                  }}
+                >
+                  {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((s) => (
+                    <option key={s} value={s}>
+                      {s}×
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="row">
+                SponsorBlock
+                <select
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value as SkipMode)}
+                >
+                  {["Auto", "Ask", "Off"].map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </label>
+              <small>{lookup}</small>
+              <h2>Playback diagnostics</h2>
+              <p>
+                {stats.engine} · Direct from Google
+                <br />
+                {stats.buffer}s buffered · {stats.stalls} waits
+                <br />
+                {stats.dropped} of {stats.frames} frames dropped
+              </p>
+              <small>{sync}</small>
+              <button
+                onClick={() => {
+                  again((n) => n + 1);
+                  show("");
+                }}
+              >
+                <RotateCw />
+                Reload stream
+              </button>
+            </div>
+          )}
+        </Sheet>
+      )}
+    </div>
   );
 }
