@@ -1,0 +1,67 @@
+import { test, expect } from "@playwright/test";
+
+test("static assets negotiate compression, validators and cache lifetimes", async ({
+  request,
+}) => {
+  const page = await request.get("/", {
+    headers: { "accept-encoding": "br, gzip" },
+  });
+  expect(page.status()).toBe(200);
+  expect(page.headers()).toMatchObject({
+    "content-encoding": "br",
+    "cache-control": "public, no-cache, must-revalidate",
+    vary: "Accept-Encoding",
+  });
+  const match = (await page.text()).match(/src="(\/assets\/[^"]+\.js)"/);
+  const url = match![1];
+  const plain = await request.get(url, {
+    headers: { "accept-encoding": "identity" },
+  });
+  expect(plain.headers()["content-encoding"]).toBeUndefined();
+  expect(plain.headers()["cache-control"]).toContain(
+    "max-age=31536000, immutable",
+  );
+  for (const [accept, encoding] of [
+    ["gzip, br", "br"],
+    ["br;q=0, gzip", "gzip"],
+    ["gzip;q=1, br;q=0.2", "gzip"],
+  ]) {
+    const asset = await request.get(url + "?v=1", {
+      headers: { "accept-encoding": accept },
+    });
+    expect(asset.headers()["content-encoding"]).toBe(encoding);
+    expect(asset.headers().etag).toBe(plain.headers().etag);
+    expect(Number(asset.headers()["content-length"])).toBeLessThan(
+      Number(plain.headers()["content-length"]),
+    );
+    expect((await asset.body()).equals(await plain.body())).toBeTruthy();
+  }
+  const cached = await request.get("/", {
+    headers: { "if-none-match": page.headers().etag },
+  });
+  expect(cached.status()).toBe(304);
+  const head = await request.head("/manifest.webmanifest");
+  expect(head.headers()["cache-control"]).toContain("max-age=300");
+  const image = await request.get("/apple.png");
+  expect(image.headers()["cache-control"]).toContain("max-age=86400");
+  expect(image.headers()["content-encoding"]).toBeUndefined();
+  expect(
+    (
+      await request.get(url, { headers: { "accept-encoding": "*;q=0" } })
+    ).status(),
+  ).toBe(406);
+});
+
+test("relay and error responses cannot enter shared caches", async ({
+  request,
+}) => {
+  for (const response of [
+    await request.get("/relay"),
+    await request.post("/relay", { data: {} }),
+    await request.get("/assets/missing.js"),
+    await request.get("/index.html.br"),
+  ]) {
+    expect([403, 404]).toContain(response.status());
+    expect(response.headers()["cache-control"]).toBe("private, no-store");
+  }
+});

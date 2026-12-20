@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { connect, type Client } from "./browser";
-import { App } from "./App";
+import type { Client } from "./browser";
+import type { App } from "./App";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
@@ -71,6 +71,7 @@ function ActivationCard({ request }: { request: Activation }) {
 
 function Root() {
   const [user, login] = useState<Client>();
+  const [Home, setHome] = useState<typeof App>();
   const [code, prompt] = useState<Activation>();
   const [busy, wait] = useState(true);
   const [failedRestore, failed] = useState(false);
@@ -81,6 +82,11 @@ function Root() {
     wait(true);
     say("Connecting to YouTube…");
     try {
+      const [{ connect }, { App }] = await Promise.all([
+        import("./browser"),
+        import("./App"),
+      ]);
+      setHome(() => App);
       const yt = await connect();
 
       const pending = !saved && restore();
@@ -150,10 +156,10 @@ function Root() {
   useEffect(() => {
     void restoreLogin();
   }, []);
-  if (user)
+  if (user && Home)
     return (
       <>
-        <App user={user} logout={forget} />
+        <Home user={user} logout={forget} />
         {temporary && (
           <button className="toast" onClick={() => temp(false)}>
             Storage unavailable. Signed in for this tab only. ×
