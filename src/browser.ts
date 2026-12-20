@@ -302,5 +302,9 @@ export async function direct(yt: Client, id: string) {
   const url = new URL(info.streaming_data?.hls_manifest_url || "");
   if (url.protocol !== "https:" || !url.hostname.endsWith(".googlevideo.com"))
     throw Error();
-  return url.href;
+  const track = info.streaming_data?.adaptive_formats?.find(
+    (f) => f.has_audio && f.is_original && f.audio_track,
+  );
+  const language = track?.language || track?.audio_track?.id?.split(".")[0];
+  return { url: url.href, language };
 }

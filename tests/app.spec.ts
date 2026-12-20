@@ -853,6 +853,16 @@ test.describe("phone navigation", () => {
         }),
       );
       HTMLMediaElement.prototype.canPlayType = () => "probably";
+      Object.defineProperty(HTMLMediaElement.prototype, "audioTracks", {
+        get() {
+          const video = this as HTMLVideoElement & { tracks?: EventTarget };
+          return (video.tracks ??= Object.assign(new EventTarget(), {
+            length: 2,
+            0: { label: "German - dubbed", language: "de", enabled: true },
+            1: { label: "English - original", language: "en", enabled: false },
+          }));
+        },
+      });
       Object.defineProperty(HTMLMediaElement.prototype, "src", { set() {} });
       HTMLMediaElement.prototype.play = async function () {
         this.dispatchEvent(new Event("playing"));
@@ -946,6 +956,12 @@ test.describe("phone navigation", () => {
     await page.getByRole("button", { name: "Sample 0" }).click();
     const title = page.locator(".shortTitle");
     await expect(title).toHaveText("abcdefghijk");
+    await page.getByLabel("Playback settings").click();
+    await expect(page.getByLabel("Audio track")).toHaveValue("1");
+    await page.getByLabel("Audio track").selectOption("0");
+    await page.locator("video").dispatchEvent("loadedmetadata");
+    await expect(page.getByLabel("Audio track")).toHaveValue("0");
+    await page.getByLabel("Close", { exact: true }).click();
     await expect(page.locator("video")).toHaveJSProperty("loop", true);
     const touch = await page.context().newCDPSession(page);
     const swipe = async (y: number, to: number) => {
@@ -961,6 +977,9 @@ test.describe("phone navigation", () => {
     };
     await swipe(480, 165);
     await expect(title).toHaveText("12345678901");
+    await page.getByLabel("Playback settings").click();
+    await expect(page.getByLabel("Audio track")).toHaveValue("1");
+    await page.getByLabel("Close", { exact: true }).click();
     await swipe(165, 480);
     await expect(title).toHaveText("abcdefghijk");
     await page.getByLabel("Back to feed").click();

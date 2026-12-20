@@ -13,6 +13,8 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 
 ### Player gestures
 
+The player prefers the original audio track for videos and Shorts. Open the gear and select **Audio track** to switch for the current video. The selector appears when the stream exposes multiple tracks. If the original cannot be identified, the stream default stays selected.
+
 - Double-tap the left or right side to seek. Additional taps extend the jump. Settings offers 5–60 seconds or Off. Hold the video for temporary 2× playback. Swipe up to request fullscreen.
 - Drag the mini-player to move it. Pinch or double-tap to resize it. Drag it to an edge to tuck it away, tap the edge arrow to bring it back, or tap the video to expand.
 - Tap the chapter name above the timeline to jump between sections. iTube reads YouTube chapter markers and falls back to timestamps in descriptions. Safari controls native fullscreen, where inline gestures and overlays may be unavailable.
