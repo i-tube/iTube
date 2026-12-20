@@ -31,7 +31,7 @@ test("browser loads authenticated TV feed and points video at CDN", async ({
   });
   let signed = false,
     anonymous = false;
-  await page.route("https://**", (r) => r.abort());
+  await page.route("https://**/*", (r) => r.abort());
   await page.route("**/relay", (r) => {
     const { url, body, headers } = r.request().postDataJSON();
     if (url.includes("sw.js_data"))
@@ -102,7 +102,7 @@ for (const mode of ["clipboard blocked", "popup blocked", "normal"]) {
         },
       });
     }, blocked);
-    await page.route("https://**", (r) => r.abort());
+    await page.route("https://**/*", (r) => r.abort());
     await page
       .context()
       .route("https://www.google.com/device", (r) =>
@@ -220,7 +220,7 @@ async function fixture(page: Page, mode: string) {
     };
   }, mode);
   const stats = { lookups: 0, writes: 0, feed: 0, more: 0 };
-  await page.route("https://**", (r) => r.abort());
+  await page.route("https://**/*", (r) => r.abort());
   await page.route("https://sponsor.ajay.app/**", (r) => {
     stats.lookups++;
     expect(r.request().url()).toMatch(
@@ -371,4 +371,111 @@ test("Off sends no sponsor requests and playback reports watch progress", async 
   await page.getByLabel("Minimize").click();
   await page.getByRole("button", { name: "You", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(1);
+});
+
+test("migrates the tab grant, restores after a cold open and clears on logout", async ({
+  page,
+  context,
+}) => {
+  let refreshes = 0,
+    offline = false,
+    lookups = 0;
+  const channel = "UCabcdefghijklmnopqrstuv";
+  const logo = "https://yt3.ggpht.com/example";
+  await context.route("https://**/*", (r) =>
+    r.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88"><rect width="88" height="88" fill="red"/></svg>',
+    }),
+  );
+  await context.route("**/relay", (r) => {
+    const { url, headers, body } = r.request().postDataJSON();
+    const path = new URL(url).pathname;
+    if (offline) return r.fulfill({ status: 503 });
+    if (path === "/sw.js_data")
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    if (path === "/tv")
+      return r.fulfill({
+        body: '<script id="base-js" src="/s/_/kabuki/_/js/test"></script>',
+      });
+    if (path.startsWith("/s/"))
+      return r.fulfill({ body: 'clientId:"test",clientSecret:"fixture"' });
+    if (path.endsWith("/token")) {
+      expect(JSON.parse(body).grant_type).toBe("refresh_token");
+      refreshes++;
+      return r.fulfill({
+        json: { access_token: "refreshed", expires_in: 3600 },
+      });
+    }
+    if (path.endsWith("/next")) {
+      lookups++;
+      expect(headers.authorization).toBeUndefined();
+      expect(new URL(url).searchParams.get("fields")).toContain("thumbnail");
+      const owner = {
+        thumbnail: { thumbnails: [{ url: logo, width: 88 }] },
+        navigationEndpoint: { browseEndpoint: { browseId: channel } },
+      };
+      const metadata = {
+        videoMetadataRenderer: { owner: { videoOwnerRenderer: owner } },
+      };
+      const results = {
+        contents: [{ itemSectionRenderer: { contents: [metadata] } }],
+      };
+      return r.fulfill({
+        json: {
+          contents: { singleColumnWatchNextResults: { results: { results } } },
+        },
+      });
+    }
+    expect(path).toBe("/youtubei/v1/browse");
+    expect(headers.authorization).toBe("Bearer refreshed");
+    const contents = ["abcdefghijk", "12345678901"].map((videoId) => ({
+      videoRenderer: {
+        title: { simpleText: videoId },
+        videoId,
+        ownerText: {
+          runs: [
+            {
+              text: "Blue",
+              navigationEndpoint: { browseEndpoint: { browseId: channel } },
+            },
+          ],
+        },
+      },
+    }));
+    return r.fulfill({ json: { contents } });
+  });
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      "itube-session",
+      JSON.stringify({
+        access_token: "expired",
+        refresh_token: "fixture-refresh",
+        expiry_date: "2020-01-01",
+      }),
+    ),
+  );
+  await page.goto("/");
+  await expect(page.locator(".avatar img")).toHaveCount(2);
+  expect(lookups).toBe(1);
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("itube-session")),
+  ).toBeNull();
+  await page.close();
+  offline = true;
+  const reopened = await context.newPage();
+  await reopened.goto("/");
+  await expect(reopened.getByText("Retry saved sign-in")).toBeVisible();
+  offline = false;
+  await reopened.getByText("Retry saved sign-in").click();
+  await expect(reopened.locator(".avatar img")).toHaveCount(2);
+  expect(lookups).toBe(1);
+  expect(refreshes).toBe(1);
+  await reopened.getByLabel("Settings").click();
+  await reopened.getByText("Sign out of YouTube on this device").click();
+  await expect(reopened.getByText("Sign in to YouTube")).toBeVisible();
+  await reopened.reload();
+  await expect(reopened.getByText("Sign in to YouTube")).toBeVisible();
 });

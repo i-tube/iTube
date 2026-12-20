@@ -17,7 +17,11 @@ Community annotations come from [SponsorBlock](https://sponsor.ajay.app/). Auto 
 
 Build the Dockerfile and serve its port 8080 behind HTTPS and private authentication covering **all paths**, including POST /relay. For local development use Node 24, `npm ci` and `npm run dev` on localhost:8080. The relay has no built-in access control. Restrict access to trusted users. Never log request bodies or cache relay traffic. The server sees tokens in transit. It stores no user state.
 
-OAuth tokens stay in session storage. Signing out clears the local grant without revoking it at Google. Recent searches, saved videos, resume positions and preferences use local storage, shared across accounts in this browser profile. Clear local data in Settings before sharing a device. YouTube.js uses unofficial APIs that can change. Direct playback requires a compatible Google CDN response and a working network. Safari uses native HLS. Other browsers can use hls.js only when the CDN allows cross-origin requests. There is no media relay fallback.
+iTube keeps the YouTube grant on this device across launches. A non-exportable Web Crypto key and the encrypted grant live in IndexedDB. Code running on the app origin can still use the key. If durable storage is unavailable, the app warns you and uses tab storage. Clearing website data, storage eviction or Google revocation can require another sign-in. Settings → Sign out clears the local grant without revoking it at Google. Keycloak sessions are independent.
+
+Visible cards without a logo use an anonymous YouTube owner lookup through the relay. The browser caches logo URLs by channel for seven days. Initials remain a fallback.
+
+Recent searches, saved videos, resume positions and preferences use local storage, shared across accounts in this browser profile. Clear local data in Settings before sharing a device. YouTube.js uses unofficial APIs that can change. Direct playback requires a compatible Google CDN response and a working network. Safari uses native HLS. Other browsers can use hls.js only when the CDN allows cross-origin requests. There is no media relay fallback.
 
 ## Verification
 
