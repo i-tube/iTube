@@ -83,85 +83,97 @@ test("browser loads authenticated TV feed and points video at CDN", async ({
   );
   expect(anonymous).toBe(true);
 });
-for (const blocked of [true, false]) {
-  test(
-    "same-tab activation resumes after navigation, clipboard blocked = " +
-      blocked,
-    async ({ page }) => {
-      let issued = 0,
-        approved = false;
-      await page.addInitScript((blocked) => {
-        Object.defineProperty(navigator, "clipboard", {
-          value: {
-            writeText: async (text: string) => {
-              if (blocked) throw Error();
-              sessionStorage.setItem("test-copy", text);
-            },
+for (const mode of ["clipboard blocked", "popup blocked", "normal"]) {
+  test("activation keeps iTube open, " + mode, async ({ page }) => {
+    const blocked = mode === "clipboard blocked";
+    if (mode === "popup blocked")
+      await page.addInitScript(() => {
+        window.open = () => null;
+      });
+    let issued = 0,
+      approved = false;
+    await page.addInitScript((blocked) => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text: string) => {
+            if (blocked) throw Error();
+            sessionStorage.setItem("test-copy", text);
           },
-        });
-      }, blocked);
-      await page.route("https://**", (r) => r.abort());
-      await page.route("https://www.google.com/device", (r) =>
+        },
+      });
+    }, blocked);
+    await page.route("https://**", (r) => r.abort());
+    await page
+      .context()
+      .route("https://www.google.com/device", (r) =>
         r.fulfill({ contentType: "text/html", body: "Approve" }),
       );
-      await page.route("**/relay", (r) => {
-        const { url } = r.request().postDataJSON();
-        const path = new URL(url).pathname;
-        if (path === "/sw.js_data")
-          return r.fulfill({
-            body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
-          });
-        if (path === "/tv")
-          return r.fulfill({
-            body: '<script id="base-js" src="/s/_/kabuki/_/js/test"></script>',
-          });
-        if (path.startsWith("/s/"))
-          return r.fulfill({ body: 'clientId:"test",clientSecret:"fixture"' });
-        if (path.endsWith("/code")) {
-          issued++;
-          return r.fulfill({
-            json: {
-              user_code: "TEST-CODE",
-              device_code: "grant",
-              interval: 1,
-              expires_in: 300,
-              verification_url: "https://www.google.com/device",
-            },
-          });
-        }
-        if (path.endsWith("/token"))
-          return r.fulfill({
-            json: approved
-              ? {
-                  access_token: "test",
-                  refresh_token: "fixture",
-                  expires_in: 600,
-                }
-              : { error: "authorization_pending" },
-          });
-        return r.fulfill({ json: { contents: [] } });
-      });
-      await page.goto("/");
-      await page.getByText("Sign in to YouTube").click();
-      await page
-        .getByText("Copy code and open Google")
-        .click({ timeout: 3000 });
-      if (blocked) await page.getByText("Continue to Google").click();
-      await expect(page).toHaveURL("https://www.google.com/device");
-      approved = true;
-      await page.goBack();
+    await page.route("**/relay", (r) => {
+      const { url } = r.request().postDataJSON();
+      const path = new URL(url).pathname;
+      if (path === "/sw.js_data")
+        return r.fulfill({
+          body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+        });
+      if (path === "/tv")
+        return r.fulfill({
+          body: '<script id="base-js" src="/s/_/kabuki/_/js/test"></script>',
+        });
+      if (path.startsWith("/s/"))
+        return r.fulfill({ body: 'clientId:"test",clientSecret:"fixture"' });
+      if (path.endsWith("/code")) {
+        issued++;
+        return r.fulfill({
+          json: {
+            user_code: "TEST-CODE",
+            device_code: "grant",
+            interval: 1,
+            expires_in: 300,
+            verification_url: "https://www.google.com/device",
+          },
+        });
+      }
+      if (path.endsWith("/token"))
+        return r.fulfill({
+          json: approved
+            ? {
+                access_token: "test",
+                refresh_token: "fixture",
+                expires_in: 600,
+              }
+            : { error: "authorization_pending" },
+        });
+      return r.fulfill({ json: { contents: [] } });
+    });
+    await page.goto("/");
+    await page.getByText("Sign in to YouTube").click();
+
+    const opened = page.context().waitForEvent("page", { timeout: 5000 });
+    await page.getByText("Copy code and open Google").click({ timeout: 3000 });
+    if (blocked) await page.getByText("Continue to Google").click();
+    if (mode === "popup blocked")
+      await page.getByText("Code copied · Open Google").click();
+    const google = await opened;
+    await expect(google).toHaveURL("https://www.google.com/device");
+    expect(await google.evaluate(() => window.opener === null)).toBe(true);
+    await expect(page).toHaveURL("/");
+    if (blocked) {
+      await google.close();
       await page.reload();
-      await expect(
-        page.getByText("Subscriptions", { exact: true }),
-      ).toBeVisible();
-      expect(issued).toBe(1);
+    }
+    approved = true;
+    await expect(
+      page.getByText("Subscriptions", { exact: true }),
+    ).toBeVisible();
+    if (!blocked) await google.close();
+    await expect(page).toHaveURL("/");
+    expect(issued).toBe(1);
+    expect(
+      await page.evaluate(() => sessionStorage.getItem("itube-activation")),
+    ).toBeNull();
+    if (!blocked)
       expect(
-        await page.evaluate(() => sessionStorage.getItem("itube-activation")),
-      ).toBeNull();
-      if (!blocked)
-        expect(
-          await page.evaluate(() => sessionStorage.getItem("test-copy")),
-        ).toBe("TEST-CODE");
-    },
-  );
+        await page.evaluate(() => sessionStorage.getItem("test-copy")),
+      ).toBe("TEST-CODE");
+  });
 }

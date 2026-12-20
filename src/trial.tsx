@@ -238,6 +238,7 @@ function restore(): Activation | undefined {
   sessionStorage.removeItem(pendingKey);
 }
 function ActivationCard({ request }: { request: Activation }) {
+  const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
   const url = new URL(request.verification_url);
   if (
@@ -258,19 +259,26 @@ function ActivationCard({ request }: { request: Activation }) {
       setManual(true);
       return;
     }
-    location.assign(request.verification_url);
+    // Keep iTube alive to poll the device grant. Safari may require a
+    // separate tap to open a tab after the clipboard promise resolves.
+    setCopied(true);
+    window.open(request.verification_url, "_blank", "noopener,noreferrer");
   }
   return (
     <>
       <strong className="code">{request.user_code}</strong>
       <p>
         {manual ? "Press and hold the code to copy it. " : ""}Paste the code on
-        Google’s page and approve. Use Back to return here. Your sign-in will
-        resume automatically.
+        Google’s page and approve. Close the Google tab to return here. iTube
+        will finish signing in automatically.
       </p>
-      {manual ? (
-        <a href={request.verification_url} rel="noreferrer">
-          Continue to Google
+      {manual || copied ? (
+        <a
+          href={request.verification_url}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {copied ? "Code copied · Open Google" : "Continue to Google"}
         </a>
       ) : (
         <button className="connect" onClick={activate}>
@@ -295,6 +303,7 @@ function App() {
   const [personal, confirm] = useState(false);
   const [details, expand] = useState(false);
   const pageY = useRef(0);
+
   async function signIn(saved?: string) {
     wait(true);
     say("Connecting to YouTube…");
