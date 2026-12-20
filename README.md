@@ -1,14 +1,26 @@
-# iTube browser trial
+# iTube
 
-Experimental iPhone-first client. This branch is independent of TubeTV. Run Node 24, `npm ci`, `npm run build` and `node server.mjs` to serve on localhost:8080. Docker listens on port 8080. Put the entire site behind HTTPS and private authentication. The relay has no built-in user access control. Never log request bodies. YouTube credentials pass through the relay and are retained in browser session storage. Closing a tab may clear them. Forgetting the session does not revoke the Google grant.
+An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in the browser. A small Node service serves the app and forwards selected API requests. Media goes directly from Google to the device. No TubeTV installation, account database or media proxy is required.
 
-YouTube.js runs in the browser. The Node service serves static files and forwards only selected YouTube requests. It has no database, cookie jar, media endpoint or persistent credentials. Native HLS requests go straight to Google. A network change can invalidate a stream. No media fallback is intentional for this trial.
+## Use
 
-## Device verification
+1. Open the protected site in Safari, then use Share → Add to Home Screen for standalone mode. Sign in inside the installed app because Safari and standalone storage can be separate.
+2. Select **Sign in to YouTube**. Copy the device code and open Google, approve only the code you requested, then close the Google tab. If Safari blocks clipboard access or a popup, use the manual link.
+3. Browse Home, Subscriptions, History or You. Find a video with Search, tap a channel, or open a card’s menu to share or save. Watch later and Liked videos read YouTube lists. Saved is local to this device.
+4. Tap the down arrow or swipe down on the player header to keep watching in the mini-player. Tap the waveform for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. Account actions depend on YouTube accepting the TV session.
 
-1. Open in Safari. Try the sample without signing in. Check that the direct player advances with sound for 15 seconds. Repeat over cellular.
-2. Choose Sign in, then Copy code and open Google. Paste the code and approve in the Google tab. Close the Google tab to return to iTube. If copying is blocked, long-press the code to copy it manually. Check Home against your usual recommendations and check Subscriptions and History. Never share a device code.
-3. Pick a previously unwatched recommendation. After 10 seconds of actual playback the trial submits a watch event and progress. Compare the before and after results, then verify the item in the official YouTube app. A successful tracking response alone does not establish synchronization.
-4. Repeat from the installed Home Screen app if desired. Safari and standalone sessions may be separate.
+### SponsorBlock
 
-Run `npx playwright install chromium` and `npm test` after building for local relay restrictions and synthetic browser tests. Tests do not sign in to a real account. Original TubeTV client and its tests remain on main.
+Community annotations come from [SponsorBlock](https://sponsor.ajay.app/). Auto skips sponsor segments only. Undo replays the segment without skipping it again during the current video. Ask shows a skip button. Off disables lookups. Choose the mode in Settings or Playback. Lookups send a four-character SHA-256 prefix of the video ID directly to SponsorBlock, which also sees the requesting IP. The app matches records locally. No Google credentials go to SponsorBlock. Coverage varies and native fullscreen can hide inline controls.
+
+## Hosting
+
+Build the Dockerfile and serve its port 8080 behind HTTPS and private authentication covering **all paths**, including POST /relay. For local development use Node 24, `npm ci` and `npm run dev` on localhost:8080. The relay has no built-in access control. Restrict access to trusted users. Never log request bodies or cache relay traffic. The server sees tokens in transit. It stores no user state.
+
+OAuth tokens stay in session storage. Signing out clears the local grant without revoking it at Google. Recent searches, saved videos, resume positions and preferences use local storage, shared across accounts in this browser profile. Clear local data in Settings before sharing a device. YouTube.js uses unofficial APIs that can change. Direct playback requires a compatible Google CDN response and a working network. Safari uses native HLS. Other browsers can use hls.js only when the CDN allows cross-origin requests. There is no media relay fallback.
+
+## Verification
+
+Run `npm ci`, `npx playwright install chromium`, `npm run build` and `npm test`. Browser tests use simulated accounts, feeds, media events and sponsor segments. They do not modify an account. Test real playback, account updates and Home Screen behavior separately on iPhone.
+
+MIT covers original iTube code. This project is independent of YouTube and Google.

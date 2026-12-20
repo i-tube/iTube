@@ -1,11 +1,11 @@
 {
   "name": "itube",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "dev": "vite",
+    "dev": "npm run build && node server.mjs",
     "build": "tsc --noEmit && vite build",
     "test": "playwright test"
   },

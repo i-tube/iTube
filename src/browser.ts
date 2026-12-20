@@ -6,7 +6,17 @@ export type Video = {
   by: string;
   duration: string;
   progress: number;
+  stats: string;
+  channel: string;
+  avatar?: string;
+  live?: boolean;
 };
+export type Client = Innertube;
+let feedRequest: AbortController | undefined;
+export function cancelFeed() {
+  feedRequest?.abort();
+  feedRequest = undefined;
+}
 export async function connect() {
   return Innertube.create({
     retrieve_player: false,
@@ -18,10 +28,16 @@ export async function connect() {
       const headers = Object.fromEntries(new Headers(init?.headers));
       const method =
         init?.method || (input instanceof Request ? input.method : "GET");
+      const feed = /\/(browse|search)$/.test(url.pathname);
+      if (feed) {
+        cancelFeed();
+        feedRequest = new AbortController();
+      }
       const response = await fetch("/relay", {
         method: "POST",
         headers: { "X-iTube": "1", "Content-Type": "application/json" },
         redirect: "error",
+        signal: feed ? feedRequest?.signal : undefined,
         cache: "no-store",
         body: JSON.stringify({
           url: url.href,
@@ -60,7 +76,9 @@ export function videos(data: unknown) {
       typeof node !== "object" ||
       node.adSlotRenderer ||
       node.promotedVideoRenderer ||
-      node.adPlacementRenderer
+      node.adPlacementRenderer ||
+      node.reelShelfRenderer ||
+      node.promotedSparklesWebRenderer
     )
       return;
     const v =
@@ -75,9 +93,9 @@ export function videos(data: unknown) {
       return;
     }
     const id =
+      v.onSelectCommand?.watchEndpoint?.videoId ||
       v.contentId ||
       v.videoId ||
-      v.onSelectCommand?.watchEndpoint?.videoId ||
       field(v, "videoId");
     const meta =
       v.metadata?.tileMetadataRenderer ||
@@ -93,45 +111,158 @@ export function videos(data: unknown) {
     const duration =
       label(v.lengthText) ||
       label(field(v, "thumbnailOverlayTimeStatusRenderer")?.text);
+    const rows = meta.metadata?.contentMetadataViewModel?.metadataRows;
+    const details = meta.lines?.[1]?.lineRenderer?.items?.map((i: any) =>
+      label(i.lineItemRenderer?.text),
+    ) ||
+      rows?.[1]?.metadataParts?.map((p: any) => label(p.text)) || [
+        label(v.viewCountText),
+        label(v.publishedTimeText),
+      ];
+    const stats = details
+      .filter((p: string) => p && !/^[•·]$/.test(p))
+      .join(" · ");
+    const badge = label(field(v, "thumbnailBadgeViewModel")?.text);
     out.set(id, {
       id,
       title,
       by,
-      duration,
+      stats,
+      channel: field(v, "browseId") || "",
+      duration: duration || badge,
+      avatar: avatar(
+        field(v, "channelThumbnailSupportedRenderers") ||
+          field(v, "avatarViewModel"),
+      ),
+      live:
+        field(v, "thumbnailOverlayTimeStatusRenderer")?.style === "LIVE" ||
+        duration === "LIVE",
       progress: Number(field(v, "percentDurationWatched") || 0),
     });
   }
   visit(data);
   return [...out.values()];
 }
+function avatar(node: any) {
+  const src = field(node, "url");
+  return typeof src === "string" &&
+    /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(src)
+    ? src
+    : undefined;
+}
 export const feeds = {
   Home: "FEwhat_to_watch",
   Subscriptions: "FEsubscriptions",
   History: "FEhistory",
+  Liked: "VLLL",
+  "Watch later": "VLWL",
 };
+export type Page = { items: Video[]; token: string };
+function continuation(data: any): string {
+  let token = "";
+  function visit(n: any) {
+    if (!n || typeof n !== "object") return;
+    const next =
+      n.nextContinuationData?.continuation ||
+      n.continuationItemRenderer?.continuationEndpoint?.continuationCommand
+        ?.token;
+    if (next) token = next;
+    else Object.values(n).forEach(visit);
+  }
+  visit(data);
+  return token;
+}
 export async function browse(
-  yt: Innertube,
-  tab: keyof typeof feeds,
-  query = "",
-) {
-  const r = query
-    ? await yt.actions.execute("/search", { client: "TV", query })
-    : await yt.actions.execute("/browse", {
-        client: "TV",
-        browseId: feeds[tab],
-      });
+  yt: Client,
+  tab: string,
+  arg: string,
+  token?: string,
+): Promise<Page> {
+  const search = tab === "Search";
+  const browseId = tab === "Channel" ? arg : feeds[tab as keyof typeof feeds];
+  if (!search && !browseId) throw Error();
+  const r = await yt.actions.execute(search ? "/search" : "/browse", {
+    client: "TV",
+    ...(token
+      ? { continuation: token }
+      : search
+        ? { query: arg }
+        : { browseId }),
+  });
   if (
     !yt.session.logged_in ||
     r.data.responseContext?.mainAppWebResponseContext?.loggedOut === true ||
-    field(r.data, "logged_out") === "1"
+    r.data.error
   )
-    throw Error("Signed out");
-  return videos(r.data);
+    throw Error();
+  return { items: videos(r.data), token: continuation(r.data) };
 }
-export async function direct(yt: Innertube, id: string) {
+export async function watch(yt: Client, id: string) {
+  const { data } = await yt.actions.execute("/next", {
+    client: "TV",
+    videoId: id,
+  });
+  const v = field(data, "videoMetadataRenderer");
+  const owner = v?.owner?.videoOwnerRenderer;
+  const sub = owner?.subscribeButton?.subscribeButtonRenderer;
+  const likes = field(data, "likeButtonRenderer");
+  const entry = field(data, "commentsEntryPointRenderer");
+  const desc = field(data, "expandableVideoDescriptionBodyRenderer");
+  return {
+    title: label(v?.title),
+    by: label(owner?.title),
+    channel: String(
+      sub?.channelId ||
+        owner?.navigationEndpoint?.browseEndpoint?.browseId ||
+        "",
+    ),
+    avatar: avatar(owner?.thumbnail),
+    subscribers: label(owner?.subscriberCountText),
+    subscribed: sub?.subscribed as boolean | undefined,
+    rating: String(likes?.likeStatus || "INDIFFERENT"),
+    likes: label(likes?.likeCountText),
+    stats: [label(field(v?.viewCount, "viewCount")), label(v?.dateText)]
+      .filter(Boolean)
+      .join(" · "),
+    description: label(desc?.descriptionBodyText),
+    comment: label(entry?.contentText),
+    count: label(entry?.commentCount),
+    comments: field(data, "reloadContinuationData")?.continuation as
+      string | undefined,
+    related: videos(data).filter((x) => x.id !== id),
+  };
+}
+export type Details = Awaited<ReturnType<typeof watch>>;
+export async function comments(yt: Client, token: string) {
+  const { data } = await yt.actions.execute("/next", {
+    client: "TV",
+    continuation: token,
+  });
+  const items: {
+    author: string;
+    body: string;
+    age: string;
+    avatar?: string;
+  }[] = [];
+  function visit(n: any) {
+    if (!n || typeof n !== "object") return;
+    const c = n.commentRenderer;
+    if (c)
+      items.push({
+        author: label(c.authorText),
+        body: label(c.contentText),
+        age: label(c.publishedTimeText),
+        avatar: avatar(c.authorThumbnail),
+      });
+    else Object.values(n).forEach(visit);
+  }
+  visit(data);
+  return { items, token: continuation(data) };
+}
+export async function direct(yt: Client, id: string) {
   const info = await yt.getBasicInfo(id, { client: "VISIONOS" });
   const url = new URL(info.streaming_data?.hls_manifest_url || "");
   if (url.protocol !== "https:" || !url.hostname.endsWith(".googlevideo.com"))
-    throw Error("Missing direct playlist");
+    throw Error();
   return url.href;
 }

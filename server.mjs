@@ -17,6 +17,12 @@ const allowed = new Map([
   ["/youtubei/v1/browse", "POST"],
   ["/youtubei/v1/player", "POST"],
   ["/youtubei/v1/search", "POST"],
+  ["/youtubei/v1/next", "POST"],
+  ["/youtubei/v1/like/like", "POST"],
+  ["/youtubei/v1/like/dislike", "POST"],
+  ["/youtubei/v1/like/removelike", "POST"],
+  ["/youtubei/v1/subscription/subscribe", "POST"],
+  ["/youtubei/v1/subscription/unsubscribe", "POST"],
   ["/api/stats/playback", "GET"],
   ["/api/stats/watchtime", "GET"],
 ]);
@@ -91,7 +97,7 @@ createServer(async (req, res) => {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; media-src https://*.googlevideo.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+    "default-src 'self'; connect-src 'self' https://sponsor.ajay.app https://*.googlevideo.com; worker-src 'self' blob:; img-src 'self' https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; media-src blob: https://*.googlevideo.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
   );
   try {
     if (req.url === "/relay") return await relay(req, res);
