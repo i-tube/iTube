@@ -3,6 +3,9 @@ import { test, expect } from "@playwright/test";
 test("static assets negotiate compression, validators and cache lifetimes", async ({
   request,
 }) => {
+  expect((await request.get("/sw.js")).headers()["cache-control"]).toBe(
+    "private, no-store",
+  );
   const page = await request.get("/", {
     headers: { "accept-encoding": "br, gzip" },
   });

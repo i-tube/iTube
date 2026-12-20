@@ -1975,3 +1975,160 @@ body:has(.reel) nav button[aria-current] {
 video[hidden] {
   display: none;
 }
+
+/* Landscape keeps the inline media element and controls inside the safe area. */
+body:has(.cinema) {
+  overflow: hidden;
+  background: #000;
+}
+.watch.cinema {
+  position: fixed;
+  inset: 0;
+  max-width: none;
+  padding: 0;
+  background: #000;
+  overflow: hidden;
+  --side: max(
+    18px,
+    env(safe-area-inset-left),
+    env(safe-area-inset-right),
+    calc(50vw - 91dvh)
+  );
+  --base: max(14px, env(safe-area-inset-bottom));
+  --scrub: calc(var(--base) + 60px);
+}
+.cinema .dock,
+.cinema .stage {
+  height: 100dvh;
+  padding: 0;
+  border-radius: 0;
+  background: black;
+  max-height: none;
+}
+.cinema .stage:after {
+  background: linear-gradient(#0006, transparent 30%, transparent 53%, #0009);
+}
+.cinema .playerTop {
+  padding: 8px var(--side) 18px;
+}
+.filmTitle {
+  min-width: 0;
+  flex-direction: column;
+  align-items: start;
+  gap: 3px;
+  text-align: left;
+  text-shadow: 0 1px 5px #000;
+}
+.filmTitle > * {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.filmTitle strong {
+  font-size: 17px;
+}
+.filmTitle small {
+  font-size: 12px;
+  color: #ddd;
+}
+.cinema .timeline {
+  inset-inline: var(--side);
+  bottom: var(--scrub);
+  z-index: 3;
+}
+.cinema .timing {
+  left: 0;
+  bottom: 17px;
+}
+.cinema .timing :is(span, button) {
+  font-size: 13px;
+}
+.cinema .fullButton {
+  bottom: calc(var(--scrub) + 7px);
+  right: var(--side);
+}
+.cinema .skip {
+  bottom: calc(var(--scrub) + 56px);
+  right: var(--side);
+}
+.filmFooter {
+  position: absolute;
+  inset-inline: var(--side);
+  bottom: var(--base);
+  height: 46px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  z-index: 3;
+}
+.filmFooter > div,
+.filmFooter > button {
+  display: flex;
+  align-items: center;
+  background: #333b;
+  backdrop-filter: blur(16px);
+  border-radius: 26px;
+  padding: 1px 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.filmFooter > button {
+  padding-left: 12px;
+  height: 46px;
+}
+.filmFooter img,
+.relatedVideos img {
+  width: 60px;
+  height: 34px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1px solid #fff;
+}
+.relatedVideos button {
+  justify-content: start;
+  text-align: left;
+  gap: 14px;
+}
+.relatedVideos img {
+  width: 100px;
+  height: 56px;
+  border: 0;
+}
+.cinema .quiet :is(.timeline, .filmFooter) {
+  visibility: hidden;
+}
+.cinema > .details,
+.cinema > .grid,
+.cinema > .nextQueued {
+  display: none;
+}
+.cinema .discussion[open] {
+  inset: 0 0 0 auto;
+  width: min(52vw, 460px);
+  height: 100dvh !important;
+  max-height: 100dvh;
+  padding-right: env(safe-area-inset-right);
+  margin: 0;
+  background: var(--bg);
+}
+@media (max-width: 625px) {
+  .filmFooter > button span {
+    display: none;
+  }
+  .filmFooter button {
+    min-width: 38px;
+  }
+  .cinema .playerTop button {
+    min-width: 38px;
+  }
+}
+@media (max-height: 345px) {
+  .watch.cinema {
+    --scrub: calc(var(--base) + 54px);
+  }
+  .cinema .transport {
+    top: 46%;
+  }
+}

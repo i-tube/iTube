@@ -360,6 +360,10 @@ async function fixture(page: Page, mode: string, advanced = false) {
               continuation: { reloadContinuationData: { continuation: title } },
             })),
           },
+          compactVideoRenderer: {
+            videoId: "98765432109",
+            title: { simpleText: "Related video" },
+          },
           commentsEntryPointRenderer: {
             contentText: { simpleText: "Intro 0:34" },
             commentCount: {
@@ -1223,4 +1227,29 @@ test("offline startup only caches public app files", async ({
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator(".connect")).toBeVisible();
+});
+test("landscape keeps playback and moves the controls above the action bar", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const el = await page.locator("video").elementHandle();
+  await page.setViewportSize({ width: 852, height: 393 });
+  await expect(page.locator(".filmTitle")).toBeVisible();
+  await expect(
+    page.locator(".filmFooter").getByLabel("Save", { exact: true }),
+  ).toBeVisible();
+  const footer = await page.locator(".filmFooter").boundingBox();
+  const track = await page.locator(".track").boundingBox();
+  expect(track!.y + track!.height).toBeLessThan(footer!.y);
+  expect(footer!.y + footer!.height).toBeLessThan(393);
+  await page.getByText("More videos", { exact: true }).click();
+  await expect(page.locator(".relatedVideos")).toContainText("Related video");
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.getByLabel("Exit fullscreen").click();
+  await expect(page.locator(".details")).toBeVisible();
+  await page.getByLabel("Fullscreen", { exact: true }).click();
+  await expect(page.locator(".filmTitle")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".filmFooter")).toHaveCount(0);
+  expect(await el!.evaluate((v) => v.isConnected)).toBe(true);
 });

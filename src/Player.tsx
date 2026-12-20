@@ -27,6 +27,7 @@ import {
   SkipBack,
   SkipForward,
   Maximize2,
+  Minimize2,
   Volume2,
   VolumeX,
   Ellipsis,
@@ -608,8 +609,81 @@ export function Player({
       wait(false);
     }
   }
+  const [phoneLandscape, setLandscape] = useState(false);
+  const [inline, setInline] = useState(false);
+  useLayoutEffect(() => {
+    const query = matchMedia(
+      "(orientation: landscape) and (max-height: 520px)",
+    );
+    function rotate() {
+      setLandscape(query.matches);
+      setInline(false);
+      reveal(true);
+    }
+    rotate();
+    query.addEventListener("change", rotate);
+    return () => query.removeEventListener("change", rotate);
+  }, []);
+  const wide = phoneLandscape && !inline && !mini && !item.short;
+  const actions = (
+    <>
+      {details && (
+        <>
+          <button
+            disabled={busy}
+            aria-label="Like"
+            aria-pressed={details.rating === "LIKE"}
+            onClick={() => interact("LIKE")}
+          >
+            <ThumbsUp />
+          </button>
+          <button
+            disabled={busy}
+            aria-label="Dislike"
+            aria-pressed={details.rating === "DISLIKE"}
+            onClick={() => interact("DISLIKE")}
+          >
+            <ThumbsDown />
+          </button>
+        </>
+      )}
+      {wide && details?.comments && (
+        <button
+          aria-label="Comments"
+          onClick={() => {
+            writing(false);
+            show("Comments");
+          }}
+        >
+          <MessageSquareText />
+        </button>
+      )}
+      <button aria-label="Share" onClick={() => share(v)}>
+        <Share2 />
+      </button>
+      <button
+        aria-label={marked ? "Remove from saved" : "Save"}
+        onClick={() => save({ ...v, title: details?.title || item.title })}
+      >
+        {marked ? <BookmarkCheck /> : <Bookmark />}
+      </button>
+      <button aria-label="More options" onClick={() => menu(v)}>
+        <Ellipsis />
+      </button>
+    </>
+  );
   return (
-    <div className={mini ? "mini" : item.short ? "watch reel" : "watch"}>
+    <div
+      className={
+        mini
+          ? "mini"
+          : item.short
+            ? "watch reel"
+            : wide
+              ? "watch cinema"
+              : "watch"
+      }
+    >
       <div
         ref={dock}
         className={
@@ -767,9 +841,19 @@ export function Player({
           {!mini && !item.short && (
             <>
               <div className="playerTop">
-                <button aria-label="Minimize" onClick={minimize}>
-                  <ChevronDown />
-                </button>
+                {wide ? (
+                  <button
+                    className="filmTitle"
+                    onClick={() => show("Description")}
+                  >
+                    <strong>{v.title}</strong>
+                    <small>{v.by}</small>
+                  </button>
+                ) : (
+                  <button aria-label="Minimize" onClick={minimize}>
+                    <ChevronDown />
+                  </button>
+                )}
                 {!queued && next && (
                   <button
                     aria-label="Autoplay next video"
@@ -859,15 +943,25 @@ export function Player({
                   </div>
                   <button
                     className="fullButton"
-                    aria-label={listening ? "Return to video" : "Fullscreen"}
+                    aria-label={
+                      listening
+                        ? "Return to video"
+                        : wide
+                          ? "Exit fullscreen"
+                          : "Fullscreen"
+                    }
                     onClick={() =>
                       listening
                         ? switchMode()
-                        : fullscreen(screen.current!, notify)
+                        : phoneLandscape
+                          ? setInline(wide)
+                          : fullscreen(screen.current!, notify)
                     }
                   >
                     {listening ? (
                       <VideoIcon size={20} />
+                    ) : wide ? (
+                      <Minimize2 size={20} />
                     ) : (
                       <Maximize2 size={20} />
                     )}
@@ -945,6 +1039,19 @@ export function Player({
             )}
           </>
         )}
+        {wide && (
+          <div className="filmFooter" inert={!shown && !error}>
+            <div>{actions}</div>
+            {next && (
+              <button
+                onClick={() => (queued ? showQueue() : show("More videos"))}
+              >
+                <span>{queued ? "Queue" : "More videos"}</span>
+                <Thumbnail key={next.id} id={next.id} />
+              </button>
+            )}
+          </div>
+        )}
         {notice && !mini && (
           <div className="skip" role="status">
             {categories[notice.segment.category][0]}
@@ -996,40 +1103,7 @@ export function Player({
                     {details.subscribed ? "Subscribed" : "Subscribe"}
                   </button>
                 )}
-              {details && (
-                <>
-                  <button
-                    disabled={busy}
-                    aria-label="Like"
-                    aria-pressed={details.rating === "LIKE"}
-                    onClick={() => interact("LIKE")}
-                  >
-                    <ThumbsUp />
-                  </button>
-                  <button
-                    disabled={busy}
-                    aria-label="Dislike"
-                    aria-pressed={details.rating === "DISLIKE"}
-                    onClick={() => interact("DISLIKE")}
-                  >
-                    <ThumbsDown />
-                  </button>
-                </>
-              )}
-              <button aria-label="Share" onClick={() => share(v)}>
-                <Share2 />
-              </button>
-              <button
-                aria-label={marked ? "Remove from saved" : "Save"}
-                onClick={() =>
-                  save({ ...v, title: details?.title || item.title })
-                }
-              >
-                {marked ? <BookmarkCheck /> : <Bookmark />}
-              </button>
-              <button aria-label="More options" onClick={() => menu(v)}>
-                <Ellipsis />
-              </button>
+              {!wide && actions}
             </div>
             {(details?.comments || details?.comment) && (
               <div className="previews">
@@ -1104,7 +1178,22 @@ export function Player({
       )}
       {sheet && sheet !== "Comments" && (
         <Sheet title={sheet} close={() => show("")}>
-          {sheet === "Chapters" ? (
+          {sheet === "More videos" ? (
+            <div className="list relatedVideos">
+              {details?.related.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => {
+                    show("");
+                    play(c);
+                  }}
+                >
+                  <Thumbnail id={c.id} />
+                  <strong>{c.title}</strong>
+                </button>
+              ))}
+            </div>
+          ) : sheet === "Chapters" ? (
             <div className="list chapters">
               {details?.chapters.map((c) => (
                 <button
