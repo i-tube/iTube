@@ -21,7 +21,7 @@ import { comments, watch, type Client, type Details } from "./browser";
 type Props = {
   user: Client;
   id: string;
-  media?: RefObject<HTMLVideoElement | null>;
+  media?: RefObject<HTMLMediaElement | null>;
 };
 type Row = Awaited<ReturnType<typeof comments>>["items"][number];
 

@@ -4,6 +4,8 @@ test("relay rejects media, foreign hosts, unexpected methods and missing CSRF he
 }) => {
   for (const url of [
     "https://example.com/tv",
+    "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&ds=web",
+    "https://suggestqueries-clients6.youtube.com/tv?client=youtube&ds=yt",
     "https://rr.googlevideo.com/videoplayback",
     "https://www.youtube.com/o/oauth2/token",
   ]) {
@@ -391,7 +393,17 @@ async function fixture(page: Page, mode: string, advanced = false) {
         videoDetails: { videoId: "abcdefghijk", title: "Ocean sunset" },
         streamingData: {
           formats: [],
-          adaptiveFormats: [],
+          adaptiveFormats: [
+            {
+              itag: 140,
+              mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+              bitrate: 129000,
+              audioQuality: "AUDIO_QUALITY_MEDIUM",
+              audioSampleRate: "44100",
+              audioChannels: 2,
+              url: "https://test.googlevideo.com/audio.m4a",
+            },
+          ],
           hlsManifestUrl: "https://test.googlevideo.com/stream.m3u8",
         },
       },
@@ -903,7 +915,11 @@ test.describe("phone navigation", () => {
   test("Shorts gestures switch clips and return to the feed, search keeps previews and You shows the selected profile", async ({
     page,
   }) => {
+    const clients: string[] = [];
     await page.addInitScript(() => {
+      Object.defineProperty(HTMLMediaElement.prototype, "paused", {
+        get: () => false,
+      });
       sessionStorage.setItem(
         "itube-session",
         JSON.stringify({
@@ -936,6 +952,8 @@ test.describe("phone navigation", () => {
           body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
         });
       const req = JSON.parse(body);
+      if (url.includes("/player") && req.videoId === "12345678901")
+        clients.push(req.context.client.clientName);
       if (url.includes("/account/accounts_list")) {
         expect(headers.authorization).toBe("Bearer test");
         return r.fulfill({
@@ -1035,6 +1053,7 @@ test.describe("phone navigation", () => {
           touchPoints: cy ? [{ x: 155, y: cy }] : [],
         });
     };
+    await expect.poll(() => clients).toEqual(["VISIONOS"]);
     await swipe(480, 165);
     await expect(title).toHaveText("12345678901");
     await page.getByLabel("Playback settings").click();
@@ -1107,4 +1126,101 @@ test("comment card opens a focused draft and sends only on explicit Post", async
   await expect(page.getByText("Comment sent to YouTube.")).toBeVisible();
   expect(stats.posts).toBe(1);
   await expect(input).toHaveValue("");
+});
+
+test("Listen keeps position, handles remote seeking and returns to video", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(HTMLVideoElement.prototype, {
+      webkitSupportsPresentationMode: () => true,
+      webkitSetPresentationMode(this: HTMLVideoElement, mode: string) {
+        Object.assign(this, { webkitPresentationMode: mode });
+        this.dispatchEvent(new Event("webkitpresentationmodechanged"));
+      },
+    });
+    Object.defineProperty(navigator, "mediaSession", {
+      value: {
+        setActionHandler(key: string, fn: Function) {
+          Object.assign(window, { ["remote" + key]: fn });
+        },
+      },
+    });
+  });
+  const { tick } = await fixture(page, "Off");
+  const pip = page.getByLabel("Picture in Picture");
+  await pip.click();
+  await expect(pip).toHaveAttribute("aria-pressed", "true");
+  await pip.click();
+  await tick(34);
+  await page.getByLabel("Playback settings").click();
+  await page.getByText("Listen in background").click();
+  const audio = page.locator("audio");
+  await expect(audio).toHaveAttribute("data-stream", /audio.m4a/);
+  await audio.dispatchEvent("loadedmetadata");
+  await expect(audio).toHaveJSProperty("currentTime", 34);
+  await page.evaluate(() =>
+    Reflect.get(window, "remoteseekto")({ seekTime: 54 }),
+  );
+  await page.getByLabel("Return to video").click();
+  await expect(page.locator("video")).toBeVisible();
+  await page.locator("video").dispatchEvent("loadedmetadata");
+  await expect(page.locator("video")).toHaveJSProperty("currentTime", 54);
+});
+test("queue advances in the mini-player and consumes the encrypted entry", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  await page.getByLabel("Minimize").click();
+  await page
+    .locator("article")
+    .filter({ hasText: "Lake" })
+    .getByLabel("Video options")
+    .click();
+  await page.getByText("Add to queue").click();
+  const queue = () =>
+    page.evaluate(() => localStorage.getItem("itube:snapshot:queue"));
+  await expect.poll(queue).toBeTruthy();
+  expect(await queue()).not.toContain("Lake");
+  await page.locator("video").dispatchEvent("ended");
+  await expect.poll(queue).toBeNull();
+  await expect(page.getByLabel("Expand player")).toBeVisible();
+});
+test("search suggestions exclude account credentials", async ({ page }) => {
+  await fixture(page, "Off");
+  await page.route("**/relay", (r) => {
+    const { url, headers } = r.request().postDataJSON();
+    if (!url.includes("suggestqueries")) return r.fallback();
+    expect(headers.authorization).toBeUndefined();
+    return r.fulfill({ body: 'window.google.ac.h(["oce",[["ocean waves"]]])' });
+  });
+  await page.getByLabel("Minimize").click();
+  await page.getByLabel("Search", { exact: true }).click();
+  await page.getByLabel("Search YouTube").fill("oce");
+  await expect(page.getByText("ocean waves", { exact: true })).toBeVisible();
+});
+test("offline startup only caches public app files", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  const urls = await page.evaluate(async () =>
+    (await (await caches.open((await caches.keys())[0])).keys()).map(
+      (r) => new URL(r.url).pathname,
+    ),
+  );
+  expect(urls).toContain("/");
+  expect(
+    urls.every((path) =>
+      /^\/(assets\/.*\.(js|css)|manifest.webmanifest|apple.png|icon.svg)?$/.test(
+        path,
+      ),
+    ),
+  ).toBeTruthy();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator(".connect")).toBeVisible();
 });

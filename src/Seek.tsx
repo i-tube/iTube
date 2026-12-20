@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { categories, type Marks } from "./sponsor";
 import { clock, type Chapter } from "./chapters";
 
-type Media = RefObject<HTMLVideoElement | null>;
+type Media = RefObject<HTMLMediaElement | null>;
 export function SeekZones({
   media,
   step,

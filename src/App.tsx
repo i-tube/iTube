@@ -1,3 +1,7 @@
+import { snapshot, saveSnapshot, clearSnapshots } from "./session";
+import { Queue } from "./Queue";
+import { SearchBox } from "./Search";
+import { ListVideo, ListPlus, ListStart } from "lucide-react";
 import { useProfile } from "./account";
 import { Shorts, sequence } from "./Shorts";
 import { Pull } from "./Pull";
@@ -233,6 +237,8 @@ function Feed({
           ),
         );
       }
+      if (tab === "Home" && !prev)
+        saveSnapshot("home", next.items.slice(0, 16));
       cache.set(key, next);
       set(next);
     } catch {
@@ -335,7 +341,9 @@ function Feed({
     );
   }
   if (tab === "You") return <Profile open={open} />;
-  const items = local ? saved : page?.items || [];
+  const items = local
+    ? saved
+    : page?.items || (tab === "Home" ? snapshot("home") : []);
   const shelf =
     tab === "Home" && !!page && (filter === "All" || filter === "Shorts");
   const clips = shelf ? items.filter((v) => v.short) : [];
@@ -511,9 +519,35 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     if (/^UC[\w-]{22}$/.test(v.channel)) open("Channel", v.channel, v.by);
     else if (v.by) open("Search", v.by);
   }
+  const [upNext, setQueue] = useState(() => snapshot("queue"));
+  const [queueOpen, showQueue] = useState(false);
+  function updateQueue(list: Video[]) {
+    setQueue(list);
+    saveSnapshot("queue", list);
+  }
+  function enqueue(v: Video, first: boolean) {
+    const rest = upNext.filter((x) => x.id !== v.id);
+    updateQueue(first ? [v, ...rest] : [...rest, v]);
+    options(undefined);
+    notify(first ? "Playing next" : "Added to queue");
+  }
+  function consume(v: Video) {
+    if (upNext.some((x) => x.id === v.id))
+      updateQueue(upNext.filter((x) => x.id !== v.id));
+  }
+  const [listenNext, setListenNext] = useState(false);
+  function advance(listen: boolean) {
+    const target = upNext[0];
+    if (!target) return;
+    consume(target);
+    setListenNext(listen);
+    watch(target);
+  }
   const queue = useRef<Page>({ items: [], token: "" });
   const pendingShort = useRef(false);
   function play(v: Video, list?: Page) {
+    if (video?.id !== v.id) setListenNext(false);
+    consume(v);
     if (v.short && list) queue.current = list;
     else if (v.short && !queue.current.items.some((x) => x.id === v.id))
       queue.current = { items: [v], token: "" };
@@ -601,37 +635,12 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
         <main className={video ? "space" : ""}>
           <header className="top">
             {tab === "Search" ? (
-              <form
+              <SearchBox
                 key={arg}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const q = String(
-                    new FormData(e.currentTarget).get("q"),
-                  ).trim();
-                  if (q) open("Search", q);
-                }}
-              >
-                <button
-                  type="button"
-                  aria-label="Back"
-                  onClick={() => history.back()}
-                >
-                  <ChevronLeft />
-                </button>
-                <input
-                  name="q"
-                  aria-label="Search YouTube"
-                  placeholder="Search YouTube"
-                  type="search"
-                  enterKeyHint="search"
-                  autoComplete="off"
-                  defaultValue={arg}
-                  autoFocus={!arg}
-                />
-                <button aria-label="Submit search">
-                  <Search />
-                </button>
-              </form>
+                user={user}
+                initial={arg}
+                submit={(q) => open("Search", q)}
+              />
             ) : (
               <>
                 {tab === "Home" ? (
@@ -650,6 +659,11 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   </div>
                 )}
                 <div className="actions">
+                  {upNext.length > 0 && (
+                    <button aria-label="Queue" onClick={() => showQueue(true)}>
+                      <ListVideo />
+                    </button>
+                  )}
                   {tab !== "You" && tab !== "Saved" && (
                     <button
                       className="feed-refresh"
@@ -707,6 +721,17 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       {video && (
         <Player
           key={video.id}
+          startListening={listenNext}
+          queued={upNext[0]}
+          advance={advance}
+          showQueue={() => showQueue(true)}
+          nextShort={
+            video.short
+              ? queue.current.items[
+                  queue.current.items.findIndex((c) => c.id === video.id) + 1
+                ]
+              : undefined
+          }
           item={video}
           mini={mini}
           stepShort={stepShort}
@@ -716,9 +741,41 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
           expand={() => play(video)}
         />
       )}
+      {queueOpen && (
+        <Queue
+          items={upNext}
+          close={() => showQueue(false)}
+          update={updateQueue}
+          play={(v) => {
+            showQueue(false);
+            play(v);
+          }}
+        />
+      )}
       {menu && (
         <Sheet title="Video options" close={close}>
           <div className="list">
+            {!menu.short && menu.id !== video?.id && (
+              <>
+                <button onClick={() => enqueue(menu, true)}>
+                  <ListStart />
+                  Play next
+                </button>
+                <button onClick={() => enqueue(menu, false)}>
+                  <ListPlus />
+                  Add to queue
+                </button>
+              </>
+            )}
+            <button
+              onClick={() => {
+                close();
+                showQueue(true);
+              }}
+            >
+              <ListVideo />
+              Queue · {upNext.length}
+            </button>
             {branding !== "Off" && (
               <>
                 <div className="original">
@@ -840,7 +897,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               onClick={() => {
                 if (
                   confirm(
-                    "Clear local saves, recent searches and resume positions?",
+                    "Clear local saves, queue, cached feed, recent searches and resume positions?",
                   )
                 ) {
                   Object.keys(localStorage)
@@ -856,6 +913,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                         ].includes(k),
                     )
                     .forEach((k) => localStorage.removeItem(k));
+                  clearSnapshots();
+                  setQueue([]);
                   bookmarks([]);
                   notify("Local data cleared");
                   configure(false);

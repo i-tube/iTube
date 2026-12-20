@@ -27,7 +27,7 @@ for (const name of await readdir("dist", { recursive: true })) {
   }
   const cache = /^assets\/[\w-]+-[\w-]{8,}\.(js|css)$/.test(name)
     ? "public, max-age=31536000, immutable"
-    : type === "text/html"
+    : type === "text/html" || name === "sw.js"
       ? "public, no-cache, must-revalidate"
       : type === "application/manifest+json"
         ? "public, max-age=300, must-revalidate"
@@ -127,12 +127,17 @@ async function relay(req, res) {
     (body != null && typeof body !== "string")
   )
     return res.writeHead(400).end();
+  const suggestion =
+    u.origin === "https://suggestqueries-clients6.youtube.com" &&
+    u.pathname === "/complete/search" &&
+    u.searchParams.get("ds") === "yt" &&
+    u.searchParams.get("client") === "youtube";
   const script = /^\/s\/_\/kabuki\/_\/js\/[\w.,=/+-]+$/.test(u.pathname);
   if (
-    u.origin !== "https://www.youtube.com" ||
+    (!suggestion && u.origin !== "https://www.youtube.com") ||
     u.username ||
     u.password ||
-    method !== (script ? "GET" : allowed.get(u.pathname)) ||
+    method !== (script || suggestion ? "GET" : allowed.get(u.pathname)) ||
     !["GET", "POST"].includes(method)
   )
     return res.writeHead(403).end();
