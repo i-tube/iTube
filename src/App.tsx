@@ -1,3 +1,4 @@
+import { useProfile } from "./account";
 import { Shorts, sequence } from "./Shorts";
 import { Pull } from "./Pull";
 import {
@@ -66,28 +67,10 @@ function Profile({
   open: (tab: string, arg?: string, title?: string) => void;
 }) {
   const { user, play, saved } = useContext(Context);
-  const [profile, set] = useState<{
-    name: string;
-    handle: string;
-    url?: string;
-  }>();
+  const profile = useProfile(user);
   const [history, show] = useState<Video[]>([]);
   useEffect(() => {
     let active = true;
-    void user.account
-      .getInfo()
-      .then((info) => {
-        const channel = info.contents?.contents.find(
-          (x) => "account_name" in x && x.is_selected,
-        );
-        if (active && channel && "account_name" in channel)
-          set({
-            name: channel.account_name.toString(),
-            handle: channel.channel_handle?.toString() || "",
-            url: channel.account_photo?.[0]?.url,
-          });
-      })
-      .catch(() => {});
     void browse(user, "History", "")
       .then((page) => {
         if (active) show(page.items.slice(0, 12));

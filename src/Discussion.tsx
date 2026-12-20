@@ -1,0 +1,464 @@
+import { useProfile } from "./account";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import {
+  ChevronDown,
+  Info,
+  Ellipsis,
+  ExternalLink,
+  MessageSquare,
+  Pin,
+  ThumbsUp,
+  X,
+} from "lucide-react";
+import { comments, watch, type Client, type Details } from "./browser";
+
+type Props = {
+  user: Client;
+  id: string;
+  media?: RefObject<HTMLVideoElement | null>;
+};
+type Row = Awaited<ReturnType<typeof comments>>["items"][number];
+
+function Body({ body, media }: { body: string; media: Props["media"] }) {
+  return (
+    <p>
+      {body
+        .split(/(https?:\/\/[^\s<>]+|\b(?:\d{1,2}:)?\d{1,3}:[0-5]\d\b)/gi)
+        .map((part, i) => {
+          if (i % 2 === 0) return part;
+          if (/^https?:/i.test(part))
+            return (
+              <a key={i} href={part} target="_blank" rel="noreferrer">
+                {part}
+              </a>
+            );
+          if (!media) return part;
+          const seconds = part
+            .split(":")
+            .reduce((n, t) => n * 60 + Number(t), 0);
+          return (
+            <button
+              className="stamp"
+              key={i}
+              onClick={() => {
+                const v = media.current;
+                if (v && seconds <= v.duration) v.currentTime = seconds;
+              }}
+            >
+              {part}
+            </button>
+          );
+        })}
+    </p>
+  );
+}
+function Comment({
+  row,
+  props,
+  nested,
+}: {
+  row: Row;
+  props: Props;
+  nested: boolean;
+}) {
+  const [expanded, toggle] = useState(false);
+  const [full, read] = useState(false);
+  const [menu, open] = useState(false);
+  const url =
+    "https://www.youtube.com/watch?v=" +
+    props.id +
+    "&lc=" +
+    encodeURIComponent(row.id);
+  const replies = !!(row.replyCount && row.replyToken && !nested);
+  return (
+    <div className={"comment" + (replies ? " threaded" : "")}>
+      <div className="face">
+        {row.avatar ? (
+          <img loading="lazy" src={row.avatar} alt="" />
+        ) : (
+          row.author.replace(/^@/, "").slice(0, 1)
+        )}
+      </div>
+      <div>
+        <button
+          className="commentMenu"
+          aria-label="Comment options"
+          aria-expanded={menu}
+          onClick={() => open(!menu)}
+        >
+          <Ellipsis size={17} />
+        </button>
+        {menu && (
+          <div className="commentOptions">
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(url);
+                } catch {
+                  window.prompt("Copy link", url);
+                }
+                open(false);
+              }}
+            >
+              Copy link
+            </button>
+            <a href={url} target="_blank" rel="noreferrer">
+              View on YouTube
+            </a>
+          </div>
+        )}
+        {row.pinned && (
+          <small>
+            <Pin size={12} />
+            {row.pinned}
+          </small>
+        )}
+        <small>
+          <span className={row.creator ? "creator" : undefined}>
+            {row.author}
+          </span>{" "}
+          · {row.age}
+        </small>
+        <Body
+          body={
+            full || row.body.length <= 300
+              ? row.body
+              : row.body.slice(0, 280) + "…"
+          }
+          media={props.media}
+        />
+        {row.body.length > 300 && (
+          <button className="readMore" onClick={() => read(!full)}>
+            {full ? "Show less" : "Read more"}
+          </button>
+        )}
+        <div className="commentTools">
+          <span aria-label={(row.likes || "0") + " likes"}>
+            <ThumbsUp size={16} fill={row.liked ? "currentColor" : "none"} />
+            {row.likes}
+          </span>
+          <a
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Reply on YouTube"
+          >
+            <MessageSquare size={16} />
+            <ExternalLink size={11} />
+          </a>
+        </div>
+        {expanded && row.replyToken && (
+          <Thread token={row.replyToken} parent={row.id} props={props} />
+        )}
+        {replies && (
+          <button
+            className="replies"
+            aria-expanded={expanded}
+            onClick={() => toggle(!expanded)}
+          >
+            {expanded
+              ? "Hide replies"
+              : row.replyCount + (row.replyCount === 1 ? " reply" : " replies")}
+            <ChevronDown size={16} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+function Thread({
+  token,
+  parent,
+  props,
+}: {
+  token: string;
+  parent?: string;
+  props: Props;
+}) {
+  const [rows, set] = useState<Row[]>([]);
+  const [preview, limit] = useState(!!parent);
+  const [next, more] = useState(token);
+  const [loading, busy] = useState(true);
+  const [error, fail] = useState(false);
+  useEffect(() => {
+    if (!loading || !next) return;
+    let active = true;
+    comments(props.user, next)
+      .then((page) => {
+        if (!active) return;
+        set((prev) => {
+          const ids = new Set(prev.map((r) => r.id));
+          return prev.concat(
+            page.items.filter((r) => {
+              if (!r.id) return true;
+              if (r.id === parent || ids.has(r.id)) return false;
+              ids.add(r.id);
+              return true;
+            }),
+          );
+        });
+        more(next === page.token ? "" : page.token);
+      })
+      .catch(() => {
+        if (active) fail(true);
+      })
+      .finally(() => {
+        if (active) busy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [loading, next, props.user, parent]);
+  return (
+    <>
+      {(preview ? rows.slice(0, 1) : rows).map((r, i) => (
+        <Comment
+          key={r.id || i}
+          row={r}
+          props={props}
+          nested={parent !== undefined}
+        />
+      ))}
+      {preview && rows.length > 1 ? (
+        <button className="replies" onClick={() => limit(false)}>
+          More replies <ChevronDown size={16} />
+        </button>
+      ) : next ? (
+        <button
+          className="more"
+          disabled={loading}
+          onClick={() => {
+            limit(false);
+            fail(false);
+            busy(true);
+          }}
+        >
+          {loading
+            ? "Loading…"
+            : error
+              ? "Try again"
+              : parent
+                ? "More replies"
+                : "More comments"}
+        </button>
+      ) : (
+        !rows.length && <p>No {parent ? "replies" : "comments"} available</p>
+      )}
+    </>
+  );
+}
+
+function Composer({
+  user,
+  id,
+  focus,
+}: {
+  user: Client;
+  id: string;
+  focus: boolean;
+}) {
+  const profile = useProfile(user);
+  const [draft, edit] = useState("");
+  const [pending, wait] = useState(false);
+  const [message, tell] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (focus) input.current?.focus();
+  }, [focus]);
+  async function post() {
+    if (pending || !draft.trim()) return;
+    wait(true);
+    tell("");
+    try {
+      const response = await user.interact.comment(id, draft.trim());
+      if (
+        !response.success ||
+        response.data.error ||
+        !response.data.actions?.length
+      )
+        throw Error();
+      edit("");
+      tell("Comment sent to YouTube.");
+    } catch {
+      tell("Couldn’t confirm posting. Check YouTube before retrying.");
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <footer>
+      {draft.trim() && (
+        <small>
+          Public comment {profile?.name ? "as " + profile.name : "on YouTube"}
+        </small>
+      )}
+      {message && <small role="status">{message}</small>}
+      <div>
+        <textarea
+          aria-label="Comment"
+          rows={1}
+          placeholder="Comment…"
+          maxLength={10000}
+          disabled={pending}
+          ref={input}
+          value={draft}
+          onChange={(e) => {
+            edit(e.target.value);
+            tell("");
+            e.target.style.height = "auto";
+            e.target.style.height = Math.min(e.target.scrollHeight, 112) + "px";
+          }}
+        />
+        {draft.trim() ? (
+          <button disabled={pending} onClick={post}>
+            {pending ? "Posting…" : "Post"}
+          </button>
+        ) : (
+          <a
+            aria-label="Open on YouTube"
+            href={"https://www.youtube.com/watch?v=" + id}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <ExternalLink size={16} />
+          </a>
+        )}
+      </div>
+    </footer>
+  );
+}
+
+export function Discussion({
+  details,
+  compose = false,
+  close,
+  ...props
+}: Props & { details?: Details; compose?: boolean; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [data, set] = useState(details);
+  const [ready, mounted] = useState(false);
+  const [error, fail] = useState(false);
+  const [sort, select] = useState(0);
+  const [info, explain] = useState(false);
+  const start = useRef(0);
+  const { media, id, user } = props;
+  useEffect(() => {
+    if (details) return;
+    let active = true;
+    watch(user, id)
+      .then((d) => {
+        if (active) set(d);
+      })
+      .catch(() => {
+        if (active) fail(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [details, id, user]);
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    mounted(true);
+    const dock = media?.current?.closest(".dock");
+    const attached = dock && !dock.closest(".reel");
+    if (!attached) {
+      el.showModal();
+      return () => el.close();
+    }
+    el.show();
+    function measure() {
+      const y = dock!.getBoundingClientRect().bottom;
+      el.style.height = Math.max(innerHeight - y, innerHeight * 0.4) + "px";
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(dock);
+    window.addEventListener("resize", measure);
+    return () => {
+      el.close();
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [media]);
+  const token = data?.sorts[sort]?.token || data?.comments;
+  return (
+    <dialog
+      ref={dialog}
+      className="discussion"
+      aria-label="Comments"
+      onCancel={close}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") close();
+      }}
+      onClick={(e) => {
+        if (e.target === dialog.current) close();
+      }}
+    >
+      <div
+        className="discussionHead"
+        onPointerDown={(e) => {
+          if ((e.target as Element).closest("button")) return;
+          start.current = e.clientY;
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerUp={(e) => {
+          if (
+            e.currentTarget.hasPointerCapture(e.pointerId) &&
+            e.clientY - start.current > 55
+          )
+            close();
+        }}
+      >
+        <header>
+          <strong>Comments</strong>
+          <button
+            aria-label="About comments"
+            aria-expanded={info}
+            onClick={() => explain(!info)}
+          >
+            <Info size={22} />
+          </button>
+          <button aria-label="Close" onClick={close}>
+            <X />
+          </button>
+        </header>
+        {info && (
+          <small>
+            YouTube supplies the comment order. Comments are public. Open
+            YouTube to reply or rate a comment.
+          </small>
+        )}
+        {data && data.sorts.length > 1 && (
+          <div>
+            {data.sorts.map((s, i) => (
+              <button
+                key={i}
+                aria-pressed={i === sort}
+                onClick={() => select(i)}
+              >
+                {s.title}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="commentList" key={sort}>
+        {token ? (
+          <Thread token={token} props={props} />
+        ) : (
+          <p>
+            {data?.comment ||
+              (!data && !error ? "Loading…" : "Comments unavailable.")}
+          </p>
+        )}
+      </div>
+      {ready && token && <Composer id={id} user={user} focus={compose} />}
+    </dialog>
+  );
+}

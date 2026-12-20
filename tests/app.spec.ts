@@ -221,7 +221,7 @@ async function fixture(page: Page, mode: string, advanced = false) {
       this.dispatchEvent(new Event("playing"));
     };
   }, mode);
-  const stats = { lookups: 0, writes: 0, feed: 0, more: 0 };
+  const stats = { posts: 0, lookups: 0, writes: 0, feed: 0, more: 0 };
   await page.route("https://**/*", (r) => r.abort());
   await page.route("https://sponsor.ajay.app/api/skipSegments/**", (r) => {
     stats.lookups++;
@@ -271,6 +271,12 @@ async function fixture(page: Page, mode: string, advanced = false) {
       return r.fulfill({ status: 204 });
     }
     const req = JSON.parse(body);
+    if (url.includes("/comment/create_comment")) {
+      stats.posts++;
+      expect(req.commentText).toBe("Test comment");
+      expect(headers.authorization).toBe("Bearer test");
+      return r.fulfill({ json: { actions: [{ createCommentAction: {} }] } });
+    }
     if (url.includes("/browse")) {
       stats.feed++;
       const tile = {
@@ -303,9 +309,62 @@ async function fixture(page: Page, mode: string, advanced = false) {
         },
       });
     }
+    if (url.includes("/next") && req.continuation) {
+      const comment = (id: string, text: string) => ({
+        commentRenderer: {
+          commentId: id,
+          authorText: { simpleText: "@viewer" },
+          contentText: { simpleText: text },
+          voteCount: { simpleText: "25" },
+        },
+      });
+      const top = {
+        commentRenderer: {
+          ...comment("parent", "Intro 0:34").commentRenderer,
+          pinnedCommentBadge: {
+            pinnedCommentBadgeRenderer: {
+              label: { simpleText: "Pinned by creator" },
+            },
+          },
+          replyCount: 2,
+          detailViewEndpoint: {
+            reloadContinuationData: { continuation: "replies" },
+          },
+        },
+      };
+      const contents =
+        req.continuation === "replies"
+          ? [top, comment("a", "First reply"), comment("b", "Second reply")]
+          : req.continuation === "Newest"
+            ? [comment("new", "New comment")]
+            : [
+                top,
+                ...Array.from({ length: 10 }, (_, i) =>
+                  comment(String(i), "Message " + i),
+                ),
+              ];
+      return r.fulfill({
+        json: {
+          continuationContents: { itemSectionContinuation: { contents } },
+        },
+      });
+    }
     if (url.includes("/next"))
       return r.fulfill({
         json: {
+          sortFilterSubMenuRenderer: {
+            subMenuItems: ["Top", "Newest"].map((title) => ({
+              title,
+              continuation: { reloadContinuationData: { continuation: title } },
+            })),
+          },
+          commentsEntryPointRenderer: {
+            contentText: { simpleText: "Intro 0:34" },
+            commentCount: {
+              simpleText: "2K",
+              accessibility: { accessibilityData: { label: "2,110 comments" } },
+            },
+          },
           macroMarkersListEntity: {
             externalVideoId: "abcdefghijk",
             markersList: {
@@ -999,4 +1058,53 @@ test.describe("phone navigation", () => {
     await expect(page.locator(".profile h1")).toHaveText("Sample channel");
     await expect(page.locator(".historyStrip button")).toHaveCount(2);
   });
+});
+
+test("discussion stays below the player with pinned controls, reply previews, sorting and timestamps", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  await page.locator(".preview").click();
+  const panel = page.getByRole("dialog", { name: "Comments" });
+  await expect(panel.getByText("Pinned by creator")).toBeVisible();
+  const dock = await page.locator(".dock").boundingBox();
+  expect(Math.abs((await panel.boundingBox())!.y - dock!.height)).toBeLessThan(
+    2,
+  );
+  await panel.getByRole("button", { name: "0:34" }).click();
+  await expect(page.locator("video")).toHaveAttribute("data-time", "34");
+  await panel.getByRole("button", { name: "2 replies" }).click();
+  await expect(panel.getByText("First reply")).toBeVisible();
+  await expect(panel.getByText("Second reply")).toHaveCount(0);
+  await expect(panel.getByText("Pinned by creator")).toHaveCount(1);
+  await panel.getByText("More replies").click();
+  await expect(panel.getByText("Second reply")).toBeVisible();
+  const header = panel.locator("header"),
+    footer = panel.locator("footer");
+  const before = [await header.boundingBox(), await footer.boundingBox()];
+  await panel.locator(".commentList").evaluate((n) => (n.scrollTop = 500));
+  expect([await header.boundingBox(), await footer.boundingBox()]).toEqual(
+    before,
+  );
+  await panel.getByText("Newest").click();
+  await expect(panel.getByText("New comment")).toBeVisible();
+  await expect(panel.getByText("Pinned by creator")).toHaveCount(0);
+  await panel.getByLabel("Close", { exact: true }).click();
+  await expect(panel).toHaveCount(0);
+});
+
+test("comment card opens a focused draft and sends only on explicit Post", async ({
+  page,
+}) => {
+  const { stats } = await fixture(page, "Off");
+  await expect(page.locator(".preview")).toContainText("2,110");
+  await page.getByText("Comment…", { exact: true }).click();
+  const input = page.getByRole("textbox", { name: "Comment" });
+  await expect(input).toBeFocused();
+  await input.fill("Test comment");
+  expect(stats.posts).toBe(0);
+  await page.getByRole("button", { name: "Post", exact: true }).click();
+  await expect(page.getByText("Comment sent to YouTube.")).toBeVisible();
+  expect(stats.posts).toBe(1);
+  await expect(input).toHaveValue("");
 });

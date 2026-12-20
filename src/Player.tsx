@@ -1,3 +1,5 @@
+import { useProfile } from "./account";
+import { Discussion } from "./Discussion";
 import { audioController, type AudioMenu } from "./audio";
 import { fullscreen, useGestures } from "./gestures";
 import {
@@ -35,7 +37,6 @@ import {
 import { connect, direct, watch, type Details, type Video } from "./browser";
 import {
   Avatar,
-  Comments,
   Card,
   Context,
   read,
@@ -99,6 +100,11 @@ export function Player({
   );
   const [details, set] = useState<Details>();
   const [sheet, show] = useState("");
+  const profile = useProfile(user, !!details?.comments && !mini && !item.short);
+  const [compose, writing] = useState(false);
+  useEffect(() => {
+    if (mini) show("");
+  }, [mini]);
   const [busy, wait] = useState(false);
   const [paused, pause] = useState(true);
   const [error, fail] = useState("");
@@ -901,15 +907,46 @@ export function Player({
               </button>
             </div>
             {(details?.comments || details?.comment) && (
-              <button className="preview" onClick={() => show("Comments")}>
-                <strong>Comments</strong> {details.count}
-                <span>
-                  {details.commentAvatar && (
-                    <img src={details.commentAvatar} alt="" />
-                  )}
-                  {details.comment}
-                </span>
-              </button>
+              <div className="previews">
+                <div className="commentCard">
+                  <button
+                    className="preview"
+                    onClick={() => {
+                      writing(false);
+                      show("Comments");
+                    }}
+                  >
+                    <strong>Comments</strong> <span>{details.count}</span>
+                  </button>
+                  <button
+                    className="prompt"
+                    onClick={() => {
+                      writing(true);
+                      show("Comments");
+                    }}
+                  >
+                    <Avatar name={profile?.name || "You"} url={profile?.url} />
+                    <span>Comment…</span>
+                  </button>
+                </div>
+                {details.comment && (
+                  <button
+                    className="commentCard excerpt"
+                    onClick={() => {
+                      writing(false);
+                      show("Comments");
+                    }}
+                  >
+                    <strong>Comments</strong> <span>{details.count}</span>
+                    <div>
+                      {details.commentAvatar && (
+                        <img src={details.commentAvatar} alt="" />
+                      )}
+                      {details.comment}
+                    </div>
+                  </button>
+                )}
+              </div>
             )}
           </section>
           {!!details?.related.length && (
@@ -921,7 +958,17 @@ export function Player({
           )}
         </>
       )}
-      {sheet && (
+      {sheet === "Comments" && !mini && (
+        <Discussion
+          id={id}
+          user={user}
+          media={media}
+          details={details}
+          compose={compose}
+          close={() => show("")}
+        />
+      )}
+      {sheet && sheet !== "Comments" && (
         <Sheet title={sheet} close={() => show("")}>
           {sheet === "Chapters" ? (
             <div className="list chapters">
@@ -958,12 +1005,6 @@ export function Player({
               <p>{details?.stats || v.stats}</p>
               <p>{details?.description || "No description available."}</p>
             </section>
-          ) : sheet === "Comments" ? (
-            details?.comments ? (
-              <Comments token={details.comments} />
-            ) : (
-              <p>{details?.comment}</p>
-            )
           ) : (
             <div className="list">
               {audio && audio.labels.length > 1 && (
