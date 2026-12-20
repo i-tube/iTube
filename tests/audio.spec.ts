@@ -1,0 +1,46 @@
+import { test, expect } from "@playwright/test";
+import { audioController, type AudioMenu } from "../src/audio";
+import type Hls from "hls.js";
+
+test("hls.js follows original metadata and retains an override through an audio group reorder", () => {
+  const hls = {
+    audioTrack: 0,
+    audioTracks: [
+      { name: "German", lang: "de" },
+      { name: "English", lang: "en-US" },
+    ],
+  };
+  let menu: AudioMenu | undefined;
+  const tracks = audioController(
+    { current: null },
+    (value) => {
+      menu = value;
+    },
+    "en",
+  );
+  const update = () => tracks.hls(hls as unknown as Hls);
+  update();
+  expect(hls.audioTrack).toBe(1);
+  expect(menu?.labels[1]).toBe("English (original)");
+  menu?.choose(0);
+  expect(hls.audioTrack).toBe(0);
+  hls.audioTracks.reverse();
+  update();
+  expect(hls.audioTrack).toBe(1);
+});
+test("leave ambiguous or unknown original audio on the current track", () => {
+  const hls = {
+    audioTrack: 0,
+    audioTracks: [
+      { name: "German", lang: "de" },
+      { name: "English", lang: "en-US" },
+      { name: "English", lang: "en-GB" },
+    ],
+  };
+  for (const language of ["en", undefined]) {
+    audioController({ current: null }, () => {}, language).hls(
+      hls as unknown as Hls,
+    );
+    expect(hls.audioTrack).toBe(0);
+  }
+});

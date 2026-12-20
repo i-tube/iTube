@@ -1,3 +1,4 @@
+import { audioController, type AudioMenu } from "./audio";
 import { fullscreen, useGestures } from "./gestures";
 import {
   useContext,
@@ -85,6 +86,8 @@ export function Player({
     notify,
   } = useContext(Context);
 
+  const [audio, setAudio] = useState<AudioMenu>();
+  const audioChoice = useRef<{ name: string; language: string } | null>(null);
   const media = useRef<HTMLVideoElement>(null);
   const { dock, edge, fast } = useGestures(
     media,
@@ -329,15 +332,22 @@ export function Player({
     async function start() {
       const yt = await connect();
       if (!alive) return;
-      const url = await direct(yt, id);
+      const { url, language } = await direct(yt, id);
       if (!alive) return;
-      if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = url;
-      else {
+      setAudio(undefined);
+      const tracks = audioController(audioChoice, setAudio, language);
+      if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        tracks.native(video, controller.signal);
+        video.src = url;
+      } else {
         const { default: Hls } = await import("hls.js");
         if (!alive) return;
         if (!Hls.isSupported()) return broken();
         engine = "hls.js";
         hls = new Hls({ backBufferLength: 30 });
+        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+          if (alive && hls) tracks.hls(hls);
+        });
         hls.on(Hls.Events.ERROR, (_, data) => {
           if (data.fatal) broken();
         });
@@ -956,6 +966,37 @@ export function Player({
             )
           ) : (
             <div className="list">
+              {audio && audio.labels.length > 1 && (
+                <label className="row">
+                  Audio track
+                  <select
+                    aria-label="Audio track"
+                    value={audio.current}
+                    onChange={(e) => {
+                      try {
+                        audio.choose(Number(e.target.value));
+                      } catch {
+                        notify("Couldn’t switch audio tracks.");
+                      }
+                    }}
+                  >
+                    {audio.current < 0 && (
+                      <option value={-1} disabled>
+                        Stream default
+                      </option>
+                    )}
+                    {audio.labels.map((name, i) => (
+                      <option key={i} value={i}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <small>
+                Original audio is preferred when available. A different track
+                applies only to this video.
+              </small>
               <label className="row">
                 Playback speed
                 <select
