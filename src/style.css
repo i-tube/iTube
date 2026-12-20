@@ -345,3 +345,61 @@ h2 {
     max-height: 100dvh;
   }
 }
+.brand {
+  display: flex;
+  align-items: center;
+}
+.intro {
+  max-width: 480px;
+  padding: 24px 18px;
+  margin: 12px auto;
+}
+.intro h1 {
+  font-size: 27px;
+  letter-spacing: -1px;
+}
+.intro p,
+.intro small {
+  line-height: 1.45;
+  color: var(--dim);
+}
+.connect,
+.intro a {
+  display: block;
+  width: 100%;
+  border-radius: 26px;
+  background: var(--fg);
+  color: var(--bg);
+  text-align: center;
+  font-weight: 600;
+  margin: 18px 0;
+  padding: 14px;
+}
+.code {
+  display: block;
+  text-align: center;
+  letter-spacing: 3px;
+  font-size: 26px;
+}
+.card {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 0;
+}
+.card .caption {
+  padding-right: 14px;
+}
+nav button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-size: 11px;
+  width: min(32%, 160px);
+}
+.chips button {
+  max-width: 80vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
