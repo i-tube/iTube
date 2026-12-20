@@ -243,6 +243,9 @@ createRoot(document.getElementById("root")!).render(<Root />);
 if ("serviceWorker" in navigator)
   window.addEventListener("load", () => {
     void navigator.serviceWorker
-      .register("/sw.js", { updateViaCache: "none" })
+      .register(
+        "/sw.js?app=" + encodeURIComponent(new URL(import.meta.url).pathname),
+        { updateViaCache: "none" },
+      )
       .catch(() => {});
   });

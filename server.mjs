@@ -27,11 +27,13 @@ for (const name of await readdir("dist", { recursive: true })) {
   }
   const cache = /^assets\/[\w-]+-[\w-]{8,}\.(js|css)$/.test(name)
     ? "public, max-age=31536000, immutable"
-    : type === "text/html" || name === "sw.js"
-      ? "public, no-cache, must-revalidate"
-      : type === "application/manifest+json"
-        ? "public, max-age=300, must-revalidate"
-        : "public, max-age=86400";
+    : name === "sw.js"
+      ? "private, no-store"
+      : type === "text/html"
+        ? "public, no-cache, must-revalidate"
+        : type === "application/manifest+json"
+          ? "public, max-age=300, must-revalidate"
+          : "public, max-age=86400";
   files.set("/" + name, { type, etag, cache, variants });
 }
 function encoding(req, available) {

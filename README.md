@@ -13,6 +13,8 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 
 ### Playback and startup in 1.4
 
+Rotate a phone while watching a regular video for landscape controls. Tap the title for the description or **More videos** for recommendations. An active queue takes the place of recommendations. Use the inward arrows to return to the inline layout without interrupting playback.
+
 - Open the gear and tap **Listen in background** when an original or unlabelled direct AAC/MP4 track is available. The player switches to audio at the current position. Use **Return to video** to switch back. Lock-screen play, pause, seeking and next track depend on Media Session support. iOS can suspend playback or require another tap between tracks.
 - Tap **Picture in Picture** in the video controls where supported. [Home Screen web apps may lack PiP](https://bugs.webkit.org/show_bug.cgi?id=303885) even on devices where Safari offers it. Open the site in Safari if needed. The in-app mini-player works independently.
 - Choose **Play next** or **Add to queue** from a video menu. Open the queue to move, remove or clear entries. Queued videos take precedence over autoplay. Shorts stay in their own swipe sequence. While playing a Short in the foreground, iTube prepares one upcoming stream anonymously and requests metadata on native HLS browsers. This is skipped when the browser signals Save-Data.
