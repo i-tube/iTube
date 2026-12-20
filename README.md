@@ -13,6 +13,8 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 
 ### Player controls in 1.5
 
+Swipe down from a menu header or the top of its list to dismiss it. This also works for comments.
+
 - Drag the timeline to preview a timestamp, chapter and storyboard frame when available. Move your finger up while dragging for ten times finer control. Release to seek.
 - Pinch out on a regular video to fill the player and pinch in to restore its original framing. Swipe up in phone landscape to see related videos.
 - In playback settings, **Sleep timer** pauses after 5–60 minutes or at the end of the current video, before the next queued video. A timed countdown continues across queued videos until the player closes. If iOS suspends the app, the deadline is checked again on return.

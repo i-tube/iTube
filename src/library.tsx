@@ -1,3 +1,4 @@
+import { useSheetGesture } from "./sheetGesture";
 import { Discussion } from "./Discussion";
 import { cachedLogo, loadLogo } from "./logos";
 import {
@@ -245,6 +246,7 @@ export function Sheet({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useSheetGesture(ref, close);
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();

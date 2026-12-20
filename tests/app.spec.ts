@@ -1375,3 +1375,43 @@ test("pinch fills the player and landscape swipe opens recommendations", async (
   await send("touchEnd");
   await expect(page.locator(".relatedVideos")).toBeVisible();
 });
+test("sheets dismiss by pulling down, preserve list scrolling and ignore small drags", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  async function drag(y: number, d: number) {
+    for (const [type, cy] of [
+      ["touchStart", y],
+      ["touchMove", y + d],
+      ["touchEnd", 0],
+    ] as const)
+      await touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: cy ? [{ x: 140, y: cy }] : [],
+      });
+  }
+  const sheet = page.getByRole("dialog");
+  await page.getByLabel("Playback settings").click();
+  await expect(sheet).toBeVisible();
+  const top = (await sheet.boundingBox())!.y;
+  await drag(top + 26, 23);
+  await page.waitForTimeout(220);
+  await expect(sheet).toBeVisible();
+  await sheet.evaluate((el) => (el.scrollTop = 230));
+  await drag(top + 134, 100);
+  await expect(sheet).toBeVisible();
+  await drag(top + 24, 140);
+  await expect(sheet).toHaveCount(0);
+  await page.getByLabel("Chapters").click();
+  await expect(sheet).toBeVisible();
+  const y = (await sheet.boundingBox())!.y;
+  await drag(y + 68, 75);
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator("video")).toHaveJSProperty("currentTime", 0);
+  await page.locator(".preview").first().click();
+  await expect(sheet).toBeVisible();
+  await drag((await sheet.boundingBox())!.y + 25, 140);
+  await expect(sheet).toHaveCount(0);
+});

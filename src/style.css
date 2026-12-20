@@ -449,6 +449,10 @@ body:has(dialog[open]) {
   overflow: hidden;
 }
 .sheet header {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 1;
   position: sticky;
   top: 0;
   background: var(--bg);
@@ -940,6 +944,8 @@ video {
   margin-left: auto;
 }
 .chapters time {
+  flex: none;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: light-dark(#065fd4, #65baff);
   background: var(--soft);
