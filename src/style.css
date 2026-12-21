@@ -2160,7 +2160,7 @@ body:has(.cinema) {
   filter: drop-shadow(0 1px 3px #0009);
 }
 .watch.reel .timeline {
-  bottom: 0;
+  bottom: 2px;
   z-index: 4;
 }
 .watch.reel .track {
@@ -2169,7 +2169,7 @@ body:has(.cinema) {
   align-items: end;
 }
 .watch.reel .rail {
-  height: 2px;
+  height: 3px;
   background: #ffffff45;
 }
 .watch.reel .rail i:first-child {

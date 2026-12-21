@@ -31,10 +31,26 @@ test("browser loads authenticated TV feed and points video at CDN", async ({
     );
     HTMLMediaElement.prototype.canPlayType = () => "probably";
   });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.addInitScript(() => {
+    new MutationObserver((records) => {
+      for (const entry of records)
+        for (const n of entry.addedNodes)
+          if (
+            n instanceof Element &&
+            (n.matches(".welcome") || n.querySelector(".welcome"))
+          )
+            document.documentElement.dataset.flashed = "yes";
+    }).observe(document, { subtree: true, childList: true });
+  });
   let signed = false,
     anonymous = false;
   await page.route("https://**/*", (r) => r.abort());
-  await page.route("**/relay", (r) => {
+  await page.route("**/relay", async (r) => {
+    await gate;
     const { url, body, headers } = r.request().postDataJSON();
     if (url.includes("sw.js_data"))
       return r.fulfill({
@@ -77,7 +93,16 @@ test("browser loads authenticated TV feed and points video at CDN", async ({
     });
   });
   await page.goto("/");
+  await expect(page.locator("#launch")).toBeVisible();
+  expect(
+    await page
+      .locator("#launch svg")
+      .evaluate((el) => el.getAnimations().length),
+  ).toBeGreaterThan(0);
+  release();
   await expect(page.getByLabel("Refresh", { exact: true })).toBeVisible();
+  await expect(page.locator("#launch")).toBeHidden();
+  expect(await page.locator("html").getAttribute("data-flashed")).toBeNull();
   await page.getByText("Ocean sunset").click({ timeout: 4000 });
   expect(signed).toBe(true);
   await expect(page.locator("video")).toHaveAttribute(
@@ -1107,7 +1132,9 @@ test.describe("phone navigation", () => {
     );
     const rail = await page.locator(".rail").boundingBox(),
       dock = await page.locator(".reel .dock").boundingBox();
-    expect(rail!.y + rail!.height).toBeLessThanOrEqual(dock!.y + dock!.height);
+    expect(rail!.height).toBeGreaterThanOrEqual(3);
+    expect(rail!.y + rail!.height).toBeLessThan(dock!.y + dock!.height);
+    await expect(page.locator(".track > span")).toHaveCount(0);
     await clip.dispatchEvent("playing");
     await page.touchscreen.tap(155, 380);
     await expect(page.locator(".tapFlash")).toBeVisible();
@@ -1444,4 +1471,42 @@ test("sheets dismiss by pulling down, preserve list scrolling and ignore small d
   await expect(sheet).toBeVisible();
   await drag((await sheet.boundingBox())!.y + 25, 140);
   await expect(sheet).toHaveCount(0);
+});
+
+test("fresh entry HTML wins over stale installed shell on launch", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    const cache = await caches.open(
+      (await caches.keys()).find((k) => k.startsWith("itube-shell-"))!,
+    );
+    await cache.put(
+      "/",
+      new Response("previous release", {
+        headers: { "Content-Type": "text/html" },
+      }),
+    );
+  });
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+    .toBe(true);
+  await page.reload();
+  await expect(page.locator(".connect")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("previous release");
+});
+test("launch mark is visible before the app loads and respects reduced motion", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/assets/*.js", (r) => r.abort());
+  await page.goto("/");
+  await expect(page.locator("#launch svg")).toBeVisible();
+  expect(
+    await page
+      .locator("#launch svg")
+      .evaluate((el) => el.getAnimations().length),
+  ).toBe(0);
+  await expect(page.locator(".welcome")).toHaveCount(0);
 });

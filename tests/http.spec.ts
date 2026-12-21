@@ -68,3 +68,24 @@ test("relay and error responses cannot enter shared caches", async ({
     expect(response.headers()["cache-control"]).toBe("private, no-store");
   }
 });
+
+test("iPhone startup assets match their declared size and orientation", async ({
+  request,
+}) => {
+  const html = await (await request.get("/")).text();
+  for (const [w, h] of [
+    [1179, 2556],
+    [2556, 1179],
+    [1170, 2532],
+    [1206, 2622],
+  ]) {
+    const path = "/launch/" + w + "x" + h + ".png";
+    expect(html).toContain(
+      'rel="apple-touch-startup-image" href="' + path + '"',
+    );
+    const image = await request.get(path);
+    expect(image.headers()["content-type"]).toBe("image/png");
+    const data = await image.body();
+    expect([data.readUInt32BE(16), data.readUInt32BE(20)]).toEqual([w, h]);
+  }
+});
