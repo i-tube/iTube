@@ -1,3 +1,4 @@
+import { Recommendations } from "./Recommendations";
 import { thumbnails, placeholder } from "./thumbnails";
 import { qualityOptions } from "./quality";
 import { usePip, useRemote, usePreload, streamFor } from "./playback";
@@ -47,7 +48,6 @@ import {
 import { watch, type Details, type Video } from "./browser";
 import {
   Avatar,
-  Card,
   Context,
   read,
   Sheet,
@@ -169,7 +169,7 @@ export function Player({
   const [busy, wait] = useState(false);
   const [paused, pause] = useState(true);
   const [error, fail] = useState("");
-  const [status, say] = useState("Loading…");
+  const [status, say] = useState<"loading" | "Play" | "">("loading");
   const [retry, again] = useState(0);
   const pip = usePip(screen, retry, notify);
   useEffect(() => {
@@ -296,7 +296,7 @@ export function Player({
     const on = (event: string, handler: () => void) =>
       video.addEventListener(event, handler, { signal: controller.signal });
     fail("");
-    say("Loading…");
+    say("loading");
     pause(true);
     function snapshot() {
       const q = screen.current?.getVideoPlaybackQuality?.();
@@ -397,7 +397,7 @@ export function Player({
     on("waiting", () => {
       if (!video.seeking && !video.paused) {
         guard();
-        say("Buffering…");
+        say("loading");
         if (started) stalls++;
         snapshot();
       }
@@ -434,7 +434,7 @@ export function Player({
           } else {
             if (video.readyState < 3) {
               guard();
-              say("Buffering…");
+              say("loading");
             }
             // WebKit can leave paused=false on a suspended, frozen element.
             const before = video.currentTime;
@@ -1142,17 +1142,11 @@ export function Player({
               </button>
             </div>
           ) : status && status !== "Play" ? (
-            item.short ? (
-              <span
-                role="status"
-                aria-label="Loading Short"
-                className="shortSpinner"
-              />
-            ) : (
-              <span role="status" className="status">
-                {status}
-              </span>
-            )
+            <span
+              role="status"
+              aria-label={item.short ? "Loading Short" : "Loading video"}
+              className="mediaSpinner"
+            />
           ) : null}
         </div>
         {!mini && (
@@ -1315,11 +1309,7 @@ export function Player({
             </button>
           )}
           {!!details?.related.length && (
-            <div className="grid">
-              {details.related.map((c) => (
-                <Card key={c.id} video={c} />
-              ))}
-            </div>
+            <Recommendations item={v} related={details.related} />
           )}
         </>
       )}

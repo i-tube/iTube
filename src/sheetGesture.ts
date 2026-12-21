@@ -13,12 +13,32 @@ export function useSheetGesture(
     const controller = new AbortController();
     const signal = controller.signal;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let start: Touch | undefined,
+    let start: Touch | PointerEvent | undefined,
       distance = 0,
       started = 0,
       active = false,
       closing = false;
-    let animation: Animation | undefined;
+    let animation: Animation | undefined,
+      composerAnimation: Animation | undefined;
+    let footer: HTMLElement | null = null,
+      limit = 0,
+      travel = 0;
+    const translate = (dy: number) => "translate3d(0," + dy + "px,0)";
+    const pin = (dy: number) => translate(-Math.min(limit, dy));
+    const shade = (dy: number) =>
+      "0 " +
+      -dy +
+      "px 0 rgb(0 0 0 / " +
+      0.8 * Math.max(0, 1 - dy / travel) +
+      ")";
+    function frame(dy: number) {
+      return {
+        transform: translate(dy),
+        ...(dialog.classList.contains("discussion") && !dialog.matches(":modal")
+          ? { boxShadow: shade(dy) }
+          : {}),
+      };
+    }
     function finish(cancel: boolean) {
       start = undefined;
       if (!active) return;
@@ -28,17 +48,40 @@ export function useSheetGesture(
         !cancel &&
         (distance >= Math.min(96, dialog.offsetHeight * 0.35) ||
           (distance >= 40 && distance / elapsed > 0.65));
-      const from = dialog.style.transform;
+      const to = closing ? Math.max(distance, travel + 2) : 0;
+      const velocity = distance / elapsed;
+      const duration = closing
+        ? Math.max(
+            230,
+            Math.min(350, 235 + (to - distance) * 0.22 - velocity * 16),
+          )
+        : 290;
       dialog.style.removeProperty("transform");
-      const to = closing ? innerHeight - dialog.getBoundingClientRect().top : 0;
+      dialog.style.removeProperty("box-shadow");
+      footer?.style.removeProperty("transform");
+      if (closing) dialog.classList.add("leaving");
       if (reduced) {
         if (closing) dismiss.current();
         return;
       }
-      animation = dialog.animate(
-        [{ transform: from }, { transform: "translateY(" + to + "px)" }],
-        { duration: 170, easing: "ease-out" },
-      );
+      const timing: KeyframeAnimationOptions = {
+        duration,
+        easing: closing
+          ? "cubic-bezier(.24,.56,.45,1)"
+          : "cubic-bezier(.22,1,.36,1)",
+        fill: closing ? "forwards" : "none",
+      };
+      animation = dialog.animate([frame(distance), frame(to)], timing);
+      if (footer) {
+        const frames = [{ transform: pin(distance), offset: 0 }];
+        if (distance < limit && to > limit)
+          frames.push({
+            transform: pin(limit),
+            offset: (limit - distance) / (to - distance),
+          });
+        frames.push({ transform: pin(to), offset: 1 });
+        composerAnimation = footer.animate(frames, timing);
+      }
       animation.onfinish = () => {
         if (closing && !signal.aborted) dismiss.current();
       };
@@ -67,30 +110,99 @@ export function useSheetGesture(
       },
       { signal, passive: true },
     );
+    function move(finger: Touch | PointerEvent, e: TouchEvent | PointerEvent) {
+      if (!start) return;
+      const dy = finger.clientY - start.clientY;
+      if (!active) {
+        if (dy <= 0 || Math.abs(finger.clientX - start.clientX) >= dy)
+          return finish(true);
+        active = true;
+        animation?.cancel();
+        composerAnimation?.cancel();
+        travel = Math.max(1, innerHeight - dialog.getBoundingClientRect().top);
+        footer = dialog.querySelector("footer");
+        limit = footer
+          ? Math.max(
+              0,
+              dialog.clientHeight -
+                footer.offsetHeight -
+                (dialog.querySelector(".discussionHead")?.clientHeight ?? 0) -
+                50,
+            )
+          : 0;
+      }
+      if (e.cancelable) e.preventDefault();
+      distance = Math.max(0, dy);
+      if (!reduced) {
+        Object.assign(dialog.style, frame(distance));
+        if (footer) footer.style.transform = pin(distance);
+      }
+    }
     dialog.addEventListener(
       "touchmove",
       (e) => {
         if (!start) return;
         if (e.touches.length !== 1 || !e.cancelable) return finish(true);
-        const finger = e.touches[0],
-          dy = finger.clientY - start.clientY;
-        if (!active) {
-          if (dy <= 0 || Math.abs(finger.clientX - start.clientX) >= dy)
-            return finish(true);
-          active = true;
-          animation?.cancel();
-        }
-        e.preventDefault();
-        distance = Math.max(0, dy);
-        if (!reduced) dialog.style.transform = "translateY(" + distance + "px)";
+        move(e.touches[0], e);
       },
       { signal, passive: false },
+    );
+    // Touch already has implicit pointer capture. Handle it only via touch events.
+    dialog.addEventListener(
+      "pointerdown",
+      (e) => {
+        const target = e.target as Element;
+        if (
+          e.pointerType === "touch" ||
+          closing ||
+          e.button !== 0 ||
+          !target.closest(".discussionHead,.sheet > header") ||
+          target.closest("button")
+        )
+          return;
+        target.setPointerCapture(e.pointerId);
+        start = e;
+        started = performance.now();
+        distance = 0;
+      },
+      { signal },
+    );
+    dialog.addEventListener(
+      "pointermove",
+      (e) => {
+        if (start instanceof PointerEvent && e.pointerId === start.pointerId)
+          move(e, e);
+      },
+      { signal },
+    );
+    for (const name of ["pointerup", "pointercancel"] as const)
+      dialog.addEventListener(
+        name,
+        (e) => {
+          if (start instanceof PointerEvent && e.pointerId === start.pointerId)
+            finish(name === "pointercancel");
+        },
+        { signal },
+      );
+    dialog.addEventListener(
+      "click",
+      (e) => {
+        if (closing) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
+      { signal, capture: true },
     );
     dialog.addEventListener("touchend", () => finish(false), { signal });
     dialog.addEventListener("touchcancel", () => finish(true), { signal });
     return () => {
       controller.abort();
+      dialog.classList.remove("leaving");
       animation?.cancel();
+      composerAnimation?.cancel();
+      footer?.style.removeProperty("transform");
+      dialog.style.removeProperty("box-shadow");
       dialog.style.removeProperty("transform");
     };
   }, [ref]);

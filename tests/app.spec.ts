@@ -385,10 +385,21 @@ async function fixture(page: Page, mode: string, advanced = false) {
               continuation: { reloadContinuationData: { continuation: title } },
             })),
           },
-          compactVideoRenderer: {
-            videoId: "98765432109",
-            title: { simpleText: "Related video" },
-          },
+          moreRelated: [
+            {
+              videoRenderer: {
+                videoId: "99999999999",
+                title: { simpleText: "Another Blue video" },
+                ownerText: { simpleText: "Blue" },
+              },
+            },
+            {
+              compactVideoRenderer: {
+                videoId: "98765432109",
+                title: { simpleText: "Related video" },
+              },
+            },
+          ],
           commentsEntryPointRenderer: {
             contentText: { simpleText: "Intro 0:34" },
             commentCount: {
@@ -1245,7 +1256,10 @@ test("discussion stays below the player with pinned controls, reply previews, so
   );
   await expect(panel.getByText("Newest")).not.toBeInViewport();
   await expect(panel.getByText("Top", { exact: true })).not.toBeInViewport();
-  await panel.locator(".commentList").evaluate((n) => (n.scrollTop = 0));
+  await panel.locator(".commentList").evaluate((n) => (n.scrollTop -= 80));
+  expect(
+    await panel.locator(".commentList").evaluate((n) => n.scrollTop),
+  ).toBeGreaterThan(0);
   await expect(panel.getByText("Newest")).toBeInViewport();
   await panel.getByText("Newest").click();
   await expect(panel.getByText("New comment")).toBeVisible();
@@ -1490,7 +1504,9 @@ test("sheets dismiss by pulling down, preserve list scrolling and ignore small d
   await expect(sheet).toBeVisible();
   const top = (await sheet.boundingBox())!.y;
   await drag(top + 26, 23);
-  await page.waitForTimeout(220);
+  await expect
+    .poll(async () => Math.abs((await sheet.boundingBox())!.y - top))
+    .toBeLessThan(0.01);
   await expect(sheet).toBeVisible();
   await sheet.evaluate((el) => (el.scrollTop = 230));
   await drag(top + 134, 100);
@@ -1505,7 +1521,32 @@ test("sheets dismiss by pulling down, preserve list scrolling and ignore small d
   await expect(page.locator("video")).toHaveJSProperty("currentTime", 0);
   await page.locator(".preview").first().click();
   await expect(sheet).toBeVisible();
-  await drag((await sheet.boundingBox())!.y + 25, 140);
+  const headerTop = (await sheet.boundingBox())!.y;
+  const composerTop = (await sheet.locator("footer").boundingBox())!.y;
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 140, y: headerTop + 13 }],
+  });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x: 140, y: headerTop + 153 }],
+  });
+  await expect
+    .poll(async () => (await sheet.boundingBox())!.y)
+    .toBeGreaterThan(headerTop + 130);
+  expect(
+    Math.abs((await sheet.locator("footer").boundingBox())!.y - composerTop),
+  ).toBeLessThan(1);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  expect(
+    await sheet.evaluate((el) =>
+      el.getAnimations().some((a) => a.playState === "running"),
+    ),
+  ).toBe(true);
+  expect((await sheet.boundingBox())!.y).toBeGreaterThan(headerTop + 130);
   await expect(sheet).toHaveCount(0);
 });
 
@@ -1545,4 +1586,62 @@ test("launch mark is visible before the app loads and respects reduced motion", 
       .evaluate((el) => el.getAnimations().length),
   ).toBe(0);
   await expect(page.locator(".welcome")).toHaveCount(0);
+});
+
+test("watch categories stick under the video and filter without remounting it", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const media = await page.locator("video").elementHandle();
+  const bar = page.getByRole("group", { name: "Video categories" });
+  const grid = page.locator(".suggestionsGrid");
+  await expect(grid.locator("article")).toHaveCount(2);
+  await page.evaluate(() => window.scrollTo(0, 500));
+  const stage = (await page.locator(".dock").boundingBox())!;
+  await expect
+    .poll(async () =>
+      Math.abs((await bar.boundingBox())!.y - stage.y - stage.height),
+    )
+    .toBeLessThan(2);
+  await bar.getByText("From Blue").click();
+  await expect(grid).toContainText("Another Blue video");
+  await expect(grid).not.toContainText("Related video");
+  await bar.getByText("Related").click();
+  await expect(grid).toContainText("Related video");
+  await expect(grid).not.toContainText("Another Blue video");
+  await page.route("**/relay", (route) => {
+    const req = route.request().postDataJSON();
+    if (!req.url.includes("/browse")) return route.fallback();
+    expect(JSON.parse(req.body).browseId).toBe("FEwhat_to_watch");
+    return route.fulfill({
+      json: {
+        contents: [
+          {
+            videoRenderer: {
+              videoId: "11111111111",
+              title: { simpleText: "Recommended item" },
+            },
+          },
+        ],
+      },
+    });
+  });
+  await bar.getByText("Recommended for you").click();
+  await expect(grid).toContainText("Recommended item");
+  await bar.getByText("All", { exact: true }).click();
+  await expect(grid.locator("article")).toHaveCount(2);
+  expect(await media!.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+test("regular videos show a spinner on stalls and clear it on playback", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  await page.locator("video").dispatchEvent("waiting");
+  await expect(page.getByLabel("Loading video")).toBeVisible();
+  await expect(page.locator(".stage")).not.toContainText("Buffering");
+  await expect(page.locator(".transport")).toBeHidden();
+  await page.locator("video").dispatchEvent("playing");
+  await expect(page.getByLabel("Loading video")).toHaveCount(0);
+  await expect(page.locator(".transport")).toBeVisible();
 });
