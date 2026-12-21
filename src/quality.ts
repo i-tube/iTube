@@ -19,3 +19,26 @@ export function qualityOptions(hls: Hls) {
     },
   };
 }
+
+// effectiveType is a speed estimate, not the physical network.
+export function networkProfile() {
+  const type = (navigator as Navigator & { connection?: { type?: string } })
+    .connection?.type;
+  return type === "wifi"
+    ? "Wi-Fi"
+    : type === "cellular"
+      ? "Cellular"
+      : "Default";
+}
+export function qualityPreference() {
+  try {
+    return localStorage.getItem("itube:quality:" + networkProfile()) || "auto";
+  } catch {
+    return "auto";
+  }
+}
+export function rememberQuality(value: string) {
+  try {
+    localStorage.setItem("itube:quality:" + networkProfile(), value);
+  } catch {}
+}

@@ -2297,6 +2297,15 @@ for (const share of [false, true])
       await page.getByLabel("Minimize").click();
       await page.getByLabel("Close player").click();
       await expect(video).toHaveCount(0);
+      const local = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem("itube:releaseStats") || "[]"),
+      );
+      expect(local[0]).toMatchObject({
+        plays: 1,
+        stalls: 1,
+        start: expect.any(Number),
+      });
+      expect(JSON.stringify(local)).not.toContain("abcdefghijk");
       if (share) {
         await expect.poll(() => reports.length).toBe(1);
         expect(reports[0]).toEqual({
@@ -2629,11 +2638,17 @@ test("feed playback offers captions and seeking, transfers position, never write
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await expect(clip).toHaveJSProperty("currentTime", 4.5);
+  const original = await clip.elementHandle();
   await page.locator('[data-prepare="' + id + '"] .thumb').click();
   await expect(clip).toHaveCount(0);
   const watch = page.locator(".watch video");
   await expect(watch).toHaveAttribute("data-stream", /googlevideo/);
-  await watch.dispatchEvent("loadedmetadata");
+  expect(
+    await original!.evaluate(
+      (v) => v === document.querySelector(".watch video"),
+    ),
+  ).toBe(true);
+  await expect(watch).toHaveJSProperty("muted", false);
   await expect(watch).toHaveJSProperty("currentTime", 4.5);
   expect(ids).toEqual([id]);
   await page.getByLabel("Minimize").click();
@@ -2866,4 +2881,213 @@ test.describe("Shorts toolbar", () => {
     await page.touchscreen.tap(155, 380);
     await expect(short.locator(".tapFlash")).toBeVisible();
   });
+});
+
+test("mini grip expands continuously, cancels and retains playback", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const node = await page.locator("video").elementHandle();
+  await page.getByLabel("Minimize").click();
+  const dock = page.locator(".mini .dock");
+  await expect(dock).toHaveCSS("transform", "none");
+  const before = (await dock.boundingBox())!;
+  const grip = (await page.locator(".expandGrip").boundingBox())!;
+  const x = grip.x + grip.width / 2,
+    y = grip.y + grip.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 90, { steps: 5 });
+  expect((await dock.boundingBox())!.width).toBeGreaterThan(before.width + 30);
+  await page.mouse.move(x, y - 17);
+  await page.mouse.up();
+  await expect(dock).toHaveCSS("transform", "none");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 185, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator(".watch video")).toBeVisible();
+  expect(
+    await node!.evaluate((v) => v === document.querySelector(".watch video")),
+  ).toBe(true);
+});
+test("next Short reuses the prepared video and a hold never becomes a tap or swipe", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.evaluate(() => {
+    const create = document.createElement.bind(document);
+    document.createElement = ((name: string, ...args: any[]) => {
+      const node = create(name, ...args);
+      if (name === "video") (window as any).lastVideo = node;
+      return node;
+    }) as typeof document.createElement;
+  });
+  await page.route("**/relay", (route) => {
+    if (!route.request().postDataJSON().url.includes("/reel_watch_sequence"))
+      return route.fallback();
+    return route.fulfill({
+      json: {
+        entries: ["abcdefghijk", "12345678901"].map((videoId) => ({
+          command: { reelWatchEndpoint: { videoId } },
+        })),
+      },
+    });
+  });
+  await page.getByLabel("Watch Shorts").click();
+  const video = page.locator(".reel video");
+  await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+  await video.evaluate((v: HTMLVideoElement) => (v.playbackRate = 1.5));
+  await page.mouse.move(160, 330);
+  await page.mouse.down();
+  await expect(video).toHaveJSProperty("playbackRate", 2);
+  await expect(page.locator(".fast")).toBeVisible();
+  await page.mouse.move(160, 195);
+  await page.mouse.up();
+  await expect(video).toHaveJSProperty("playbackRate", 1.5);
+  expect(await page.locator(".tapFlash").count()).toBe(0);
+  await page.waitForFunction(() => {
+    const v = (window as any).lastVideo;
+    return v && !v.isConnected && v.dataset.stream;
+  });
+  const prepared = await page.evaluateHandle(() => (window as any).lastVideo);
+  await page.mouse.move(160, 380);
+  await page.mouse.down();
+  await page.mouse.move(160, 180);
+  await page.mouse.up();
+  await expect
+    .poll(() =>
+      prepared.evaluate((v) => v === document.querySelector(".reel video")),
+    )
+    .toBe(true);
+  await expect(video).toHaveJSProperty("muted", false);
+  await page.getByLabel("Playback settings").click();
+  await expect(page.getByText(/Reused short player/)).toBeAttached();
+});
+
+test("HLS quality follows reported networks without guessing from speed", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Uses Chromium MediaSource");
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "connection", {
+      value: Object.assign(new EventTarget(), {
+        type: "wifi",
+        effectiveType: "4g",
+      }),
+    });
+    localStorage.setItem("itube:previews", "false");
+  });
+  await fixture(page, "Off", false, "", false);
+  await page.evaluate(() => {
+    HTMLMediaElement.prototype.canPlayType = () => "";
+  });
+  await page.route("https://test.googlevideo.com/**", (r) =>
+    r.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      contentType: "application/vnd.apple.mpegurl",
+      body: r.request().url().endsWith("stream.m3u8")
+        ? "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=640x360\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720\nhigh.m3u8\n"
+        : "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXT-X-MEDIA-SEQUENCE:0\n",
+    }),
+  );
+  await page.getByText("Ocean sunset").click();
+  await page.getByLabel("Playback settings").click();
+  const quality = page.getByLabel("Quality", { exact: true });
+  await expect(quality).toHaveValue("auto");
+  const change = (name: string) =>
+    page.evaluate((name) => {
+      const net = (navigator as any).connection;
+      net.type = name;
+      net.dispatchEvent(new Event("change"));
+    }, name);
+  await quality.selectOption("high");
+  await change("cellular");
+  await expect(quality).toHaveValue("auto");
+  await quality.selectOption("save");
+  await change("wifi");
+  await expect(quality).toHaveValue("high");
+  await change("");
+  await expect(quality).toHaveValue("auto");
+  await change("cellular");
+  await expect(quality).toHaveValue("save");
+});
+
+test("playback by release shows local frame and buffering totals alongside an earlier release", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "itube:releaseStats",
+      JSON.stringify([
+        {
+          version: "previous",
+          plays: 2,
+          start: 1200,
+          prepared: 1,
+          reused: 0,
+          frames: 40,
+          dropped: 1,
+          stalls: 0,
+          wait: 0,
+          seconds: 20,
+          hits: 2,
+          images: 4,
+        },
+      ]),
+    );
+  });
+  await fixture(page, "Off");
+  const video = page.locator(".watch video");
+  await video.evaluate((v: HTMLVideoElement) => {
+    Object.defineProperty(v, "getVideoPlaybackQuality", {
+      value: () => ({ totalVideoFrames: 500, droppedVideoFrames: 3 }),
+    });
+    v.dispatchEvent(new Event("waiting"));
+    v.dispatchEvent(new Event("playing"));
+  });
+  await page.getByLabel("Minimize").click();
+  await page.getByLabel("Close player").click();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Playback by release", { exact: true }).click();
+  const totals = page.locator(".releaseStats");
+  await expect(totals.locator("section").first()).toContainText("3 / 500");
+  await expect(totals.locator("section").last()).toContainText("600 ms");
+  await expect(totals.locator("section").last()).toContainText("50%");
+});
+
+test("feed lookahead reverses with scroll direction", async ({ page }) => {
+  await page.addInitScript(() => {
+    const IO = window.IntersectionObserver;
+    window.IntersectionObserver = class extends IO {
+      constructor(
+        callback: IntersectionObserverCallback,
+        options?: IntersectionObserverInit,
+      ) {
+        super(callback, options);
+        if (options?.rootMargin?.includes("1680px"))
+          document.documentElement.dataset.ahead = options.rootMargin;
+      }
+    };
+  });
+  await fixture(page, "Off", false, "", false);
+  await page.evaluate(() => (document.body.style.minHeight = "4000px"));
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-ahead",
+    "480px 0px 1680px",
+  );
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await page.waitForFunction(() => scrollY === 700);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await page.evaluate(() => window.scrollTo(0, 450));
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-ahead",
+    "1680px 0px 480px",
+  );
 });

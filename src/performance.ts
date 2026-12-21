@@ -1,3 +1,4 @@
+import { imageStats } from "./imageStats";
 import { version } from "../package.json";
 
 const preference = "itube:sharePerformance";
@@ -29,6 +30,27 @@ export class PlaybackMetrics {
   apiMs?: number;
   detailsMs?: number;
   prepared = false;
+  reused?: "preview" | "short";
+  frames = 0;
+  dropped = 0;
+  private frameBase?: VideoPlaybackQuality;
+  startFrames(el: HTMLVideoElement) {
+    this.frameBase = el.getVideoPlaybackQuality?.();
+  }
+  sampleFrames(el: HTMLVideoElement) {
+    const q = el.getVideoPlaybackQuality?.();
+    if (!q) return;
+    const before = this.frameBase;
+    const reset = !before || before.totalVideoFrames > q.totalVideoFrames;
+    this.frames += q.totalVideoFrames - (reset ? 0 : before.totalVideoFrames);
+    this.dropped += Math.max(
+      0,
+      q.droppedVideoFrames - (reset ? 0 : before.droppedVideoFrames),
+    );
+    this.frameBase = q;
+  }
+  private baseline = { ...imageStats };
+  private done = false;
   constructor(readonly selectedAt: number) {}
   frame() {
     this.firstFrame ??= Math.round(performance.now() - this.selectedAt);
@@ -65,7 +87,10 @@ export class PlaybackMetrics {
       : "—";
   }
   finish() {
+    if (this.done) return;
+    this.done = true;
     this.stopWaiting();
+    if (this.firstPlay !== undefined) record(this, this.baseline);
     if (
       !this.optedIn ||
       !sharesPerformance() ||
@@ -102,4 +127,72 @@ export class PlaybackMetrics {
       body: JSON.stringify(body),
     }).catch(() => {});
   }
+}
+
+// Bounded local counters only. No account, title, video ID or event timeline.
+const key = "itube:releaseStats";
+function empty() {
+  return {
+    version,
+    plays: 0,
+    start: 0,
+    prepared: 0,
+    reused: 0,
+    frames: 0,
+    dropped: 0,
+    stalls: 0,
+    wait: 0,
+    seconds: 0,
+    hits: 0,
+    images: 0,
+  };
+}
+export function releases(): ReturnType<typeof empty>[] {
+  try {
+    const rows = JSON.parse(localStorage.getItem(key) || "[]");
+    return rows
+      .filter(
+        (row: any) =>
+          typeof row?.version === "string" &&
+          Object.keys(empty()).every(
+            (k) => k === "version" || Number.isFinite(row[k]),
+          ),
+      )
+      .slice(0, 5);
+  } catch {
+    return [];
+  }
+}
+function record(m: PlaybackMetrics, base: typeof imageStats) {
+  const rows = releases();
+  const row = rows.find((r) => r.version === version) ?? empty();
+  row.plays++;
+  row.start += m.firstFrame ?? m.firstPlay!;
+  row.prepared += Number(m.prepared);
+  row.reused += Number(!!m.reused);
+  row.frames += m.frames;
+  row.dropped += m.dropped;
+  row.stalls += m.stalls;
+  row.wait += Math.round(m.waitMs);
+  row.seconds += m.played;
+  const hits =
+    imageStats.avatarHits +
+    imageStats.thumbnailHits -
+    base.avatarHits -
+    base.thumbnailHits;
+  row.hits += hits;
+  row.images +=
+    hits +
+    imageStats.avatarMisses +
+    imageStats.thumbnailMisses -
+    base.avatarMisses -
+    base.thumbnailMisses;
+  try {
+    localStorage.setItem(
+      key,
+      JSON.stringify(
+        [row, ...rows.filter((r) => r.version !== version)].slice(0, 5),
+      ),
+    );
+  } catch {}
 }

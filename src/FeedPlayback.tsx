@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Pause, Play, Volume2, VolumeX, Captions } from "lucide-react";
+import { offer } from "./handoff";
 import { clock } from "./chapters";
 import { audioController } from "./audio";
 import { canLoadAhead, connection, streamFor } from "./playback";
@@ -176,6 +177,7 @@ export function FeedPlayback({
     const controller = new AbortController();
     const { signal } = controller;
     let hls: import("hls.js").default | undefined;
+    let release: (() => void) | undefined;
     let timer = 0;
     const fallback = () => {
       if (!signal.aborted) fail(true);
@@ -244,7 +246,8 @@ export function FeedPlayback({
     video.addEventListener("ended", fallback, { signal });
     guard();
     async function load() {
-      const { url, language } = await streamFor(item.id);
+      const stream = await streamFor(item.id);
+      const { url, language } = stream;
       if (signal.aborted || !canLoadAhead()) return fallback();
       const audio = audioController({ current: null }, () => {}, language);
       if (video.canPlayType("application/vnd.apple.mpegurl")) {
@@ -260,24 +263,42 @@ export function FeedPlayback({
           backBufferLength: 2,
           capLevelToPlayerSize: true,
         });
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        const saveData = () => {
           if (hls) qualityOptions(hls).select("save");
-        });
-        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+        };
+        const tracksReady = () => {
           if (hls) audio.hls(hls);
-        });
-        hls.on(Hls.Events.ERROR, (_, data) => {
+        };
+        const error = (_: unknown, data: { fatal: boolean }) => {
           if (data.fatal) fallback();
-        });
+        };
+        hls.on(Hls.Events.MANIFEST_PARSED, saveData);
+        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, tracksReady);
+        hls.on(Hls.Events.ERROR, error);
+        signal.addEventListener(
+          "abort",
+          () => {
+            hls?.off(Hls.Events.MANIFEST_PARSED, saveData);
+            hls?.off(Hls.Events.AUDIO_TRACKS_UPDATED, tracksReady);
+            hls?.off(Hls.Events.ERROR, error);
+          },
+          { once: true },
+        );
         hls.attachMedia(video);
         hls.loadSource(url);
       }
       await video.play();
+      if (!signal.aborted)
+        release = offer(item.id, { video, hls, stream, kind: "preview" });
     }
     void load().catch(fallback);
     return () => {
       controller.abort();
       clearTimeout(timer);
+      if (release) {
+        queueMicrotask(release);
+        return;
+      }
       video.pause();
       hls?.destroy();
       video.removeAttribute("src");

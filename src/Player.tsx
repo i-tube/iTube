@@ -7,7 +7,13 @@ import { imageStats } from "./imageStats";
 import { cachedLogo, rememberTitle } from "./logos";
 import { Recommendations } from "./Recommendations";
 import { thumbnails, placeholder, rememberThumbnail } from "./thumbnails";
-import { qualityOptions } from "./quality";
+import { take, type WarmVideo } from "./handoff";
+import {
+  qualityOptions,
+  networkProfile,
+  rememberQuality,
+  qualityPreference,
+} from "./quality";
 import {
   connection,
   usePip,
@@ -135,6 +141,24 @@ export function Player({
   const audioChoice = useRef<{ name: string; language: string } | null>(null);
   const screen = useRef<HTMLVideoElement>(null),
     sound = useRef<HTMLAudioElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const warm = useRef<WarmVideo | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!startListening && (item.short || previewTime !== undefined))
+      warm.current = take(item.id, item.short ? "short" : "preview");
+    const el = (screen.current =
+      warm.current?.video ?? document.createElement("video"));
+    el.removeAttribute("aria-hidden");
+    el.disablePictureInPicture = false;
+    el.disableRemotePlayback = false;
+    el.defaultMuted = false;
+    el.playsInline = true;
+    el.preload = "auto";
+    host.current!.append(el);
+    return () => {
+      el.remove();
+    };
+  }, []);
   const [listening, listen] = useState(startListening);
   const [source, rememberSource] =
     useState<Awaited<ReturnType<typeof streamFor>>>();
@@ -154,7 +178,13 @@ export function Player({
   const recoveries = useRef(0);
   const retryAllowed = useRef(true);
   const [metrics] = useState(() => new PlaybackMetrics(selectedAt));
-  useEffect(() => () => metrics.finish(), [metrics]);
+  useEffect(
+    () => () => {
+      metrics.sampleFrames(screen.current!);
+      metrics.finish();
+    },
+    [metrics],
+  );
   const sleepDeadline = useRef(sleep);
   sleepDeadline.current = sleep;
   const switched = useRef<{ time: number; paused: boolean } | null>(null);
@@ -366,7 +396,7 @@ export function Player({
     say("loading");
     pause(true);
     function snapshot() {
-      const q = screen.current?.getVideoPlaybackQuality?.();
+      metrics.sampleFrames(screen.current!);
       let ahead = 0;
       for (let i = 0; i < video.buffered.length; i++)
         if (
@@ -376,8 +406,8 @@ export function Player({
           ahead = video.buffered.end(i) - video.currentTime;
       report({
         buffer: Math.round(ahead),
-        frames: q?.totalVideoFrames || 0,
-        dropped: q?.droppedVideoFrames || 0,
+        frames: metrics.frames,
+        dropped: metrics.dropped,
         engine,
       });
     }
@@ -507,7 +537,7 @@ export function Player({
         video.currentTime = t;
       snapshot();
     });
-    on("playing", () => {
+    function playing() {
       failed = false;
       wasPaused = false;
       waiting = false;
@@ -518,7 +548,8 @@ export function Player({
       started = true;
       pause(false);
       snapshot();
-    });
+    }
+    on("playing", playing);
     on("waiting", () => {
       if (!video.seeking && !video.paused) {
         if (!waiting) guard();
@@ -676,13 +707,18 @@ export function Player({
       if (!video.paused && !document.hidden) snapshot();
     }, 3000);
     async function start() {
+      const reused = warm.current;
+      metrics.startFrames(screen.current!);
+      warm.current = undefined;
       const stream =
-        resume && source ? source : await streamFor(id, !!retryState);
+        reused?.stream ??
+        (resume && source ? source : await streamFor(id, !!retryState));
       const { url, language, audioURL } = stream;
       if (!alive) return;
       if (metrics.apiMs === undefined) {
         metrics.apiMs = stream.apiMs;
-        metrics.prepared = stream.prepared;
+        metrics.prepared = !!reused || stream.prepared;
+        metrics.reused = reused?.kind;
       }
       if (!listening && metrics.firstFrame === undefined) {
         frameHandle = screen.current?.requestVideoFrameCallback?.(() => {
@@ -705,24 +741,55 @@ export function Player({
         video.src = audioURL;
       } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
         tracks.native(screen.current!, controller.signal);
-        video.src = url;
+        if (!reused) video.src = url;
       } else {
         const { default: Hls } = await import("hls.js");
         if (!alive) return;
         if (!Hls.isSupported()) return broken("hls");
         engine = "hls.js";
-        hls = new Hls({ backBufferLength: 30 });
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          if (alive && hls) qualityMenu(qualityOptions(hls));
+        hls = reused?.hls ?? new Hls({ backBufferLength: 30 });
+        if (reused) {
+          Object.assign(hls.config, {
+            backBufferLength: 30,
+            maxBufferLength: 30,
+            maxMaxBufferLength: 600,
+          });
+          hls.capLevelToPlayerSize = false;
+          tracks.hls(hls);
+        }
+        function applyQuality() {
+          if (!alive || !hls || !hls.levels.length) return;
+          const options = qualityOptions(hls);
+          qualityMenu(options);
+          const pref = qualityPreference();
+          const value =
+            ["auto", "save", "high"].includes(pref) ||
+            options.heights.includes(Number(pref))
+              ? pref
+              : "auto";
+          choose(value);
+          options.select(value);
+        }
+        hls.on(Hls.Events.MANIFEST_PARSED, applyQuality);
+        connection?.addEventListener("change", applyQuality, {
+          signal: controller.signal,
         });
+        if (reused) applyQuality();
         hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
           if (alive && hls) tracks.hls(hls);
         });
         hls.on(Hls.Events.ERROR, (_, data) => {
           if (data.fatal) broken("hls");
         });
-        hls.attachMedia(video);
-        hls.loadSource(url);
+        if (!reused) {
+          hls.attachMedia(video);
+          hls.loadSource(url);
+        }
+      }
+      if (reused) {
+        resolution(screen.current?.videoHeight || 0);
+        last = video.currentTime;
+        snapshot();
       }
       video.playbackRate = speed;
       if (resume?.paused || retryState?.paused) {
@@ -733,6 +800,7 @@ export function Player({
       }
       try {
         await video.play();
+        if (alive && reused && !started && !video.paused) playing();
       } catch (e) {
         if (!alive) return;
         if (["NotAllowedError", "AbortError"].includes((e as Error).name)) {
@@ -745,6 +813,7 @@ export function Player({
     return () => {
       savePosition(true);
       alive = false;
+      metrics.sampleFrames(screen.current!);
       metrics.stopWaiting();
       if (frameHandle !== undefined)
         (video as HTMLVideoElement).cancelVideoFrameCallback?.(frameHandle);
@@ -830,6 +899,23 @@ export function Player({
   const [cc, caption] = useState<TextTrack>();
   const [subtitles, display] = useState(false);
   const miniBar = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = screen.current!;
+    el.hidden = listening;
+    el.loop = !!item.short && sleep !== -1;
+    el.muted = muted;
+    if (el.getAttribute("poster") !== poster) el.poster = poster;
+    el.onvolumechange = () => mute(el.muted);
+    el.onended = ended;
+    el.ontimeupdate = () => {
+      if (miniBar.current && Number.isFinite(el.duration) && el.duration)
+        miniBar.current.style.width =
+          (100 * el.currentTime) / el.duration + "%";
+    };
+    return () => {
+      el.onvolumechange = el.onended = el.ontimeupdate = null;
+    };
+  });
   const air = media.current as
     (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void }) | null;
   const next = queued || details?.related[0];
@@ -1120,27 +1206,10 @@ export function Player({
                   (100 * el.currentTime) / el.duration + "%";
             }}
           />
-          <video
-            ref={screen}
-            hidden={listening}
-            loop={!!item.short && sleep !== -1}
-            muted={muted}
-            onEnded={ended}
-            onTimeUpdate={(e) => {
-              const el = e.currentTarget;
-              if (
-                miniBar.current &&
-                Number.isFinite(el.duration) &&
-                el.duration
-              )
-                miniBar.current.style.width =
-                  (100 * el.currentTime) / el.duration + "%";
-            }}
-            onVolumeChange={(e) => mute(e.currentTarget.muted)}
+          <div
+            ref={host}
+            style={{ display: "contents" }}
             onClick={item.short ? undefined : () => reveal(!shown)}
-            playsInline
-            preload="auto"
-            poster={poster}
           />
           {listening && (
             <div className="listenPoster" onClick={() => reveal(!shown)}>
@@ -1377,7 +1446,9 @@ export function Player({
                 if (e.detail === 0) expand();
               }}
               aria-label={edge ? "Show player" : "Expand player"}
-            />
+            >
+              {!edge && <span className="expandGrip" aria-hidden />}
+            </button>
           ) : error ? (
             <div className="failure" role="alert">
               {error}
@@ -1675,11 +1746,12 @@ export function Player({
               {!listening &&
                 (quality?.heights.length ? (
                   <label className="row">
-                    Quality
+                    Quality · {networkProfile()}
                     <select
                       aria-label="Quality"
                       value={choice}
                       onChange={(e) => {
+                        rememberQuality(e.target.value);
                         choose(e.target.value);
                         quality.select(e.target.value);
                       }}
@@ -1774,6 +1846,12 @@ export function Player({
                 Stream lookup · {metrics.apiMs ?? "—"} ms{" "}
                 {metrics.prepared ? "(prepared)" : ""}
                 <br />
+                {metrics.reused && (
+                  <>
+                    Reused {metrics.reused} player
+                    <br />
+                  </>
+                )}
                 Video details · {metrics.detailsMs ?? "—"} ms
                 <br />
                 {stats.buffer}s buffered · {metrics.stalls} waits ·{" "}

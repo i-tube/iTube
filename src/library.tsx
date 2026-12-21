@@ -1,6 +1,7 @@
 import { FeedPlayback } from "./FeedPlayback";
 import { fromCard } from "./motion";
-import { prepareSelection, canLoadAhead } from "./playback";
+import { anticipate } from "./lookahead";
+import { prepareSelection } from "./playback";
 import { Thumbnail } from "./thumbnails";
 export { Thumbnail };
 import { useSheetGesture } from "./sheetGesture";
@@ -154,7 +155,7 @@ export function Card({
     else imageStats.avatarMisses++;
   }, [v.id]);
   useEffect(() => {
-    if (logo || v.avatar) return;
+    if (logo || v.avatar) return anticipate(card.current!, () => {});
     let visible = false,
       active = true,
       inFlight = false;
@@ -166,18 +167,14 @@ export function Card({
         if (active && src) showLogo(src);
       });
     };
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        visible = entry.isIntersecting;
-        load();
-      },
-      { rootMargin: canLoadAhead() ? "600px 0px 1500px" : "0px" },
-    );
-    observer.observe(card.current!);
+    const stop = anticipate(card.current!, (near) => {
+      visible = near;
+      load();
+    });
     document.addEventListener("visibilitychange", load);
     return () => {
       active = false;
-      observer.disconnect();
+      stop();
       document.removeEventListener("visibilitychange", load);
     };
   }, [v, logo]);

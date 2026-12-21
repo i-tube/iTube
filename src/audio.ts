@@ -94,6 +94,7 @@ export function audioController(
       }
       for (const name of ["addtrack", "removetrack", "change"])
         list.addEventListener(name, refresh, { signal });
+      if (video.readyState >= 1) refresh();
       video.addEventListener("loadedmetadata", refresh, { signal });
       video.addEventListener("playing", refresh, { signal, once: true });
     },
