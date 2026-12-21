@@ -23,7 +23,11 @@ import {
   clearPreviews,
   fromCard,
 } from "./motion";
-import { sharesPerformance, setPerformanceSharing } from "./performance";
+import {
+  releases,
+  sharesPerformance,
+  setPerformanceSharing,
+} from "./performance";
 import { useFeedPreparation, clearPrepared, canPrepare } from "./playback";
 import { reportError, reportingEnabled, setReporting } from "./diagnostics";
 import { clearLogos } from "./logos";
@@ -599,6 +603,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   }
   const [upNext, setQueue] = useState(() => snapshot("queue"));
   const [queueOpen, showQueue] = useState(false);
+  const releaseStats = settings ? releases() : [];
   const unobstructed = !video && !settings && !menu && !queueOpen;
   const inline =
     previews && unobstructed && (tab === "Home" || (tab === "Search" && !!arg));
@@ -1107,10 +1112,42 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               />
             </label>
             <small>
-              Prepare a likely feed selection and nearby Shorts for faster
-              playback. Uses extra data. Skipped when the browser signals
+              Prepare likely selections and buffer the next Short when
+              supported. Uses extra data. Skipped when the browser signals
               Save-Data.
             </small>
+            <details className="releaseStats">
+              <summary>Playback by release</summary>
+              <small>
+                On this device · up to five versions. Includes completed player
+                sessions. Startup uses the first frame or playing event. Image
+                hits count iTube lookups during playback.
+              </small>
+              {!releaseStats.length && (
+                <p>Open a video and return to the feed to see measurements.</p>
+              )}
+              {releaseStats.map((r) => (
+                <p key={r.version}>
+                  <strong>
+                    v{r.version} · {r.plays} plays
+                  </strong>
+                  <br />
+                  {Math.round(r.start / r.plays)} ms average startup ·{" "}
+                  {r.prepared} prepared · {r.reused} players reused
+                  <br />
+                  {r.stalls} waits · {(r.wait / 1000).toFixed(1)} s buffering ·{" "}
+                  {r.seconds >= 10
+                    ? ((60 * r.stalls) / r.seconds).toFixed(1)
+                    : "—"}{" "}
+                  waits/min
+                  <br />
+                  {r.frames ? r.dropped + " / " + r.frames : "—"} frames dropped
+                  ·{" "}
+                  {r.images ? Math.round((100 * r.hits) / r.images) + "%" : "—"}{" "}
+                  image hits
+                </p>
+              ))}
+            </details>
             <label className="row">
               Share playback performance
               <input

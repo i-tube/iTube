@@ -1,3 +1,5 @@
+import { qualityOptions, qualityPreference } from "./quality";
+import { offer, type WarmVideo } from "./handoff";
 import { thumbnails } from "./thumbnails";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { connect, direct } from "./browser";
@@ -272,14 +274,12 @@ export function usePreload(
     const current = video.current!;
     let timer = 0,
       generation = 0;
-    const warm: HTMLVideoElement[] = [];
+    let dispose: (() => void) | undefined;
     function stop() {
       generation++;
       clearTimeout(timer);
-      for (const element of warm.splice(0)) {
-        element.removeAttribute("src");
-        element.load();
-      }
+      dispose?.();
+      dispose = undefined;
     }
     function schedule() {
       stop();
@@ -291,21 +291,48 @@ export function usePreload(
           if (!id) continue;
           const image = new Image();
           image.src = thumbnails(id, true)[0];
-          void (cached(id) || request(id)).stream
-            .then(({ url }) => {
-              if (
-                run !== generation ||
-                !canPrepare() ||
-                current.paused ||
-                !current.canPlayType("application/vnd.apple.mpegurl")
-              )
-                return;
+          void streamFor(id)
+            .then(async (stream) => {
+              // Only the forward clip may consume media bytes.
+              const valid = () =>
+                run === generation && canPrepare() && !current.paused;
+              if (id !== next || !valid()) return;
               const el = document.createElement("video");
               el.muted = true;
               el.playsInline = true;
-              el.preload = "metadata";
-              el.src = url;
-              warm.push(el);
+              el.preload = "auto";
+              const slot: WarmVideo = { video: el, stream, kind: "short" };
+              if (el.canPlayType("application/vnd.apple.mpegurl")) {
+                el.src = stream.url;
+                // Safari decides whether to fetch frames for a detached video.
+                el.addEventListener(
+                  "loadeddata",
+                  () => {
+                    if (!slot.claimed) el.preload = "metadata";
+                  },
+                  { once: true },
+                );
+              } else {
+                const { default: Hls } = await import("hls.js");
+                if (!valid() || !Hls.isSupported()) return;
+                const hls = (slot.hls = new Hls({
+                  maxBufferLength: 3,
+                  maxMaxBufferLength: 6,
+                  backBufferLength: 0,
+                }));
+                const fail = (_: unknown, data: { fatal: boolean }) => {
+                  if (data.fatal && !slot.claimed) stop();
+                };
+                hls.on(Hls.Events.ERROR, fail);
+                slot.onTake = () => hls.off(Hls.Events.ERROR, fail);
+                hls.once(Hls.Events.MANIFEST_PARSED, () => {
+                  if (!slot.claimed && qualityPreference() === "save")
+                    qualityOptions(hls).select("save");
+                });
+                hls.attachMedia(el);
+                hls.loadSource(stream.url);
+              }
+              dispose = offer(id, slot);
             })
             .catch(() => {});
         }
@@ -313,8 +340,17 @@ export function usePreload(
     }
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    current.addEventListener("playing", schedule, options);
+    current.addEventListener(
+      "playing",
+      () => {
+        if (!dispose) schedule();
+      },
+      options,
+    );
     current.addEventListener("pause", stop, options);
+    current.addEventListener("waiting", stop, options);
+    window.addEventListener("pagehide", stop, options);
+    window.addEventListener("pageshow", schedule, options);
     document.addEventListener("visibilitychange", schedule, options);
     window.addEventListener("offline", stop, options);
     window.addEventListener("online", schedule, options);

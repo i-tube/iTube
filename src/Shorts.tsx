@@ -1,3 +1,4 @@
+import { anticipate } from "./lookahead";
 import { prepareSelection } from "./playback";
 import { fromCard } from "./motion";
 import { Skeletons } from "./Skeletons";
@@ -59,19 +60,22 @@ function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
   const ref = useRef<HTMLDivElement>(null);
   const [title, set] = useState(shortTitles.get(v.id));
   useEffect(() => {
-    if (v.title !== "Short" || title) return;
-    let active = true;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting || document.hidden) return;
-      observer.disconnect();
-      void loadLogo(v, () => active).then(() => {
+    let active = true,
+      visible = false,
+      pending = false;
+    const stop = anticipate(ref.current!, (near) => {
+      visible = near;
+      if (!near || pending || document.hidden || v.title !== "Short" || title)
+        return;
+      pending = true;
+      void loadLogo(v, () => active && visible).then(() => {
+        pending = false;
         if (active) set(shortTitles.get(v.id));
       });
     });
-    observer.observe(ref.current!);
     return () => {
       active = false;
-      observer.disconnect();
+      stop();
     };
   }, [v, title]);
   const clip = v.title === "Short" && title ? { ...v, title } : v;

@@ -74,6 +74,38 @@ export function useGestures(
     const opts = { signal: signal.signal };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let snap: Animation | undefined;
+    let grip = false,
+      expanding = false;
+    function finishExpansion(cancel: boolean) {
+      const from = stage.getBoundingClientRect();
+      expanding = grip = false;
+      delete root.dataset.expanding;
+      root.style.removeProperty("transform");
+      root.style.removeProperty("transform-origin");
+      if (!cancel) {
+        transition.current = from;
+        callbacks.current.expand();
+      } else if (!reduced) {
+        const to = root.getBoundingClientRect();
+        snap = root.animate(
+          [
+            {
+              transformOrigin: "top left",
+              transform:
+                "translate(" +
+                (from.x - to.x) +
+                "px," +
+                (from.y - to.y) +
+                "px) scale(" +
+                from.width / to.width +
+                ")",
+            },
+            { transformOrigin: "top left", transform: "none" },
+          ],
+          { duration: 225, easing: spring },
+        );
+      }
+    }
     let lastMove = 0,
       velocity = 0;
     let backdrop: HTMLElement | undefined;
@@ -218,6 +250,7 @@ export function useGestures(
       const point = { x: e.clientX, y: e.clientY };
       points.set(e.pointerId, point);
       if (points.size > 1) {
+        if (expanding) finishExpansion(true);
         release();
         clearTimeout(tap);
         tap = 0;
@@ -246,10 +279,12 @@ export function useGestures(
       ignore = false;
       delta = 0;
       if (mini) {
+        grip = !!target.closest(".expandGrip");
         origin = placed.current!;
         root.setPointerCapture(e.pointerId);
       } else if (!video.paused && target.closest(".stage")) {
         hold = window.setTimeout(() => {
+          if (video.paused || document.hidden) return;
           originalSpeed = video.playbackRate;
           video.playbackRate = 2;
           speed(true);
@@ -286,6 +321,7 @@ export function useGestures(
         return;
       }
       if (!dragging) {
+        expanding = mini && grip && dy < 0 && -dy > Math.abs(dx);
         root.setPointerCapture(e.pointerId);
         clearTimeout(tap);
         tap = 0;
@@ -295,6 +331,29 @@ export function useGestures(
       velocity = (dy - delta) / Math.max(8, now - lastMove);
       lastMove = now;
       delta = dy;
+      if (expanding) {
+        if (!reduced) {
+          const p = clamp(
+            -dy / Math.min(290, Math.max(95, origin.y * 0.58)),
+            0,
+            1,
+          );
+          const targetWidth = Math.min(innerWidth, 1016);
+          const x = ((innerWidth - targetWidth) / 2 - origin.x) * p;
+          const y = (bounds().top - origin.y) * p;
+          root.dataset.expanding = "";
+          root.style.transformOrigin = "top left";
+          root.style.transform =
+            "translate(" +
+            x +
+            "px," +
+            y +
+            "px) scale(" +
+            (1 + p * (targetWidth / origin.width - 1)) +
+            ")";
+        }
+        return;
+      }
       if (mini)
         place({ ...origin, x: origin.x + dx, y: origin.y + dy, edge: 0 }, true);
       else {
@@ -355,11 +414,25 @@ export function useGestures(
       if (ignore || dragging) {
         // Suppress the synthetic click following a hold or a drag.
         const stop = (event: Event) => {
+          if (
+            (event.target as Element).closest(
+              "button:not(.shortSurface,.expand,.seekZone)",
+            )
+          )
+            return;
           event.stopPropagation();
           event.preventDefault();
         };
         root.addEventListener("click", stop, { capture: true, once: true });
         setTimeout(() => root.removeEventListener("click", stop, true), 220);
+      }
+      if (expanding) {
+        finishExpansion(
+          ignore ||
+            e.type === "pointercancel" ||
+            -delta < Math.min(105, Math.max(45, origin.y * 0.23)),
+        );
+        return;
       }
       if (mini) {
         if (!ignore && dragging && e.type !== "pointercancel") {
@@ -515,6 +588,9 @@ export function useGestures(
           { duration: 265, easing: spring },
         );
     }
+    document.addEventListener("visibilitychange", release, opts);
+    window.addEventListener("pagehide", release, opts);
+    video.addEventListener("pause", release, opts);
     root.addEventListener("pointerdown", down, opts);
     root.addEventListener("pointermove", move, opts);
     root.addEventListener("pointerup", end, opts);
@@ -525,6 +601,9 @@ export function useGestures(
       signal.abort();
       clearPull();
       snap?.cancel();
+      delete root.dataset.expanding;
+      root.style.removeProperty("transform");
+      root.style.removeProperty("transform-origin");
       release();
       clearTimeout(tap);
       root.style.removeProperty("--swipe-y");
