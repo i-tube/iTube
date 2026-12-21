@@ -9,12 +9,16 @@ export function Ambient({
   screen: RefObject<HTMLVideoElement | null>;
   poster: string;
 }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const ref = useRef<HTMLCanvasElement>(null),
+    blend = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const video = screen.current!,
       canvas = ref.current!,
-      ctx = canvas.getContext("2d");
-    if (!ctx) return;
+      ctx = canvas.getContext("2d"),
+      overlay = blend.current!,
+      other = overlay.getContext("2d");
+    if (!ctx || !other) return;
+    let front = false;
     const reduce = matchMedia("(prefers-reduced-motion: reduce)");
     const controller = new AbortController();
     const opts = { signal: controller.signal };
@@ -32,14 +36,21 @@ export function Ambient({
         return;
       if (video.readyState >= 2 && video.videoWidth) {
         try {
-          ctx!.globalAlpha = canvas.dataset.active ? 0.35 : 1;
-          ctx!.drawImage(video, 0, 0, canvas.width, canvas.height);
+          (front ? ctx! : other!).drawImage(
+            video,
+            0,
+            0,
+            canvas.width,
+            canvas.height,
+          );
+          front = !front;
           canvas.dataset.active = "true";
+          overlay.style.opacity = front ? "1" : "0";
         } catch {
           return;
         }
       }
-      timer = window.setTimeout(sample, 1000);
+      timer = window.setTimeout(sample, 750);
     }
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
@@ -64,6 +75,12 @@ export function Ambient({
       style={{ backgroundImage: "url(" + JSON.stringify(poster) + ")" }}
     >
       <canvas width={12} height={6} ref={ref} />
+      <canvas
+        width={12}
+        height={6}
+        ref={blend}
+        style={{ opacity: 0, transition: "opacity 650ms linear" }}
+      />
     </div>
   );
 }

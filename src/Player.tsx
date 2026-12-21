@@ -1,6 +1,6 @@
 import { recordRating, useRating } from "./ratings";
 import { Ambient } from "./Ambient";
-import { useOpening } from "./motion";
+import { openingPoster, useOpening } from "./motion";
 import { PlaybackMetrics } from "./performance";
 import { reportError } from "./diagnostics";
 import { version } from "../package.json";
@@ -19,6 +19,7 @@ import {
   connection,
   usePip,
   useRemote,
+  useNextLookup,
   usePreload,
   streamFor,
 } from "./playback";
@@ -180,7 +181,9 @@ export function Player({
   );
   const recoveries = useRef(0);
   const retryAllowed = useRef(true);
-  const [metrics] = useState(() => new PlaybackMetrics(selectedAt));
+  const [metrics] = useState(
+    () => new PlaybackMetrics(selectedAt, !!item.short),
+  );
   useEffect(
     () => () => {
       metrics.sampleFrames(screen.current!);
@@ -224,6 +227,10 @@ export function Player({
     item.short ? stepShort : undefined,
   );
   useOpening(item.id);
+  useLayoutEffect(() => {
+    const frame = requestAnimationFrame(() => metrics.mounted());
+    return () => cancelAnimationFrame(frame);
+  }, [metrics]);
   const [ambient, glow] = useState(() => read("ambient", true));
   const [details, set] = useState<Details>();
   const rating = useRating(user, item.id);
@@ -274,7 +281,7 @@ export function Player({
   const [marks, mark] = useState<Marks>({ parts: [] });
   const alt = useBranding(item.id, originals.has(item.id) ? "Off" : branding);
   const [poster, changePoster] = useState(
-    () => thumbnails(item.id, item.short)[0],
+    () => openingPoster(item.id) || thumbnails(item.id, item.short)[0],
   );
   useEffect(() => {
     let active = true;
@@ -473,6 +480,7 @@ export function Player({
       clearTimeout(watchdog);
       clearTimeout(foregroundCheck);
       recoveries.current++;
+      metrics.recoveries++;
       retryAt.current = {
         time: video.currentTime || savedTime || last || restoreTime || 0,
         paused:
@@ -596,6 +604,7 @@ export function Player({
       const dt = video.currentTime - last;
       last = video.currentTime;
       if (started && !video.seeking && dt > 0 && dt < 3) {
+        frozenSince = performance.now();
         if (!video.paused) {
           progressed += dt;
           if (progressed >= 20) retryAllowed.current = true;
@@ -708,8 +717,30 @@ export function Player({
     window.addEventListener("pagehide", background, options);
     window.addEventListener("pageshow", foreground, options);
     if (document.hidden) background();
+    // A media clock can stop without a waiting or error event.
+    let sampled = -1,
+      frozenSince = 0;
     const timer = setInterval(() => {
       if (!video.paused && !document.hidden) snapshot();
+      if (
+        !started ||
+        failed ||
+        suspended ||
+        refreshing ||
+        resuming ||
+        waiting ||
+        video.paused ||
+        video.ended ||
+        video.seeking ||
+        document.hidden ||
+        !video.playbackRate ||
+        video.currentTime !== sampled
+      ) {
+        sampled = video.currentTime;
+        frozenSince = performance.now();
+        return;
+      }
+      if (performance.now() - frozenSince >= 9000) broken("timeout");
     }, 3000);
     async function start() {
       const reused = warm.current;
@@ -924,6 +955,12 @@ export function Player({
   const air = media.current as
     (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void }) | null;
   const next = queued || details?.related[0];
+  useNextLookup(
+    media,
+    !item.short && (queued || autoplay) && !next?.live && sleep !== -1
+      ? next?.id
+      : undefined,
+  );
   const skipNext = queued
     ? () => advance(listening)
     : next
@@ -1189,6 +1226,7 @@ export function Player({
                   key={i}
                   aria-hidden="true"
                   className={"swipePreview " + (i ? "ahead" : "behind")}
+                  data-clip={clip.id}
                   data-poster={thumbnails(clip.id, true)[0]}
                 />
               ),

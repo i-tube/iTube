@@ -1,4 +1,4 @@
-import { pageShort, pullBackdrop, spring } from "./motion";
+import { revealShort, pageShort, pullBackdrop, spring } from "./motion";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 type Media = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
@@ -365,9 +365,7 @@ export function useGestures(
           const preview = root.querySelector<HTMLElement>(
             dy < 0 ? ".swipePreview.ahead" : ".swipePreview.behind",
           );
-          if (preview && !preview.style.backgroundImage)
-            preview.style.backgroundImage =
-              'url("' + preview.dataset.poster + '")';
+          if (preview && offset) revealShort(preview);
           root.style.setProperty("--swipe-y", offset + "px");
           stage.style.transform = offset ? "translateY(" + offset + "px)" : "";
           return;

@@ -3006,3 +3006,34 @@ main.readingHome::before {
   color: var(--dim);
   font-size: 13px;
 }
+.swipePreview canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media (min-aspect-ratio: 3/4) {
+  .swipePreview canvas {
+    object-fit: contain;
+    background: black;
+  }
+}
+.scrub:has(.storyStrip) {
+  width: min(324px, 92%);
+}
+.storyStrip {
+  display: grid;
+  grid-template-columns: 1fr 1.45fr 1fr;
+  align-items: center;
+  gap: 4px;
+}
+.storyStrip > div:nth-child(2) .storyFrame {
+  outline: 2px solid white;
+}
+.storyStrip > div:not(:nth-child(2)) {
+  opacity: 0.68;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambient canvas {
+    display: none;
+  }
+}

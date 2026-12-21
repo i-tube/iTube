@@ -51,7 +51,18 @@ export class PlaybackMetrics {
   }
   private baseline = { ...imageStats };
   private done = false;
-  constructor(readonly selectedAt: number) {}
+  mountMs?: number;
+  recoveries = 0;
+  mounted() {
+    this.mountMs ??= Math.max(
+      0,
+      Math.round(performance.now() - this.selectedAt),
+    );
+  }
+  constructor(
+    readonly selectedAt: number,
+    readonly short: boolean,
+  ) {}
   frame() {
     this.firstFrame ??= Math.round(performance.now() - this.selectedAt);
   }
@@ -135,6 +146,11 @@ function empty() {
   return {
     version,
     plays: 0,
+    mount: 0,
+    mounts: 0,
+    recoveries: 0,
+    shorts: 0,
+    shortStart: 0,
     start: 0,
     prepared: 0,
     reused: 0,
@@ -151,6 +167,14 @@ export function releases(): ReturnType<typeof empty>[] {
   try {
     const rows = JSON.parse(localStorage.getItem(key) || "[]");
     return rows
+      .map((r: any) => ({
+        mount: 0,
+        mounts: 0,
+        recoveries: 0,
+        shorts: 0,
+        shortStart: 0,
+        ...r,
+      }))
       .filter(
         (row: any) =>
           typeof row?.version === "string" &&
@@ -167,6 +191,15 @@ function record(m: PlaybackMetrics, base: typeof imageStats) {
   const rows = releases();
   const row = rows.find((r) => r.version === version) ?? empty();
   row.plays++;
+  if (m.mountMs !== undefined) {
+    row.mount += m.mountMs;
+    row.mounts++;
+  }
+  row.recoveries += m.recoveries;
+  if (m.short) {
+    row.shorts++;
+    row.shortStart += m.firstFrame ?? m.firstPlay!;
+  }
   row.start += m.firstFrame ?? m.firstPlay!;
   row.prepared += Number(m.prepared);
   row.reused += Number(!!m.reused);

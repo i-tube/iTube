@@ -1,4 +1,4 @@
-import { qualityOptions, qualityPreference } from "./quality";
+import { networkProfile, qualityOptions, qualityPreference } from "./quality";
 import { offer, type WarmVideo } from "./handoff";
 import { thumbnails } from "./thumbnails";
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -264,6 +264,39 @@ export function useFeedPreparation(enabled: boolean) {
     };
   }, [enabled]);
 }
+function allowMedia() {
+  return (
+    canPrepare() &&
+    localStorage.getItem("itube:lookupOnly") !== "true" &&
+    networkProfile() !== "Cellular" &&
+    connection?.effectiveType !== "3g" &&
+    qualityPreference() !== "save"
+  );
+}
+// An anonymous metadata lookup near the end is enough for queued regular videos.
+export function useNextLookup(media: MediaRef, id?: string) {
+  useEffect(() => {
+    const el = media.current;
+    if (!el || !id) return;
+    function check() {
+      if (
+        !el ||
+        el.paused ||
+        el.seeking ||
+        !allowMedia() ||
+        !Number.isFinite(el.duration) ||
+        el.duration <= 0 ||
+        el.currentTime < Math.max(el.duration - 20, el.duration * 0.7)
+      )
+        return;
+      prepareSelection(id!);
+      el.removeEventListener("timeupdate", check);
+    }
+    el.addEventListener("timeupdate", check);
+    check();
+    return () => el.removeEventListener("timeupdate", check);
+  }, [media, id]);
+}
 export function usePreload(
   video: RefObject<HTMLVideoElement | null>,
   next?: string,
@@ -288,14 +321,14 @@ export function usePreload(
       timer = window.setTimeout(() => {
         if (!canPrepare() || current.paused) return;
         for (const id of new Set([next, previous])) {
-          if (!id) continue;
+          if (!id || (id !== next && !allowMedia())) continue;
           const image = new Image();
           image.src = thumbnails(id, true)[0];
           void streamFor(id)
             .then(async (stream) => {
               // Only the forward clip may consume media bytes.
               const valid = () =>
-                run === generation && canPrepare() && !current.paused;
+                run === generation && allowMedia() && !current.paused;
               if (id !== next || !valid()) return;
               const el = document.createElement("video");
               el.muted = true;

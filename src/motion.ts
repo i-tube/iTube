@@ -1,5 +1,6 @@
 import { useLayoutEffect } from "react";
 import { cache, keyFor, previousRoute, type Route } from "./navigation";
+import { readyShort } from "./handoff";
 import { thumbnails } from "./thumbnails";
 
 export const spring = "cubic-bezier(.22,1.14,.36,1)";
@@ -91,6 +92,11 @@ export function fromCard(id: string, button: HTMLElement) {
     box: thumb.getBoundingClientRect(),
     src: img?.currentSrc || img?.src || "",
   };
+}
+export function openingPoster(id: string) {
+  return origin?.id === id && origin.src && !origin.src.startsWith("blob:")
+    ? origin.src
+    : undefined;
 }
 export function useOpening(id: string) {
   useLayoutEffect(() => {
@@ -312,6 +318,14 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
 
 // Finish the drag over the new player. There is only ever one playing video.
 // A low-resolution copy of the outgoing frame fills the trailing edge.
+export function revealShort(preview: HTMLElement) {
+  if (!preview.style.backgroundImage)
+    preview.style.backgroundImage = 'url("' + preview.dataset.poster + '")';
+  if (preview.firstChild) return;
+  const video = readyShort(preview.dataset.clip!);
+  const frame = video && captureFrame(video, 320);
+  if (frame) preview.append(frame);
+}
 export function pageShort(
   root: HTMLElement,
   video: HTMLVideoElement,
@@ -340,6 +354,8 @@ export function pageShort(
     preview.dataset.poster!,
     new DOMRect(0, -target, bounds.width, bounds.height),
   );
+  revealShort(preview);
+  if (preview.firstChild) incoming.append(preview.firstChild);
   layer.append(incoming);
   document.body.append(layer);
   const timing = {

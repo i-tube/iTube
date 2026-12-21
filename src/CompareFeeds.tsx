@@ -36,7 +36,7 @@ function preferMobile(tv?: Page, mobile?: Page) {
   return b.every((n, i) => n >= a[i]) && b.some((n, i) => n > a[i]);
 }
 
-// Compare once per active session on refresh. Never delay first paint or
+// Compare only on request. Never delay first paint or
 // send a continuation to a client other than the one which issued it.
 export async function refreshHome(user: Client, active: () => boolean) {
   const prior = decisions.get(user);
@@ -50,8 +50,7 @@ export async function refreshHome(user: Client, active: () => boolean) {
   }
   const tv = await browse(user, "Home", "");
   if (!active()) throw Error();
-  if (prior || !tv.authenticated) return tv;
-  return (await assess(user, tv, active)).page || tv;
+  return tv;
 }
 
 async function compareHome(user: Client) {
@@ -59,14 +58,10 @@ async function compareHome(user: Client) {
   const tv = await browse(user, "Home", "", undefined, "All", "TV").catch(
     () => undefined,
   );
-  return (await assess(user, tv, () => true)).report;
+  return assess(user, tv);
 }
-async function assess(
-  user: Client,
-  tv: Page | undefined,
-  active: () => boolean,
-) {
-  if (!active() || document.hidden || !user.session.logged_in) throw Error();
+async function assess(user: Client, tv: Page | undefined) {
+  if (document.hidden || !user.session.logged_in) throw Error();
   const mobile = await browse(user, "Home", "", undefined, "All", "MWEB").catch(
     () => undefined,
   );
@@ -78,7 +73,7 @@ async function assess(
   const a = top(tv),
     b = top(mobile);
   const n = Math.min(a.length, b.length);
-  if (!active() || document.hidden || !user.session.logged_in) throw Error();
+  if (document.hidden || !user.session.logged_in) throw Error();
   const report: Report = {
     source: preferMobile(tv, mobile) ? "MWEB" : "TV",
     tv: summary(tv),
@@ -93,7 +88,7 @@ async function assess(
       : "No comparable results",
   };
   decisions.set(user, report);
-  return { report, page: report.source === "MWEB" ? mobile : tv };
+  return report;
 }
 
 export function CompareFeeds({ user }: { user: Client }) {
