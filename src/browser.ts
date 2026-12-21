@@ -1,5 +1,5 @@
 import { chapters } from "./chapters";
-import { imageUrl } from "./logos";
+import { imageUrl, stackedAvatars, type Logo } from "./logos";
 import { Innertube, Log } from "youtubei.js/web";
 Log.setLevel();
 export type Video = {
@@ -10,7 +10,7 @@ export type Video = {
   progress: number;
   stats: string;
   channel: string;
-  avatar?: string;
+  avatar?: Logo;
   live?: boolean;
   short?: boolean;
 };
@@ -157,6 +157,7 @@ export function videos(data: unknown) {
       channel: field(v, "browseId") || "",
       duration: duration || badge,
       avatar:
+        stackedAvatars(field(v, "avatarStackViewModel")) ||
         avatar(v.channelThumbnail) ||
         avatar(v.channelThumbnailSupportedRenderers) ||
         avatar(field(v, "avatarViewModel")) ||
@@ -261,7 +262,9 @@ export async function watch(yt: Client, id: string) {
         owner?.navigationEndpoint?.browseEndpoint?.browseId ||
         "",
     ),
-    avatar: avatar(owner?.thumbnail),
+    avatar:
+      stackedAvatars(owner?.avatarStack?.avatarStackViewModel) ||
+      avatar(owner?.thumbnail),
     subscribers: label(owner?.subscriberCountText),
     subscribed: sub?.subscribed as boolean | undefined,
     rating: String(likes?.likeStatus || "INDIFFERENT"),
