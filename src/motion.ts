@@ -82,7 +82,8 @@ let origin:
   | undefined;
 export function fromCard(id: string, button: HTMLElement) {
   const thumb = button.querySelector(".thumb") || button;
-  const img = thumb.querySelector("img");
+  const img =
+    thumb instanceof HTMLImageElement ? thumb : thumb.querySelector("img");
   const preview = button.parentElement?.querySelector<HTMLVideoElement>(
     ".feedPlayback.ready video",
   );

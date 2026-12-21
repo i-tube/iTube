@@ -90,12 +90,16 @@ function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
           clip.title === "Short" ? "Play Short " + (index + 1) : clip.title
         }
         onClick={(e) => {
-          fromCard(v.id, e.currentTarget);
+          fromCard(
+            v.id,
+            e.currentTarget.querySelector("img") || e.currentTarget,
+          );
           play(clip, queue);
         }}
       >
         <Thumbnail id={v.id} short />
         {clip.title !== "Short" && <strong>{clip.title}</strong>}
+        <small>{clip.by || "Play Short"}</small>
       </button>
       <button
         aria-label="Short options"

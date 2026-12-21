@@ -64,9 +64,65 @@ export function HomeRows({
   open: (tab: string, arg: string, title: string) => void;
 }) {
   const index = new Map(items.map((v) => [v.id, v]));
-  return page.layout?.map((row) => {
+  // Snapshots, hidden channels and duplicate removal can all leave single
+  // clips. Pair them in feed order without changing the saved layout.
+  const shelves = new Map<HomeRow, Video[]>();
+  let single: Video[] | undefined;
+  for (const row of page.layout || []) {
+    if (row.kind !== "shorts") continue;
+    const clips = row.ids.flatMap((id) => index.get(id) || []);
+    if (clips.length === 1 && single) {
+      single.push(clips[0]);
+      single = undefined;
+    } else {
+      if (clips.length) single = clips.length === 1 ? clips : undefined;
+      shelves.set(row, clips);
+    }
+  }
+  type Collection = Extract<HomeRow, { kind: "mix" | "playlist" }>;
+  const rows: (HomeRow | Collection[])[] = [];
+  for (const row of page.layout || []) {
+    const last = rows.at(-1);
+    if (row.kind !== "mix") rows.push(row);
+    else if (Array.isArray(last)) last.push(row);
+    else if (last?.kind === "mix") rows[rows.length - 1] = [last, row];
+    else rows.push(row);
+  }
+  return rows.map((row) => {
+    if (Array.isArray(row))
+      return (
+        <section
+          className="mixShelf"
+          aria-label="Mixes"
+          key={"mixes:" + row[0].id}
+        >
+          <h2>Mixes</h2>
+          <div className="mixStrip">
+            {row.map((mix) => (
+              <button
+                key={mix.id}
+                onClick={() => open("Mix", mix.id, mix.title)}
+              >
+                <div className="thumb">
+                  {mix.cover ? (
+                    <Thumbnail id={mix.cover} />
+                  ) : (
+                    <Radio size={36} />
+                  )}
+                  <b>
+                    <Radio size={14} /> Mix
+                  </b>
+                </div>
+                <strong dir="auto">{mix.title}</strong>
+                {mix.by && <small dir="auto">{mix.by}</small>}
+              </button>
+            ))}
+          </div>
+        </section>
+      );
+
     if (row.kind === "shorts") {
-      const clips = row.ids.flatMap((id) => index.get(id) || []);
+      const clips = shelves.get(row) || [];
       return clips.length ? (
         <Shorts
           key={"s" + row.ids[0]}
