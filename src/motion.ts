@@ -147,7 +147,7 @@ export function clearPreviews() {
   previews.clear();
   origin = undefined;
 }
-function backPreview(route: Route) {
+function backPreview(route: Route, parent: HTMLElement = document.body) {
   const panel = document.createElement("div");
   panel.className = "backPreview";
   panel.setAttribute("aria-hidden", "true");
@@ -178,7 +178,17 @@ function backPreview(route: Route) {
   const header = document.createElement("strong");
   header.textContent = route.title || route.tab;
   panel.append(header);
-  document.body.append(panel);
+  parent.append(panel);
+  return panel;
+}
+// Reuse the inert feed preview without mounting a second player.
+export function pullBackdrop(root: HTMLElement) {
+  const panel = document.createElement("div");
+  panel.className = "pullBackdrop";
+  panel.setAttribute("aria-hidden", "true");
+  const route = previousRoute(true);
+  if (route) backPreview(route, panel);
+  root.append(panel);
   return panel;
 }
 export function useEdgeBack(full: boolean, route: Route, short: boolean) {

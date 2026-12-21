@@ -1,4 +1,4 @@
-import { pageShort, spring } from "./motion";
+import { pageShort, pullBackdrop, spring } from "./motion";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 type Media = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
@@ -76,7 +76,14 @@ export function useGestures(
     let snap: Animation | undefined;
     let lastMove = 0,
       velocity = 0;
+    let backdrop: HTMLElement | undefined;
+    function clearPull() {
+      backdrop?.remove();
+      backdrop = undefined;
+      delete root.dataset.pulling;
+    }
     const stopMotion = () => {
+      clearPull();
       document
         .querySelectorAll("body > .pagingShort,body > .movingPoster")
         .forEach((el) => el.remove());
@@ -307,9 +314,30 @@ export function useGestures(
           return;
         }
         if (reduced) return;
-        const scale = 1 - Math.min(0.42, (Math.max(0, dy) / innerHeight) * 0.8);
+        if (dy > 0) {
+          backdrop ??= pullBackdrop(root);
+          root.dataset.pulling = "";
+          const progress = clamp(dy / innerHeight, 0, 1);
+          backdrop.style.setProperty(
+            "--feed-opacity",
+            String(clamp((dy - 18) / 65, 0, 1)),
+          );
+          backdrop.style.setProperty(
+            "--shade",
+            String(
+              Math.min(dy / 36, 1) * clamp(1.08 - progress * 2.35, 0, 0.9),
+            ),
+          );
+        } else if (backdrop) clearPull();
+        const scale = 1 - Math.min(0.52, (Math.max(0, dy) / innerHeight) * 0.8);
         stage.style.transform =
-          "translateY(" + Math.max(-45, dy * 0.82) + "px) scale(" + scale + ")";
+          "translate(" +
+          ((1 - scale) * stage.clientWidth) / 2 +
+          "px," +
+          Math.max(-45, dy * 0.82) +
+          "px) scale(" +
+          scale +
+          ")";
         stage.style.borderRadius = "14px";
       }
     }
@@ -401,8 +429,6 @@ export function useGestures(
         const speed = performance.now() - lastMove > 100 ? 0 : velocity;
         let committed = false;
         root.style.removeProperty("--swipe-y");
-        stage.style.removeProperty("transform");
-        stage.style.removeProperty("border-radius");
         if (!ignore && dragging && e.type !== "pointercancel") {
           if (callbacks.current.stepShort) {
             if (
@@ -425,9 +451,25 @@ export function useGestures(
               fullscreen(video, callbacks.current.notify);
           }
         }
+        // Keep the dragged frame until popstate switches the dock to mini.
+        if (committed && backdrop) return;
+        stage.style.removeProperty("transform");
+        stage.style.removeProperty("border-radius");
         if (!reduced && !committed && transform) {
           const timing = { id: "rebound", duration: 265, easing: spring };
-          stage.animate([{ transform }, { transform: "none" }], timing);
+          const rebound = stage.animate(
+            [{ transform }, { transform: "none" }],
+            timing,
+          );
+          if (backdrop) {
+            backdrop.animate([{ opacity: 1 }, { opacity: 0 }], {
+              ...timing,
+              fill: "forwards",
+            });
+            rebound.onfinish = () => {
+              if (!signal.signal.aborted) clearPull();
+            };
+          }
           if (offset)
             root
               .querySelectorAll(".swipePreview")
@@ -451,9 +493,11 @@ export function useGestures(
     const from = transition.current;
     transition.current = null;
     if (from && !reduced) {
-      const to = stage.getBoundingClientRect();
+      // Animate the entire clipped mini-player, including its rounded mask.
+      const target = mini ? root : stage;
+      const to = target.getBoundingClientRect();
       if (to.width)
-        stage.animate(
+        target.animate(
           [
             {
               transformOrigin: "top left",
@@ -479,6 +523,7 @@ export function useGestures(
     return () => {
       video.classList.remove("zoomFill");
       signal.abort();
+      clearPull();
       snap?.cancel();
       release();
       clearTimeout(tap);
