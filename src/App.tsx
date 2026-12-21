@@ -1,3 +1,4 @@
+import { version } from "../package.json";
 import { snapshot, saveSnapshot, clearSnapshots } from "./session";
 import { Queue } from "./Queue";
 import { SearchBox } from "./Search";
@@ -845,6 +846,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       {settings && (
         <Sheet title="Settings" close={() => configure(false)}>
           <div className="list">
+            <small>iTube {version}</small>
             <label className="row">
               DeArrow
               <select

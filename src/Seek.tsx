@@ -124,6 +124,7 @@ function Frame({
   );
 }
 export function Timeline({
+  short,
   board,
   media,
   chapters,
@@ -131,6 +132,7 @@ export function Timeline({
   open,
 }: {
   media: Media;
+  short: boolean;
   board?: Board;
   chapters: Chapter[];
   marks: Marks;
@@ -263,7 +265,7 @@ export function Timeline({
             if (!drag.current) seek(+e.target.value);
           }}
         />
-        <span style={{ left: pct(display) }} />
+        {!short && <span style={{ left: pct(display) }} />}
       </div>
       <div className="timing">
         <span>

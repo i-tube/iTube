@@ -1158,6 +1158,7 @@ export function Player({
         </div>
         {!mini && (
           <Timeline
+            short={!!item.short}
             board={source?.board}
             media={media}
             chapters={details?.chapters || []}

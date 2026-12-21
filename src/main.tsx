@@ -174,7 +174,8 @@ function Root() {
         )}
       </>
     );
-  if (busy && snapshot("home").length)
+  if (busy && !code && !snapshot("home").length) return null;
+  if (busy && !code && snapshot("home").length)
     return (
       <main className="restoring" aria-busy="true">
         <div className="brand">

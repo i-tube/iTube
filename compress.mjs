@@ -1,3 +1,4 @@
+import "./launch.mjs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { brotliCompressSync, gzipSync, constants } from "node:zlib";
 
