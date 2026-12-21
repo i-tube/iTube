@@ -152,7 +152,8 @@ type Stream = Awaited<ReturnType<typeof direct>>;
 let pending:
   { id: string; expires: number; stream: Promise<Stream> } | undefined;
 const resolve = (id: string) => connect().then((yt) => direct(yt, id));
-export function streamFor(id: string) {
+export function streamFor(id: string, fresh = false) {
+  if (fresh) return resolve(id);
   const prepared = pending;
   pending = undefined;
   return prepared?.id === id && prepared.expires > Date.now()

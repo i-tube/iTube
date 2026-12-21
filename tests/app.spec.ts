@@ -637,8 +637,12 @@ test("migrates the tab grant, restores after a cold open and clears on logout", 
   expect(lookups).toBe(1);
   expect(refreshes).toBe(1);
   await reopened.getByLabel("Settings").click();
+  await reopened.getByRole("switch", { name: "Share error reports" }).check();
   await reopened.getByText("Sign out of YouTube on this device").click();
   await expect(reopened.getByText("Sign in to YouTube")).toBeVisible();
+  expect(
+    await reopened.evaluate(() => localStorage.getItem("itube:reportErrors")),
+  ).toBeNull();
   await reopened.reload();
   await expect(reopened.getByText("Sign in to YouTube")).toBeVisible();
 });
@@ -1959,4 +1963,151 @@ test("watch details keep the image from the tapped card and updates leave playba
     feedLogo,
   );
   await expect(page.locator(".updatePrompt")).toHaveCount(0);
+});
+
+test("error reports are opt-in, redact exceptions and stop immediately when disabled", async ({
+  page,
+}) => {
+  const reports: any[] = [];
+  await page.route("**/diagnostics", (route) => {
+    reports.push(route.request().postDataJSON());
+    return route.fulfill({ status: 204 });
+  });
+  await fixture(page, "Off", false, "", false);
+  const trigger = () =>
+    page.evaluate(() =>
+      window.dispatchEvent(
+        new ErrorEvent("error", {
+          message: "private video abcdefghijk",
+          filename: "https://example.org/private",
+        }),
+      ),
+    );
+  await trigger();
+  await page.getByLabel("Settings").click();
+  const toggle = page.getByRole("switch", { name: "Share error reports" });
+  await expect(toggle).not.toBeChecked();
+  expect(reports).toEqual([]);
+  await toggle.check();
+  await trigger();
+  await trigger();
+  await expect.poll(() => reports.length).toBe(1);
+  expect(reports[0]).toEqual({
+    consent: true,
+    version: expect.any(String),
+    code: "runtime",
+    standalone: false,
+    online: true,
+    hidden: false,
+  });
+  await page.reload();
+  await page.getByLabel("Settings").click();
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await trigger();
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.getByText("Ocean sunset").click();
+  await expect(page.locator("video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+  await page.locator("video").dispatchEvent("error");
+  await expect(page.locator(".failure")).toBeVisible();
+  expect(reports).toHaveLength(1);
+});
+
+test("a background error replaces the stream once and restores the position on return", async ({
+  page,
+}) => {
+  const reports: any[] = [];
+  await page.route("**/diagnostics", (r) => {
+    reports.push(r.request().postDataJSON());
+    return r.fulfill({ status: 204 });
+  });
+  let requests = 0;
+  page.on("request", (r) => {
+    if (
+      r.url().endsWith("/relay") &&
+      r.postDataJSON().url.includes("/player") &&
+      JSON.parse(r.postDataJSON().body).context.client.clientName === "VISIONOS"
+    )
+      requests++;
+  });
+  const { tick } = await fixture(page, "Off");
+  await tick(64);
+  const video = page.locator("video");
+  await page.evaluate(() => {
+    localStorage.setItem("itube:reportErrors", "true");
+    Object.defineProperty(document, "hidden", {
+      value: true,
+      configurable: true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.currentTime = 0;
+    v.dispatchEvent(new Event("error"));
+  });
+  await expect.poll(() => reports.some((r) => r.code === "media")).toBe(true);
+  expect(reports.find((r) => r.code === "media")).toMatchObject({
+    hidden: true,
+    resuming: true,
+    engine: "native",
+    consent: true,
+  });
+  expect(JSON.stringify(reports)).not.toContain("abcdefghijk");
+  expect(requests).toBe(1);
+  await expect(page.locator(".failure")).toHaveCount(0);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      value: false,
+      configurable: true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("pageshow"));
+  });
+  await expect.poll(() => requests).toBe(2);
+  await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+  await expect
+    .poll(async () => {
+      await video.dispatchEvent("loadedmetadata");
+      return video.getAttribute("data-time");
+    })
+    .toBe("64");
+  await video.dispatchEvent("error");
+  await expect(page.locator(".failure")).toBeVisible();
+  expect(requests).toBe(2);
+});
+
+test("resume checks leave healthy and paused streams alone and refresh frozen playback", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { tick } = await fixture(page, "Off");
+  await tick(33);
+  const video = page.locator("video");
+  const resume = () =>
+    page.evaluate(() => {
+      window.dispatchEvent(new Event("pagehide"));
+      window.dispatchEvent(new Event("pageshow"));
+    });
+  await video.evaluate((v) =>
+    Object.defineProperty(v, "paused", { configurable: true, value: true }),
+  );
+  await resume();
+  await page.clock.fastForward(5000);
+  await expect(video).toHaveJSProperty("paused", true);
+  await video.evaluate((v) =>
+    Object.defineProperty(v, "paused", { configurable: true, value: false }),
+  );
+  await resume();
+  await tick(34);
+  await page.clock.fastForward(5000);
+  await page.getByLabel("Playback settings").dispatchEvent("click");
+  await expect(page.getByText(/0 automatic stream recoveries/)).toBeAttached();
+  await page.getByLabel("Close", { exact: true }).click();
+  await resume();
+  await page.clock.fastForward(5000);
+  await page.getByLabel("Playback settings").dispatchEvent("click");
+  await expect(page.getByText(/1 automatic stream recoveries/)).toBeAttached();
 });

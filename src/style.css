@@ -857,6 +857,30 @@ video {
   margin-right: 8px;
   border-radius: 50%;
 }
+.row input[role="switch"] {
+  appearance: none;
+  flex: none;
+  width: 49px;
+  height: 29px;
+  padding: 3px;
+  background: light-dark(#bbb, #555);
+  cursor: pointer;
+}
+.row input[role="switch"]::after {
+  content: "";
+  display: block;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #0004;
+}
+.row input[role="switch"]:checked {
+  background: var(--red);
+}
+.row input[role="switch"]:checked::after {
+  transform: translateX(20px);
+}
 .rules input {
   width: 22px;
   height: 22px;

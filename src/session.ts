@@ -1,3 +1,4 @@
+import { setReporting } from "./diagnostics";
 import type { Client } from "./browser";
 
 type Grant = NonNullable<Client["session"]["oauth"]["oauth2_tokens"]>;
@@ -115,6 +116,7 @@ export async function forget() {
     }
   }
   clearSnapshots();
+  setReporting(false);
   localStorage.setItem(generation, crypto.randomUUID());
   exit();
 }

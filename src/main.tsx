@@ -1,3 +1,4 @@
+import { reportError } from "./diagnostics";
 import { Thumbnail } from "./thumbnails";
 import { useEffect, useState } from "react";
 import type { Client } from "./browser";
@@ -137,6 +138,7 @@ function Root() {
       login(yt);
       say("");
     } catch {
+      reportError("session");
       failed(!!saved);
       say(
         saved
@@ -156,6 +158,7 @@ function Root() {
       if (saved || restore()) await signIn(saved);
       else wait(false);
     } catch {
+      reportError("session");
       failed(true);
       say("Couldn’t read this device’s saved sign-in.");
       wait(false);
@@ -238,6 +241,8 @@ function Root() {
 }
 if (location.search.startsWith("?update="))
   history.replaceState(history.state, "", "/");
+window.addEventListener("error", () => reportError("runtime"));
+window.addEventListener("unhandledrejection", () => reportError("promise"));
 createRoot(document.getElementById("root")!).render(<Root />);
 
 if ("serviceWorker" in navigator)
