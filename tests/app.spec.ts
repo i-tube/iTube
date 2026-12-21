@@ -2498,3 +2498,26 @@ test("saved queue survives cold launch, unreadable feed data falls back to the n
   await page.getByLabel("Queue", { exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("Lake");
 });
+
+test("a noncancelable move on the pinned sheet header still dismisses after a scroll", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  await page.getByLabel("Playback settings").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.evaluate((el) => {
+    el.scrollTop = 230;
+    const header = el.querySelector("header")!;
+    const touch = (name: string, y: number) => {
+      const event = new Event(name, { bubbles: true, cancelable: false });
+      Object.defineProperty(event, "touches", {
+        value: y ? [{ clientX: 140, clientY: y }] : [],
+      });
+      header.dispatchEvent(event);
+    };
+    touch("touchstart", 200);
+    touch("touchmove", 340);
+    touch("touchend", 0);
+  });
+  await expect(dialog).toHaveCount(0);
+});
