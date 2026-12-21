@@ -82,6 +82,7 @@ export type HomeRow =
       by: string;
       text: string;
       picture?: string;
+      images?: string[];
       age: string;
     }
   | {
@@ -97,12 +98,28 @@ function extraRow(n: any): HomeRow | undefined {
   const post = n.backstagePostRenderer || n.postRenderer;
   if (post) {
     const text = label(post.contentText) || label(post.content);
-    if (text && /^[\w-]{5,160}$/.test(post.postId || ""))
+    const attachment = post.backstageAttachment || post.attachment;
+    const sources = attachment?.postMultiImageRenderer?.images;
+    const attachments = Array.isArray(sources)
+      ? sources.slice(0, 10)
+      : [attachment];
+    const images = attachments.flatMap((entry: any) => {
+      const thumbs = entry?.backstageImageRenderer?.image?.thumbnails;
+      if (!Array.isArray(thumbs)) return [];
+      const url = thumbs
+        .slice()
+        .sort((a, b) => (b?.width || 0) - (a?.width || 0))
+        .map((t) => imageUrl(t?.url))
+        .find(Boolean);
+      return url ? [url] : [];
+    });
+    if ((text || images.length) && /^[\w-]{5,160}$/.test(post.postId || ""))
       return {
         kind: "post",
         id: post.postId,
         by: label(post.authorText),
         picture: avatar(post.authorThumbnail),
+        images,
         text,
         age: label(post.publishedTimeText),
       };
@@ -303,8 +320,9 @@ export type Page = {
   authenticated?: boolean;
   extras?: number;
   layout?: HomeRow[];
+  breaks?: number[];
   fetchedAt?: number;
-  client?: "TV" | "MWEB";
+  client?: "TV" | "MWEB" | "WEB";
   items: Video[];
   token: string;
   shelf?: Page;
@@ -347,7 +365,7 @@ export async function browse(
   arg: string,
   token?: string,
   selection = "All",
-  client: "TV" | "MWEB" = "TV",
+  client: "TV" | "MWEB" | "WEB" = "TV",
 ): Promise<Page> {
   const search = tab === "Search";
   const tags = searchTypes.get(selection);

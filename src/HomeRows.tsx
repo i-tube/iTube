@@ -2,6 +2,7 @@ import { useState, useLayoutEffect } from "react";
 import { ListVideo, Radio, ChevronRight } from "lucide-react";
 import type { HomeRow, Page, Video } from "./browser";
 import { Card, Avatar, Thumbnail } from "./library";
+import { mobileFeed, type FeedRow } from "./mobileFeed";
 import { Shorts } from "./Shorts";
 
 export function mergeRows(rows: HomeRow[]) {
@@ -30,10 +31,27 @@ function Post({ row }: { row: Extract<HomeRow, { kind: "post" }> }) {
         <strong>{row.by}</strong>
         <small>{row.age}</small>
       </div>
-      <p>
-        {expanded ? row.text : row.text.slice(0, 320)}
-        {!expanded && row.text.length > 320 ? "…" : ""}
-      </p>
+      {!!row.images?.length && (
+        <div className="postGallery">
+          {row.images.map((src, i) => (
+            <img
+              key={i}
+              src={src}
+              alt={"Community post image " + (i + 1)}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={(e) => (e.currentTarget.hidden = true)}
+            />
+          ))}
+        </div>
+      )}
+      {row.text && (
+        <p>
+          {expanded ? row.text : row.text.slice(0, 320)}
+          {!expanded && row.text.length > 320 ? "…" : ""}
+        </p>
+      )}
       {row.text.length > 320 && (
         <button onClick={() => toggle(!expanded)}>
           {expanded ? "Show less" : "Read more"}
@@ -51,6 +69,7 @@ function Post({ row }: { row: Extract<HomeRow, { kind: "post" }> }) {
 }
 
 export function HomeRows({
+  mobile,
   page,
   items,
   preview,
@@ -58,17 +77,19 @@ export function HomeRows({
   open,
 }: {
   page: Page;
+  mobile: boolean;
   items: Video[];
   preview?: string;
   visible: boolean;
   open: (tab: string, arg: string, title: string) => void;
 }) {
   const index = new Map(items.map((v) => [v.id, v]));
+  const layout = mobile ? mobileFeed(page, index) : page.layout || [];
   // Snapshots, hidden channels and duplicate removal can all leave single
   // clips. Pair them in feed order without changing the saved layout.
   const shelves = new Map<HomeRow, Video[]>();
   let single: Video[] | undefined;
-  for (const row of page.layout || []) {
+  for (const row of layout) {
     if (row.kind !== "shorts") continue;
     const clips = row.ids.flatMap((id) => index.get(id) || []);
     if (clips.length === 1 && single) {
@@ -80,8 +101,8 @@ export function HomeRows({
     }
   }
   type Collection = Extract<HomeRow, { kind: "mix" | "playlist" }>;
-  const rows: (HomeRow | Collection[])[] = [];
-  for (const row of page.layout || []) {
+  const rows: (FeedRow | Collection[])[] = [];
+  for (const row of layout) {
     const last = rows.at(-1);
     if (row.kind !== "mix") rows.push(row);
     else if (Array.isArray(last)) last.push(row);
@@ -121,6 +142,25 @@ export function HomeRows({
         </section>
       );
 
+    if (row.kind === "live") {
+      const streams = row.ids.flatMap((id) => index.get(id) || []);
+      return streams.length === 1 ? (
+        <Card video={streams[0]} key={"video:" + streams[0].id} />
+      ) : (
+        <section
+          className="mixShelf"
+          aria-label="Live now"
+          key={"live:" + row.ids[0]}
+        >
+          <h2>Live now</h2>
+          <div className="liveStrip">
+            {streams.map((v) => (
+              <Card key={v.id} compact video={v} />
+            ))}
+          </div>
+        </section>
+      );
+    }
     if (row.kind === "shorts") {
       const clips = shelves.get(row) || [];
       return clips.length ? (
@@ -186,7 +226,12 @@ export function useHomeHeader(home: boolean) {
       last = y;
       if (Math.sign(delta) !== Math.sign(travel)) travel = 0;
       travel += delta;
-      if (y < 90 || travel < -14) main.classList.remove("readingHome");
+      if (
+        y < 90 ||
+        travel < -14 ||
+        y + innerHeight >= document.documentElement.scrollHeight - 1
+      )
+        main.classList.remove("readingHome");
       else if (y > 126 && travel > 24) main.classList.add("readingHome");
     };
     window.addEventListener("scroll", update, { passive: true });
