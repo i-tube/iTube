@@ -15,10 +15,12 @@ export function Save({
 }) {
   const { user, saved, notify } = useContext(Context);
   const [lists, set] = useState<Awaited<ReturnType<typeof playlistOptions>>>();
+  const [attempt, retry] = useState(0);
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   useEffect(() => {
     let active = true;
+    fail("");
     playlistOptions(user, item.id)
       .then((result) => {
         if (active) set(result);
@@ -29,7 +31,7 @@ export function Save({
     return () => {
       active = false;
     };
-  }, [user, item.id]);
+  }, [user, item.id, attempt]);
   async function change(id: string, title: string, remove: boolean) {
     wait(true);
     fail("");
@@ -63,7 +65,7 @@ export function Save({
   }
   return (
     <Sheet title="Save to" close={close}>
-      <div className="list">
+      <div className="list saveLists">
         <h2>YouTube</h2>
         {lists?.map(({ id, title, selected }) => (
           <button
@@ -79,6 +81,10 @@ export function Save({
         ))}
         {!lists && !error && <p role="status">Loading playlists…</p>}
         {error && <p role="alert">{error}</p>}
+        {error && !lists && (
+          <button onClick={() => retry((n) => n + 1)}>Retry playlists</button>
+        )}
+        <h2>This device</h2>
         <button
           disabled={busy}
           onClick={() => {

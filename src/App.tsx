@@ -1105,7 +1105,10 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       {saving && (
         <Save
           item={saving}
-          close={() => save(undefined)}
+          key={"save-" + saving.id}
+          close={() =>
+            save((current) => (current === saving ? undefined : current))
+          }
           local={() => bookmark(saving)}
         />
       )}

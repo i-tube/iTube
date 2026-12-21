@@ -1120,7 +1120,7 @@ export function Player({
         <Share2 />
       </button>
       <button
-        aria-label={marked ? "Remove from saved" : "Save"}
+        aria-label={marked ? "Manage saved video" : "Save"}
         onClick={() => save({ ...v, title: details?.title || item.title })}
       >
         {marked ? <BookmarkCheck /> : <Bookmark />}

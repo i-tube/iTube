@@ -2911,3 +2911,13 @@ body:has(.reel) nav {
   background: #08080aaa;
   backdrop-filter: blur(20px);
 }
+/* Initial dialog focus lands on the heading. Keep keyboard rings on controls. */
+dialog header strong[tabindex="-1"]:focus {
+  outline: none;
+}
+.sheet .saveLists svg {
+  flex: none;
+}
+.saveLists [aria-pressed="true"] svg {
+  color: light-dark(#065fd4, #65baff);
+}

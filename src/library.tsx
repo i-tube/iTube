@@ -249,7 +249,7 @@ export function Card({
               <MessageSquareText />
             </button>
             <button
-              aria-label={marked ? "Unsave video" : "Save video"}
+              aria-label={marked ? "Manage saved video" : "Save video"}
               onClick={() => save(v)}
             >
               {marked ? <BookmarkCheck /> : <Bookmark />}
