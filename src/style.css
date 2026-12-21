@@ -1388,6 +1388,16 @@ body:has(.reel) {
   background: black;
   overflow: hidden;
 }
+.swipePreview {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: black center / cover no-repeat;
+  transform: translateY(calc(100% + var(--swipe-y, 0px)));
+}
+.swipePreview.behind {
+  transform: translateY(calc(-100% + var(--swipe-y, 0px)));
+}
 .reel .stage.vertical {
   width: 100%;
   height: 100%;

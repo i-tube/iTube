@@ -148,87 +148,167 @@ export function useRemote(media: MediaRef, next: (() => void) | undefined) {
   }, [media, hasNext]);
 }
 
-type Stream = Awaited<ReturnType<typeof direct>>;
-let pending:
-  { id: string; expires: number; stream: Promise<Stream> } | undefined;
-const resolve = (id: string) => connect().then((yt) => direct(yt, id));
-export function streamFor(id: string, fresh = false) {
-  if (fresh) return resolve(id);
-  const prepared = pending;
-  pending = undefined;
-  return prepared?.id === id && prepared.expires > Date.now()
-    ? prepared.stream.catch(() => resolve(id))
-    : resolve(id);
+type Link = EventTarget & { saveData?: boolean; effectiveType?: string };
+export const connection = (navigator as Navigator & { connection?: Link })
+  .connection;
+type Stream = Awaited<ReturnType<typeof direct>> & { apiMs: number };
+type Entry = { expires: number; stream: Promise<Stream> };
+const prepared = new Map<string, Entry>();
+export function canPrepare() {
+  return (
+    !document.hidden &&
+    navigator.onLine !== false &&
+    !connection?.saveData &&
+    !["slow-2g", "2g"].includes(connection?.effectiveType || "") &&
+    localStorage.getItem("itube:prepare") !== "false"
+  );
+}
+export function clearPrepared() {
+  prepared.clear();
+}
+window.addEventListener("offline", clearPrepared);
+window.addEventListener("online", clearPrepared);
+connection?.addEventListener("change", clearPrepared);
+function cached(id: string) {
+  const entry = prepared.get(id);
+  if (entry && entry.expires > Date.now()) return entry;
+  prepared.delete(id);
+}
+function request(id: string) {
+  const start = performance.now();
+  const stream = connect()
+    .then((yt) => direct(yt, id))
+    .then((data) => ({
+      ...data,
+      apiMs: Math.round(performance.now() - start),
+    }));
+  const entry = { expires: Date.now() + 90000, stream };
+  if (prepared.size >= 5) prepared.delete(prepared.keys().next().value!);
+  prepared.set(id, entry);
+  void stream
+    .then(({ url }) => {
+      const expiry = Number(
+        new URL(url).searchParams.get("expire") ||
+          url.match(/\/expire\/(\d+)/)?.[1],
+      );
+      if (expiry > 0)
+        entry.expires = Math.min(entry.expires, expiry * 1000 - 30000);
+    })
+    .catch(() => {
+      if (prepared.get(id) === entry) prepared.delete(id);
+    });
+  return entry;
+}
+export async function streamFor(id: string, fresh = false) {
+  const hit = !fresh && cached(id);
+  if (hit) {
+    try {
+      return { ...(await hit.stream), prepared: true };
+    } catch {
+      /* retry failed speculation on demand */
+    }
+  }
+  return { ...(await request(id).stream), prepared: false };
+}
+let nextFeedRequest = 0;
+export function prepareSelection(id: string, settled = false) {
+  if (!canPrepare() || cached(id) || !/^[-\w]{11}$/.test(id)) return;
+  if (settled && Date.now() < nextFeedRequest) return;
+  nextFeedRequest = Date.now() + 6000;
+  request(id);
+}
+// Wait for scrolling to settle. Only prepare the one card near the center,
+// without sending history or requesting any media from the CDN.
+export function useFeedPreparation(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    let timer = 0;
+    function schedule() {
+      clearTimeout(timer);
+      if (!canPrepare()) return;
+      timer = window.setTimeout(() => {
+        const card = document
+          .elementFromPoint(innerWidth / 2, innerHeight * 0.45)
+          ?.closest("article")
+          ?.querySelector<HTMLButtonElement>("[data-prepare]");
+        if (card?.dataset.prepare) prepareSelection(card.dataset.prepare, true);
+      }, 1200);
+    }
+    // Slow or freshly refreshed feeds can populate after the initial timer.
+    const resize = new ResizeObserver(schedule);
+    resize.observe(document.body);
+    schedule();
+    window.addEventListener("scroll", schedule, { passive: true });
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      clearTimeout(timer);
+      resize.disconnect();
+      window.removeEventListener("scroll", schedule);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [enabled]);
 }
 export function usePreload(
   video: RefObject<HTMLVideoElement | null>,
-  id?: string,
+  next?: string,
+  previous?: string,
 ) {
   useEffect(() => {
-    if (
-      !id ||
-      (navigator as Navigator & { connection?: { saveData?: boolean } })
-        .connection?.saveData
-    )
-      return;
+    if (!next && !previous) return;
     const current = video.current!;
-    let warm: HTMLVideoElement | undefined,
-      disposed = false,
-      timer = 0;
-    function start() {
-      if (disposed || current.paused || document.hidden || warm) return;
-      const image = new Image();
-      image.src = thumbnails(id!, true)[0];
-      const stream = resolve(id!);
-      pending = { id: id!, stream, expires: Date.now() + 90000 };
-      void stream
-        .then(({ url }) => {
-          if (
-            disposed ||
-            document.hidden ||
-            current.paused ||
-            !current.canPlayType("application/vnd.apple.mpegurl")
-          )
-            return;
-          warm = document.createElement("video");
-          warm.muted = true;
-          warm.playsInline = true;
-          warm.preload = "metadata";
-          warm.src = url;
-        })
-        .catch(() => {
-          if (pending?.stream === stream) pending = undefined;
-        });
-    }
-    function schedule() {
-      clearTimeout(timer);
-      if (
-        !document.hidden &&
-        !current.paused &&
-        !(pending && pending.id === id && pending.expires > Date.now())
-      )
-        timer = window.setTimeout(start, 350);
-    }
+    let timer = 0,
+      generation = 0;
+    const warm: HTMLVideoElement[] = [];
     function stop() {
-      if (warm) {
-        warm.removeAttribute("src");
-        warm.load();
-        warm = undefined;
+      generation++;
+      clearTimeout(timer);
+      for (const element of warm.splice(0)) {
+        element.removeAttribute("src");
+        element.load();
       }
     }
-    function visibility() {
-      if (document.hidden) stop();
-      schedule();
+    function schedule() {
+      stop();
+      if (!canPrepare() || current.paused) return;
+      const run = generation;
+      timer = window.setTimeout(() => {
+        if (!canPrepare() || current.paused) return;
+        for (const id of new Set([next, previous])) {
+          if (!id) continue;
+          const image = new Image();
+          image.src = thumbnails(id, true)[0];
+          void (cached(id) || request(id)).stream
+            .then(({ url }) => {
+              if (
+                run !== generation ||
+                !canPrepare() ||
+                current.paused ||
+                !current.canPlayType("application/vnd.apple.mpegurl")
+              )
+                return;
+              const el = document.createElement("video");
+              el.muted = true;
+              el.playsInline = true;
+              el.preload = "metadata";
+              el.src = url;
+              warm.push(el);
+            })
+            .catch(() => {});
+        }
+      }, 350);
     }
-    current.addEventListener("playing", schedule);
-    document.addEventListener("visibilitychange", visibility);
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    current.addEventListener("playing", schedule, options);
+    current.addEventListener("pause", stop, options);
+    document.addEventListener("visibilitychange", schedule, options);
+    window.addEventListener("offline", stop, options);
+    window.addEventListener("online", schedule, options);
+    connection?.addEventListener("change", schedule, options);
     schedule();
     return () => {
-      disposed = true;
-      clearTimeout(timer);
+      controller.abort();
       stop();
-      current.removeEventListener("playing", schedule);
-      document.removeEventListener("visibilitychange", visibility);
     };
-  }, [video, id]);
+  }, [video, next, previous]);
 }

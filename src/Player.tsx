@@ -1,3 +1,4 @@
+import { PlaybackMetrics } from "./performance";
 import { reportError } from "./diagnostics";
 import { version } from "../package.json";
 import { imageStats } from "./imageStats";
@@ -5,7 +6,13 @@ import { cachedLogo, rememberTitle } from "./logos";
 import { Recommendations } from "./Recommendations";
 import { thumbnails, placeholder, rememberThumbnail } from "./thumbnails";
 import { qualityOptions } from "./quality";
-import { usePip, useRemote, usePreload, streamFor } from "./playback";
+import {
+  connection,
+  usePip,
+  useRemote,
+  usePreload,
+  streamFor,
+} from "./playback";
 import {
   PictureInPicture2,
   Headphones,
@@ -72,6 +79,8 @@ type Props = {
   advance: (listen: boolean) => void;
   showQueue: () => void;
   firstShort: boolean;
+  selectedAt: number;
+  previousShort?: Video;
   nextShort?: Video;
   startListening: boolean;
   stepShort: (step: number) => void;
@@ -89,6 +98,8 @@ export function Player({
   advance,
   showQueue,
   firstShort,
+  selectedAt,
+  previousShort,
   nextShort,
   startListening,
   item,
@@ -137,11 +148,18 @@ export function Player({
     undefined,
   );
   const recoveries = useRef(0);
+  const retryAllowed = useRef(true);
+  const [metrics] = useState(() => new PlaybackMetrics(selectedAt));
+  useEffect(() => () => metrics.finish(), [metrics]);
   const sleepDeadline = useRef(sleep);
   sleepDeadline.current = sleep;
   const switched = useRef<{ time: number; paused: boolean } | null>(null);
   const media = listening ? sound : screen;
-  usePreload(screen, item.short ? nextShort?.id : undefined);
+  usePreload(
+    screen,
+    item.short ? nextShort?.id : undefined,
+    item.short ? previousShort?.id : undefined,
+  );
   function switchMode() {
     const current = media.current!;
     switched.current = {
@@ -206,7 +224,6 @@ export function Player({
   const [sync, historyStatus] = useState("Waiting for 10 seconds of playback");
   const [stats, report] = useState({
     buffer: 0,
-    stalls: 0,
     dropped: 0,
     frames: 0,
     engine: "",
@@ -273,9 +290,11 @@ export function Player({
   }, [mini]);
   useEffect(() => {
     let active = true;
+    const requested = performance.now();
     void watch(user, id)
       .then((data) => {
         if (active) {
+          metrics.detailsMs = Math.round(performance.now() - requested);
           if (item.short && data.title) rememberTitle(id, data.title);
           set(data);
         }
@@ -301,7 +320,7 @@ export function Player({
       engine = "Native HLS",
       hls: import("hls.js").default | undefined;
     let started = false,
-      stalls = 0,
+      progressed = 0,
       watched = 0,
       last = 0,
       lastSent = 0,
@@ -316,13 +335,19 @@ export function Player({
       refreshing = false;
     let savedTime = 0,
       wasPaused = false;
+    let offline = !navigator.onLine,
+      waiting = false,
+      frameHandle: number | undefined;
     function guard() {
       clearTimeout(watchdog);
       if (suspended || document.hidden) return;
-      watchdog = window.setTimeout(() => {
-        if (alive && !document.hidden && (!started || !video.paused))
-          broken("timeout");
-      }, 30000);
+      watchdog = window.setTimeout(
+        () => {
+          if (alive && !document.hidden && (!started || !video.paused))
+            broken("timeout");
+        },
+        started ? 8000 : 30000,
+      );
     }
     guard();
     const tracker = user
@@ -345,7 +370,6 @@ export function Player({
           ahead = video.buffered.end(i) - video.currentTime;
       report({
         buffer: Math.round(ahead),
-        stalls,
         frames: q?.totalVideoFrames || 0,
         dropped: q?.droppedVideoFrames || 0,
         engine,
@@ -397,12 +421,19 @@ export function Player({
     function recover() {
       if (!alive || refreshing || suspended || document.hidden || video.ended)
         return;
+      if (!navigator.onLine) {
+        offline = true;
+        fail("You’re offline. Playback will retry when you reconnect.");
+        say("");
+        return;
+      }
       refreshing = true;
+      retryAllowed.current = false;
       clearTimeout(watchdog);
       clearTimeout(foregroundCheck);
       recoveries.current++;
       retryAt.current = {
-        time: video.currentTime || savedTime,
+        time: video.currentTime || savedTime || last || restoreTime || 0,
         paused:
           wasPaused ||
           (sleepDeadline.current > 0 && Date.now() >= sleepDeadline.current),
@@ -417,7 +448,16 @@ export function Player({
         reportError(code, video, resuming || suspended, engine);
         failed = true;
         if (suspended || document.hidden) return;
-        if (resuming) return recover();
+        const transient =
+          code === "timeout" ||
+          code === "hls" ||
+          (code === "media" && [2, 4].includes(video.error?.code || 0));
+        if (
+          resuming ||
+          !navigator.onLine ||
+          (transient && retryAllowed.current)
+        )
+          return recover();
         say("");
         fail("This stream couldn’t play. Retry or open in Safari.");
         pause(true);
@@ -454,6 +494,9 @@ export function Player({
     });
     on("playing", () => {
       failed = false;
+      wasPaused = false;
+      waiting = false;
+      metrics.playing();
       clearTimeout(watchdog);
       say("");
       fail("");
@@ -463,13 +506,24 @@ export function Player({
     });
     on("waiting", () => {
       if (!video.seeking && !video.paused) {
-        guard();
+        if (!waiting) guard();
+        waiting = true;
+        metrics.wait();
         say("loading");
-        if (started) stalls++;
         snapshot();
       }
     });
+    on("seeked", () => {
+      if (started && !video.paused && video.readyState < 3) guard();
+    });
+    on("seeking", () => {
+      if (started) clearTimeout(watchdog);
+      metrics.stopWaiting();
+      waiting = false;
+    });
     on("pause", () => {
+      waiting = false;
+      metrics.stopWaiting();
       clearTimeout(watchdog);
       if (!document.hidden && !suspended && !video.error) {
         wasPaused = true;
@@ -480,6 +534,7 @@ export function Player({
       savePosition(true);
     });
     on("ended", () => {
+      metrics.stopWaiting();
       pause(true);
       savePosition(true);
     });
@@ -490,7 +545,14 @@ export function Player({
       const dt = video.currentTime - last;
       last = video.currentTime;
       if (started && !video.seeking && dt > 0 && dt < 3) {
-        if (resuming && !suspended && !video.paused) {
+        if (!video.paused) {
+          progressed += dt;
+          if (progressed >= 20) retryAllowed.current = true;
+          if (!document.hidden) metrics.played += dt;
+        }
+        if ((resuming || waiting) && !suspended && !video.paused) {
+          waiting = false;
+          metrics.stopWaiting();
           resuming = false;
           clearTimeout(foregroundCheck);
           clearTimeout(watchdog);
@@ -502,6 +564,7 @@ export function Player({
     });
     function background() {
       if (suspended) return;
+      metrics.stopWaiting();
       suspended = true;
       resuming = false;
       clearTimeout(watchdog);
@@ -555,11 +618,37 @@ export function Player({
       probe();
     }
     on("play", () => {
-      if (!resuming || suspended || document.hidden) return;
+      if (suspended || document.hidden) return;
       wasPaused = false;
-      probe();
+      if (resuming) probe();
     });
+    function networkChanged() {
+      if (!alive || document.hidden || suspended || video.ended) return;
+      if (failed || video.error) {
+        if (retryAllowed.current) recover();
+        return;
+      }
+      if (started && !video.paused) probe();
+    }
     const options = { signal: controller.signal };
+    window.addEventListener(
+      "offline",
+      () => {
+        offline = true;
+      },
+      options,
+    );
+    window.addEventListener(
+      "online",
+      () => {
+        if (offline) {
+          offline = false;
+          networkChanged();
+        }
+      },
+      options,
+    );
+    connection?.addEventListener("change", networkChanged, options);
     document.addEventListener(
       "visibilitychange",
       () => (document.hidden ? background() : foreground()),
@@ -576,6 +665,18 @@ export function Player({
         resume && source ? source : await streamFor(id, !!retryState);
       const { url, language, audioURL } = stream;
       if (!alive) return;
+      if (metrics.apiMs === undefined) {
+        metrics.apiMs = stream.apiMs;
+        metrics.prepared = stream.prepared;
+      }
+      if (!listening && metrics.firstFrame === undefined) {
+        frameHandle = screen.current?.requestVideoFrameCallback?.(() => {
+          if (alive) {
+            metrics.frame();
+            snapshot();
+          }
+        });
+      }
       rememberSource(stream);
       setAudio(undefined);
       const tracks = audioController(audioChoice, setAudio, language);
@@ -629,6 +730,9 @@ export function Player({
     return () => {
       savePosition(true);
       alive = false;
+      metrics.stopWaiting();
+      if (frameHandle !== undefined)
+        (video as HTMLVideoElement).cancelVideoFrameCallback?.(frameHandle);
       playRequest.current++;
       clearTimeout(foregroundCheck);
       clearTimeout(watchdog);
@@ -783,6 +887,7 @@ export function Player({
   }, [paused, mini]);
   function reloadStream() {
     const el = media.current!;
+    retryAllowed.current = true;
     retryAt.current = { time: el.currentTime, paused: false };
     again((n) => n + 1);
   }
@@ -950,6 +1055,19 @@ export function Player({
           if (e.target.matches(":focus-visible")) reveal(true);
         }}
       >
+        {item.short &&
+          !mini &&
+          [previousShort, nextShort].map(
+            (clip, i) =>
+              clip && (
+                <div
+                  key={i}
+                  aria-hidden="true"
+                  className={"swipePreview " + (i ? "ahead" : "behind")}
+                  data-poster={thumbnails(clip.id, true)[0]}
+                />
+              ),
+          )}
         <div className={item.short && !mini ? "stage vertical" : "stage"}>
           <audio
             ref={sound}
@@ -1620,7 +1738,20 @@ export function Player({
               <p>
                 {stats.engine} · Direct from Google
                 <br />
-                {stats.buffer}s buffered · {stats.stalls} waits
+                {metrics.firstFrame !== undefined
+                  ? "First frame"
+                  : "Playback start"}{" "}
+                · {metrics.firstFrame ?? metrics.firstPlay ?? "—"} ms
+                <br />
+                Stream lookup · {metrics.apiMs ?? "—"} ms{" "}
+                {metrics.prepared ? "(prepared)" : ""}
+                <br />
+                Video details · {metrics.detailsMs ?? "—"} ms
+                <br />
+                {stats.buffer}s buffered · {metrics.stalls} waits ·{" "}
+                {(metrics.waitMs / 1000).toFixed(1)}s waiting
+                <br />
+                {metrics.perMinute} waits/min
                 <br />
                 {recoveries.current} automatic stream recoveries
                 <br />

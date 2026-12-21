@@ -1,3 +1,4 @@
+import { setPerformanceSharing } from "./performance";
 import { setReporting } from "./diagnostics";
 import type { Client } from "./browser";
 
@@ -117,6 +118,7 @@ export async function forget() {
   }
   clearSnapshots();
   setReporting(false);
+  setPerformanceSharing(false);
   localStorage.setItem(generation, crypto.randomUUID());
   exit();
 }

@@ -1,3 +1,5 @@
+import { sharesPerformance, setPerformanceSharing } from "./performance";
+import { useFeedPreparation, clearPrepared, canPrepare } from "./playback";
 import { reportError, reportingEnabled, setReporting } from "./diagnostics";
 import { clearLogos } from "./logos";
 import { clearThumbnails } from "./thumbnails";
@@ -438,6 +440,8 @@ function Feed({
 export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [route, go] = useState<Route>(first);
   const [video, watch] = useState<Video>();
+  const selectedAt = useRef(0);
+  const [prepare, setPrepare] = useState(() => read("prepare", true));
   const [sleep, setSleep] = useState(0);
   useEffect(() => {
     if (!video || sleep === -1) setSleep(0);
@@ -446,6 +450,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [menu, options] = useState<Video>();
   const [settings, configure] = useState(false);
   const updates = useUpdates();
+  const [sharing, shareStats] = useState(sharesPerformance);
   const [reporting, showReporting] = useState(reportingEnabled);
   const [saved, bookmarks] = useState(() => read<Video[]>("saved", []));
   const [mode, prefer] = useState<SkipMode>(() => read("skip", "Auto"));
@@ -474,6 +479,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [refresh, update] = useState(0);
   const clock = useRef(0);
   const full = !!video && !mini;
+  useFeedPreparation(prepare && !video && !settings && !menu);
   const { tab, arg } = route;
   function notify(t: string) {
     tell(t);
@@ -558,6 +564,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     if (!target) return;
     consume(target);
     setListenNext(listen);
+    selectedAt.current = performance.now();
     watch(target);
   }
   const queue = useRef<Page>({ items: [], token: "" });
@@ -583,9 +590,51 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     if (video?.id !== v.id) setListenNext(false);
     consume(v);
     if (!full) history.pushState({ route, watch: true }, "");
+    selectedAt.current = performance.now();
     watch(v);
     shrink(false);
   }
+  const batchRequest = useRef<{ page: Page; result: Promise<Page> } | null>(
+    null,
+  );
+  function nextBatch(current: Page) {
+    if (batchRequest.current?.page === current)
+      return batchRequest.current.result;
+    const result = sequence(user, current.token ? current : undefined).finally(
+      () => {
+        if (batchRequest.current?.page === current) batchRequest.current = null;
+      },
+    );
+    batchRequest.current = { page: current, result };
+    return result;
+  }
+  useEffect(() => {
+    const current = queue.current;
+    if (!prepare || !full || shortIndex < 0 || current.items[shortIndex + 1])
+      return;
+    const timer = setTimeout(() => {
+      if (!canPrepare() || pendingShort.current === current) return;
+      void nextBatch(current)
+        .then((batch) => {
+          if (
+            !canPrepare() ||
+            current !== queue.current ||
+            pendingShort.current === current
+          )
+            return;
+          const ids = new Set(current.items.map((v) => v.id));
+          const extra = batch.items.filter((v) => !ids.has(v.id));
+          if (!extra.length) return;
+          queue.current = {
+            items: [...current.items, ...extra],
+            token: batch.token,
+          };
+          watch((v) => (v?.id === current.items[shortIndex].id ? { ...v } : v));
+        })
+        .catch(() => {});
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [prepare, full, video?.id, shortIndex]);
   async function stepShort(direction: number) {
     const current = queue.current;
     const requestRoute = history.state?.route;
@@ -599,7 +648,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     if (pendingShort.current === current) return;
     pendingShort.current = current;
     try {
-      const batch = await sequence(user, current.token ? current : undefined);
+      const batch = await nextBatch(current);
       if (
         queue.current !== current ||
         history.state?.route !== requestRoute ||
@@ -758,6 +807,10 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
           queued={upNext[0]}
           advance={advance}
           showQueue={() => showQueue(true)}
+          selectedAt={selectedAt.current}
+          previousShort={
+            shortIndex > 0 ? queue.current.items[shortIndex - 1] : undefined
+          }
           nextShort={
             shortIndex >= 0 ? queue.current.items[shortIndex + 1] : undefined
           }
@@ -943,6 +996,46 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               Disable both to stop these requests.
             </small>
             <label className="row">
+              Prepare playback
+              <input
+                type="checkbox"
+                role="switch"
+                checked={prepare}
+                onChange={(e) => {
+                  const enabled = e.target.checked;
+                  setPrepare(enabled);
+                  store("prepare", enabled);
+                  if (!enabled) clearPrepared();
+                }}
+              />
+            </label>
+            <small>
+              Prepare a likely feed selection and nearby Shorts for faster
+              playback. Uses extra data. Skipped when the browser signals
+              Save-Data.
+            </small>
+            <label className="row">
+              Share playback performance
+              <input
+                type="checkbox"
+                role="switch"
+                checked={sharing}
+                onChange={(e) => {
+                  try {
+                    setPerformanceSharing(e.target.checked);
+                    shareStats(sharesPerformance());
+                  } catch {
+                    notify("Couldn’t save this preference.");
+                  }
+                }}
+              />
+            </label>
+            <small>
+              Optional. Send rounded startup, stream lookup and buffering
+              measurements to this server’s logs when leaving a video. No video
+              or account identifiers.
+            </small>
+            <label className="row">
               Share error reports
               <input
                 type="checkbox"
@@ -976,6 +1069,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                       (k) =>
                         k.startsWith("itube:") &&
                         ![
+                          "itube:prepare",
                           "itube:skip",
                           "itube:rules",
                           "itube:branding",
@@ -985,7 +1079,9 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                     )
                     .forEach((k) => localStorage.removeItem(k));
                   clearSnapshots();
+                  shareStats(false);
                   showReporting(false);
+                  clearPrepared();
                   clearLogos();
                   clearThumbnails();
                   cache.clear();
