@@ -236,6 +236,8 @@ function Root() {
     </main>
   );
 }
+if (location.search.startsWith("?update="))
+  history.replaceState(history.state, "", "/");
 createRoot(document.getElementById("root")!).render(<Root />);
 
 if ("serviceWorker" in navigator)

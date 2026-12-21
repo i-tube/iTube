@@ -1,3 +1,4 @@
+import { useUpdates } from "./updates";
 import { version } from "../package.json";
 import { snapshot, saveSnapshot, clearSnapshots } from "./session";
 import { Queue } from "./Queue";
@@ -20,6 +21,7 @@ import {
   GalleryVerticalEnd,
   ChevronLeft,
   Search,
+  X,
   Settings,
   RotateCw,
   LogOut,
@@ -437,6 +439,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [mini, shrink] = useState(false);
   const [menu, options] = useState<Video>();
   const [settings, configure] = useState(false);
+  const updates = useUpdates();
   const [saved, bookmarks] = useState(() => read<Video[]>("saved", []));
   const [mode, prefer] = useState<SkipMode>(() => read("skip", "Auto"));
   const [branding, brand] = useState<Branding>(() =>
@@ -860,6 +863,24 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
         <Sheet title="Settings" close={() => configure(false)}>
           <div className="list">
             <small>iTube {version}</small>
+            {updates.available ? (
+              <button
+                disabled={updates.status === "Checking…"}
+                onClick={updates.install}
+              >
+                <RotateCw />
+                Reload for iTube {updates.available}
+              </button>
+            ) : (
+              <button
+                disabled={updates.status === "Checking…"}
+                onClick={() => void updates.check()}
+              >
+                <RotateCw />
+                Check for updates
+              </button>
+            )}
+            {updates.status && <small role="status">{updates.status}</small>}
             <label className="row">
               DeArrow
               <select
@@ -951,6 +972,19 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             </button>
           </div>
         </Sheet>
+      )}
+      {updates.prompt && !video && !message && !settings && !menu && (
+        <div className="toast updatePrompt">
+          <button
+            disabled={updates.status === "Checking…"}
+            onClick={updates.install}
+          >
+            Reload for iTube {updates.available}
+          </button>
+          <button aria-label="Later" onClick={updates.dismiss}>
+            <X size={18} />
+          </button>
+        </div>
       )}
       {message && (
         <div className="toast" role="status">

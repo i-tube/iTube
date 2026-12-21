@@ -87,11 +87,13 @@ export function Avatar({ name, url }: { name: string; url?: Logo }) {
       className="avatar"
       style={{
         background:
-          "hsl(" + (((name.charCodeAt(0) || 0) * 43) % 360) + " 43% 38%)",
+          url && broken !== url
+            ? "transparent"
+            : "hsl(" + (((name.charCodeAt(0) || 0) * 43) % 360) + " 43% 38%)",
       }}
     >
       {url && broken !== url ? (
-        <img alt="" src={url} onError={() => set(url)} />
+        <img alt="" decoding="sync" src={url} onError={() => set(url)} />
       ) : (
         Array.from(name)[0] || <Play size={16} />
       )}
@@ -162,7 +164,10 @@ export function Card({ video: v }: { video: Video }) {
   }, [v, logo]);
   return (
     <article ref={card}>
-      <button className="card" onClick={() => play(v)}>
+      <button
+        className="card"
+        onClick={() => play(!v.avatar && logo ? { ...v, avatar: logo } : v)}
+      >
         <div className="thumb">
           <Thumbnail id={v.id} short={v.short} alternative={alt.image} />
           {v.short && <b className="shortTag">Shorts</b>}
