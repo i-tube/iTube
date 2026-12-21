@@ -3116,24 +3116,6 @@ main.readingHome::before {
     transition: none;
   }
 }
-.newHome {
-  position: fixed;
-  z-index: 4;
-  top: calc(116px + var(--safe));
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  box-shadow: 0 3px 14px #0004;
-  border-radius: 24px;
-  padding: 0 18px;
-  font-size: 14px;
-  font-weight: 600;
-  background: var(--fg);
-  color: var(--bg);
-}
-.readingHome .newHome {
-  top: calc(10px + var(--safe));
-}
 .homePost,
 .homeCollection {
   padding: 16px;

@@ -67,7 +67,7 @@ export function useUpdates(idleHome: boolean) {
         page.items.length <= 120 &&
         (page.layout?.length || 0) <= 120 &&
         !document.querySelector(
-          "dialog[open],.grid[aria-busy=true],.pull.refreshing,.newHome,.watch,.mini,input:focus,textarea:focus,[contenteditable=true]:focus",
+          "dialog[open],.grid[aria-busy=true],.pull.refreshing,.watch,.mini,input:focus,textarea:focus,[contenteditable=true]:focus",
         ) &&
         !Array.from(document.querySelectorAll("video,audio")).some(
           (el) => el instanceof HTMLMediaElement && !el.paused && !el.muted,

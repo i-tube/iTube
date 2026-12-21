@@ -31,6 +31,12 @@ export async function connect() {
       const headers = Object.fromEntries(new Headers(init?.headers));
       const method =
         init?.method || (input instanceof Request ? input.method : "GET");
+      // Only history lookups use a signed-in player request. Skip stream metadata.
+      if (url.pathname === "/youtubei/v1/player" && headers.authorization)
+        url.searchParams.set(
+          "fields",
+          "playabilityStatus(status),playbackTracking(videostatsPlaybackUrl(baseUrl),videostatsWatchtimeUrl(baseUrl)),videoDetails(videoId)",
+        );
       const feed =
         url.hostname === "www.youtube.com" &&
         /\/(browse|search)$/.test(url.pathname);

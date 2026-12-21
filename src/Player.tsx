@@ -1,3 +1,4 @@
+import { watchHistory } from "./watchHistory";
 import { flushSync } from "react-dom";
 import { rateVideo, recordRating, useRating } from "./ratings";
 import { Ambient } from "./Ambient";
@@ -390,8 +391,7 @@ export function Player({
       last = 0,
       lastSent = 0,
       lastSave = 0,
-      sending = false,
-      registered = false;
+      sending = false;
     let watchdog = 0,
       foregroundCheck = 0;
     let suspended = false,
@@ -415,9 +415,8 @@ export function Player({
       );
     }
     guard();
-    const tracker = user
-      .getBasicInfo(id, { client: "TV" })
-      .catch(() => undefined);
+    const tracker = watchHistory(user, id);
+    historyStatus("Waiting for 10 seconds of playback");
     const controller = new AbortController();
     const on = (event: string, handler: () => void) =>
       video.addEventListener(event, handler, { signal: controller.signal });
@@ -461,21 +460,12 @@ export function Player({
         return;
       sending = true;
       lastSent = watched;
-      void tracker
-        .then(async (info) => {
-          if (!info) throw Error();
-          if (!registered) {
-            await info.addToWatchHistory();
-            registered = true;
-          }
-          await info.updateWatchTime(t);
-          if (alive) historyStatus("Progress sent to YouTube");
-        })
-        .catch(() => {
-          if (alive) {
-            reportError("history");
-            historyStatus("Could not send progress");
-          }
+      void tracker(t, () => alive)
+        .then((sent) => {
+          if (alive && sent !== undefined)
+            historyStatus(
+              sent ? "Progress sent to YouTube" : "Could not send progress",
+            );
         })
         .finally(() => {
           sending = false;

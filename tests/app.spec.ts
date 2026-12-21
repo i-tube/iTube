@@ -3602,13 +3602,17 @@ test("stale Home refresh stays staged while browsing and Home controls follow sc
       },
     });
   });
+  const fresh = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/relay") &&
+      r.request().postDataJSON().url.includes("/browse"),
+  );
   await page.clock.fastForward(16 * 60000);
-  await expect(
-    page.getByText("New recommendations", { exact: false }),
-  ).toBeVisible();
+  await fresh;
+  await expect(page.getByText(/New recommendations/)).toHaveCount(0);
   await expect(page.getByText("Ocean sunset")).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBe(152);
-  await page.locator(".newHome").click();
+  await page.getByRole("button", { name: "Home", exact: true }).click();
   await expect(page.getByText("Fresh batch")).toBeVisible();
   await expect(page.getByText("Ocean sunset")).toHaveCount(0);
   expect(await page.evaluate(() => scrollY)).toBe(0);
@@ -4731,5 +4735,65 @@ test.describe("video ratings", () => {
         auth: true,
       })),
     );
+  });
+});
+test.describe("account history", () => {
+  test.use({ serviceWorkers: "block" });
+  test("missing TV tracking uses signed metadata only after ten seconds and reuses it", async ({
+    page,
+  }) => {
+    const { tick, stats } = await fixture(page, "Off");
+    const calls: string[] = [];
+    await page.route("**/relay", (r) => {
+      const { url, headers, body } = r.request().postDataJSON();
+      if (!url.includes("/player") || !headers.authorization)
+        return r.fallback();
+      expect(headers.authorization).toBe("Bearer test");
+      expect(new URL(url).searchParams.get("fields")).toContain(
+        "playbackTracking",
+      );
+      const client = JSON.parse(body).context.client.clientName;
+      calls.push(client);
+      if (client === "TVHTML5")
+        return r.fulfill({
+          json: { playabilityStatus: { status: "UNPLAYABLE" } },
+        });
+      return r.fallback();
+    });
+    for (let t = 1; t <= 9; t++) await tick(t);
+    expect(calls).toEqual([]);
+    await tick(10);
+    await expect.poll(() => stats.writes).toBe(2);
+    for (let t = 11; t <= 41; t++) await tick(t);
+    await expect.poll(() => stats.writes).toBe(3);
+    expect(calls).toEqual(["TVHTML5", "VISIONOS"]);
+  });
+  test("a failed lookup is retried at the next sync with a fresh position", async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem("itube:reportErrors", "true"),
+    );
+    const { tick, stats } = await fixture(page, "Off");
+    let tries = 0;
+    const errors: string[] = [];
+    await page.route("**/diagnostics", (r) => {
+      errors.push(r.request().postDataJSON().code);
+      return r.fulfill({ status: 204 });
+    });
+    await page.route("**/relay", (r) => {
+      const { url, headers } = r.request().postDataJSON();
+      if (url.includes("/player") && headers.authorization && ++tries === 1)
+        return r.fulfill({ status: 503 });
+      if (url.includes("/stats/watchtime"))
+        expect(new URL(url).searchParams.get("cmt")).toBe("40.000");
+      return r.fallback();
+    });
+    for (let t = 1; t <= 10; t++) await tick(t);
+    await expect.poll(() => errors).toContain("history_lookup");
+    expect(stats.writes).toBe(0);
+    for (let t = 11; t <= 41; t++) await tick(t);
+    await expect.poll(() => stats.writes).toBe(2);
+    expect(tries).toBe(2);
   });
 });
