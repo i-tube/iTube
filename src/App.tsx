@@ -32,7 +32,12 @@ import {
   sharesPerformance,
   setPerformanceSharing,
 } from "./performance";
-import { useFeedPreparation, clearPrepared, canPrepare } from "./playback";
+import {
+  useFeedPreparation,
+  clearPrepared,
+  canPrepare,
+  canLoadAhead,
+} from "./playback";
 import { reportError, reportingEnabled, setReporting } from "./diagnostics";
 import { clearLogos } from "./logos";
 import { clearThumbnails } from "./thumbnails";
@@ -227,6 +232,7 @@ function Feed({
   open,
   saved,
   previews,
+  mobile,
   hidden,
   refresh,
 }: {
@@ -236,6 +242,7 @@ function Feed({
   saved: Video[];
   hidden: Set<string>;
   previews: boolean;
+  mobile: boolean;
   refresh: number;
 }) {
   const { tab, arg } = route,
@@ -304,7 +311,7 @@ function Feed({
               route.selection,
               prev?.client ?? (topic ? cache.get("Home/")?.client : undefined),
             );
-      if (home && page && !prev && !background && filter === "All")
+      if (home && mobile && page && !prev && !background && filter === "All")
         next = await freshRecommendations(
           user,
           page,
@@ -332,7 +339,14 @@ function Feed({
               : { kind: "video" as const, id: v.id },
           );
         next.layout = mergeRows([...(previousRows || []), ...next.layout]);
-        if (prev) next.fetchedAt = prev.fetchedAt ?? next.fetchedAt;
+        if (prev) {
+          next.fetchedAt = prev.fetchedAt ?? next.fetchedAt;
+          const boundary = previousRows?.length || 0;
+          next.breaks =
+            boundary && boundary < next.layout.length
+              ? [...(prev.breaks || []), boundary]
+              : prev.breaks;
+        }
       }
       if (!prev && home) {
         if (
@@ -467,9 +481,17 @@ function Feed({
     )
       return;
     let active = true;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (active && entry.isIntersecting) void load(page);
-    });
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (active && entry.isIntersecting) void load(page);
+      },
+      {
+        rootMargin:
+          home && canLoadAhead()
+            ? "0px 0px " + Math.round(innerHeight * 1.25) + "px 0px"
+            : "0px",
+      },
+    );
     observer.observe(end.current);
     return () => {
       active = false;
@@ -656,6 +678,7 @@ function Feed({
         )}
         {structured && page ? (
           <HomeRows
+            mobile={home && mobile}
             page={page}
             items={items}
             open={open}
@@ -716,6 +739,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [video, watch] = useState<Video>();
   const selectedAt = useRef(0);
   const [lookupOnly, limitData] = useState(() => read("lookupOnly", false));
+  const [mobile, setMobile] = useState(() => read("mobileHome", true));
   const [prepare, setPrepare] = useState(() => read("prepare", true));
   const [previewHistory, syncPreviews] = useState(() =>
     read("previewHistory", false),
@@ -1103,6 +1127,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             saved={saved}
             hidden={hidden}
             previews={inline}
+            mobile={mobile}
             refresh={refresh}
           />
         </main>
@@ -1358,6 +1383,23 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               </button>
             )}
             {updates.status && <small role="status">{updates.status}</small>}
+            <label className="row">
+              Mobile Home layout
+              <input
+                type="checkbox"
+                role="switch"
+                checked={mobile}
+                onChange={(e) => {
+                  setMobile(e.target.checked);
+                  store("mobileHome", e.target.checked);
+                  if (tab === "Home") window.scrollTo(0, 0);
+                }}
+              />
+            </label>
+            <small>
+              Space out Shorts, group mixes and live streams, and vary repeated
+              channels. Turn off to follow the source order on the next refresh.
+            </small>
             <CompareFeeds user={user} />
             <label className="row">
               DeArrow
@@ -1600,6 +1642,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                         ![
                           "itube:prepare",
                           "itube:lookupOnly",
+                          "itube:mobileHome",
                           "itube:previews",
                           "itube:skip",
                           "itube:rules",

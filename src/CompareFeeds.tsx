@@ -17,6 +17,7 @@ function summary(p: Page | undefined) {
 type Report = {
   tv: string;
   mobile: string;
+  desktop: string;
   overlap: string;
   source: "TV" | "MWEB";
 };
@@ -65,6 +66,11 @@ async function assess(user: Client, tv: Page | undefined) {
   const mobile = await browse(user, "Home", "", undefined, "All", "MWEB").catch(
     () => undefined,
   );
+  if (document.hidden || !user.session.logged_in) throw Error();
+  // Diagnostic only. The TV OAuth grant is not documented for WEB.
+  const desktop = await browse(user, "Home", "", undefined, "All", "WEB").catch(
+    () => undefined,
+  );
   const top = (p?: Page) =>
     p?.items
       .filter((v) => !v.short)
@@ -78,6 +84,7 @@ async function assess(user: Client, tv: Page | undefined) {
     source: preferMobile(tv, mobile) ? "MWEB" : "TV",
     tv: summary(tv),
     mobile: summary(mobile),
+    desktop: summary(desktop),
     overlap: n
       ? a.slice(0, n).filter((id) => b.slice(0, n).includes(id)).length +
         " shared in the first " +
@@ -120,6 +127,8 @@ export function CompareFeeds({ user }: { user: Client }) {
           <strong>Mobile web</strong>
           <p>{report.mobile}</p>
           <p>{report.overlap}</p>
+          <strong>Desktop web · diagnostic only</strong>
+          <p>{report.desktop}</p>
           <strong>
             Next Home refresh · {report.source === "MWEB" ? "Mobile web" : "TV"}
           </strong>
@@ -131,8 +140,8 @@ export function CompareFeeds({ user }: { user: Client }) {
         </small>
       )}
       <small>
-        Reads both Home feeds with your YouTube session. Results stay on this
-        device.
+        Checks TV, mobile web and desktop web with your YouTube session. Results
+        stay on this device.
       </small>
     </>
   );

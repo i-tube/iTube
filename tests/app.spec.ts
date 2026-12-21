@@ -837,7 +837,21 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
   await expect(page.getByLabel("Refresh", { exact: true })).toBeHidden();
   await swipe(45);
   expect(feeds).toBe(1);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/relay", async (r) => {
+    if (r.request().postDataJSON().url.includes("/browse")) await gate;
+    await r.fallback();
+  });
   await swipe(140);
+  try {
+    await expect(page.locator(".pull.refreshing svg")).toBeVisible();
+    await expect(page.locator(".pull")).toHaveText("");
+  } finally {
+    release();
+  }
   await expect(page.getByText("Regular 2")).toBeVisible();
   expect(feeds).toBe(2);
 });
@@ -1019,9 +1033,12 @@ test.describe("mobile player gestures", () => {
   });
 });
 
-test("Home retains ranked sections, including repeats on refresh and first-page continuation", async ({
+test("source order retains ranked sections, including repeats on refresh and first-page continuation", async ({
   page,
 }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("itube:mobileHome", "false"),
+  );
   await fixture(page, "Off", false, "", false);
   const v = (id: string) => ({
     videoRenderer: { title: { simpleText: id }, videoId: id.padEnd(11, "0") },
@@ -3374,7 +3391,8 @@ test("Home comparison uses the same signed-in session and keeps results local", 
   await expect(page.locator(".feedComparison")).not.toContainText(
     "Private title",
   );
-  expect(clients).toEqual(["TVHTML5", "MWEB"]);
+  await expect(page.locator(".feedComparison")).toContainText("Desktop web");
+  expect(clients).toEqual(["TVHTML5", "MWEB", "WEB"]);
 });
 test("preview history requires opt-in and ten seconds without seeking", async ({
   page,
@@ -3542,6 +3560,7 @@ for (const signedIn of [true, false])
       expect(clients).toEqual([
         "TVHTML5",
         "MWEB",
+        "WEB",
         signedIn ? "MWEB" : "TVHTML5",
       ]);
       failed = true;
@@ -3550,8 +3569,8 @@ for (const signedIn of [true, false])
         .poll(() => clients.join(","))
         .toBe(
           signedIn
-            ? "TVHTML5,MWEB,MWEB,MWEB,TVHTML5"
-            : "TVHTML5,MWEB,TVHTML5,TVHTML5,TVHTML5",
+            ? "TVHTML5,MWEB,WEB,MWEB,MWEB,TVHTML5"
+            : "TVHTML5,MWEB,WEB,TVHTML5,TVHTML5,TVHTML5",
         );
       await expect(
         page.getByText("TVHTML5 item 0", { exact: true }).first(),
@@ -3727,9 +3746,12 @@ test("individual Shorts share a shelf without duplicates", async ({ page }) => {
   await expect(page.locator(".clipOpen small").first()).toBeHidden();
 });
 
-test("consecutive mixes scroll horizontally and open their own playlists", async ({
+test("source layout keeps separate mixes and opens their own playlists", async ({
   page,
 }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("itube:mobileHome", "false"),
+  );
   await fixture(page, "Off", false, "", false);
   const mix = (name: string) => ({
     radioRenderer: {
@@ -3797,4 +3819,143 @@ test("consecutive mixes scroll horizontally and open their own playlists", async
   );
   await page.getByText("Mix D", { exact: true }).click();
   await expect(page.getByText("Fourth playlist track")).toBeVisible();
+});
+
+test("mobile Home balances shelves and creators and loads ahead without shifting cards", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const film = (name: string, live = false) => ({
+    videoRenderer: {
+      title: { simpleText: name },
+      videoId: name.padEnd(11, "0"),
+      shortBylineText: { simpleText: name[0] },
+      lengthText: { simpleText: live ? "LIVE" : "1:00" },
+    },
+  });
+  const mix = (name: string) => ({
+    radioRenderer: {
+      playlistId: "RD" + name.padEnd(11, "0"),
+      title: { simpleText: name },
+      videoId: name.padEnd(11, "0"),
+    },
+  });
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (!url.includes("/browse")) return r.fallback();
+    if (JSON.parse(body).continuation)
+      return r.fulfill({ json: { contents: [film("More")] } });
+    return r.fulfill({
+      json: {
+        contents: [
+          mix("MixA"),
+          mix("MixB"),
+          film("LiveA", true),
+          film("LiveB", true),
+          film("LiveC", true),
+          ...["A1", "A2", "A3", "B", "C", "D", "E", "F"].map((n) => film(n)),
+          {
+            reelShelfRenderer: {
+              items: Array.from({ length: 8 }, (_, i) => ({
+                reelItemRenderer: {
+                  videoId: ("short" + i).padEnd(11, "0"),
+                  headline: { simpleText: "Clip " + i },
+                },
+              })),
+            },
+          },
+        ],
+        continuations: [{ nextContinuationData: { continuation: "next13" } }],
+      },
+    });
+  });
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.locator(".liveStrip article")).toHaveCount(3);
+  await expect(page.locator(".mixStrip strong")).toHaveCount(2);
+  const titles = page.locator(".grid > article .caption");
+  await expect(titles).toHaveText(["A1", "B", "C", "A2", "D", "E", "A3", "F"]);
+  const positions = () =>
+    page.locator(".shortShelf").evaluateAll((rows) =>
+      rows.map((row) => [
+        Array.from(row.parentElement!.children)
+          .slice(0, Array.from(row.parentElement!.children).indexOf(row))
+          .filter((el) => el.matches("article")).length,
+        row.querySelectorAll(".clip").length,
+      ]),
+    );
+  expect(await positions()).toEqual([
+    [2, 4],
+    [6, 4],
+  ]);
+  const navTop = () =>
+    page.locator("nav").evaluate((n) => n.getBoundingClientRect().top);
+  await page.evaluate(() => scrollTo(0, 500));
+  await expect.poll(navTop).toBeGreaterThanOrEqual(844);
+  await page.evaluate(() => scrollTo(0, 350));
+  await expect.poll(navTop).toBeLessThan(844);
+  await expect(page.getByText("More", { exact: true })).toHaveCount(0);
+  await page.evaluate(() =>
+    scrollTo(0, document.documentElement.scrollHeight - innerHeight - 500),
+  );
+  await expect(titles.last()).toHaveText("More");
+  expect(await positions()).toEqual([
+    [2, 4],
+    [6, 4],
+  ]);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByRole("switch", { name: "Mobile Home layout" }).uncheck();
+  await expect(page.locator(".liveStrip")).toHaveCount(0);
+  await expect(titles.nth(4)).toHaveText("A2");
+});
+test("image-only community posts choose the largest trusted image per slide", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const slide = (host: string) => ({
+    backstageImageRenderer: {
+      image: {
+        thumbnails: [
+          { url: host + "/small", width: 32 },
+          { url: host + "/large", width: 1024 },
+        ],
+      },
+    },
+  });
+  await page.route("**/relay", (r) =>
+    r.request().postDataJSON().url.includes("/browse")
+      ? r.fulfill({
+          json: {
+            contents: [
+              {
+                backstagePostRenderer: {
+                  postId: "post123",
+                  authorText: { simpleText: "Creator" },
+                  backstageAttachment: {
+                    postMultiImageRenderer: {
+                      images: [
+                        "https://yt3.ggpht.com",
+                        "https://example.org",
+                        "https://yt3.googleusercontent.com",
+                      ].map(slide),
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        })
+      : r.fallback(),
+  );
+  await page.getByLabel("Refresh", { exact: true }).click();
+  const images = page.locator(".postGallery img");
+  await expect(images).toHaveCount(2);
+  await expect(images.first()).toHaveAttribute(
+    "src",
+    "https://yt3.ggpht.com/large",
+  );
+  await expect(images.last()).toHaveAttribute(
+    "src",
+    "https://yt3.googleusercontent.com/large",
+  );
 });

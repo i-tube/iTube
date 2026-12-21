@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { RotateCw } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 
 const threshold = 62;
 export function Pull({
@@ -49,7 +49,9 @@ export function Pull({
         vertical = true;
       }
       if (e.cancelable) e.preventDefault();
-      pull = Math.min(90, Math.max(0, dy * 0.58));
+      pull = Math.max(0, dy * 0.58);
+      if (pull > threshold)
+        pull = threshold + 64 * (1 - Math.exp(-(pull - threshold) / 64));
       set(pull);
     }
     function end() {
@@ -74,22 +76,30 @@ export function Pull({
   return (
     <div
       ref={ref}
-      className={"pull" + (pending ? " refreshing" : "")}
+      className={"pull" + (pending ? " refreshing" : height ? " pulling" : "")}
       style={{ height: pending ? 54 : height }}
       role="status"
+      aria-label={
+        pending
+          ? "Refreshing"
+          : height >= threshold
+            ? "Release to refresh"
+            : "Pull to refresh"
+      }
     >
       {(pending || height > 0) && (
-        <>
-          <RotateCw
-            size={19}
-            style={{ transform: "rotate(" + height * 5 + "deg)" }}
-          />
-          {pending
-            ? "Refreshing…"
-            : height >= threshold
-              ? "Release to refresh"
-              : "Pull to refresh"}
-        </>
+        <LoaderCircle
+          aria-hidden
+          size={22}
+          style={
+            pending
+              ? undefined
+              : {
+                  opacity: Math.min(height / threshold, 1),
+                  transform: "rotate(" + height * 5 + "deg)",
+                }
+          }
+        />
       )}
     </div>
   );
