@@ -8,14 +8,14 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 2. Select **Sign in to YouTube**. Copy the device code and open Google, approve only the code you requested, then close the Google tab. If Safari blocks clipboard access or a popup, use the manual link.
 3. Browse Home, Subscriptions, History or You. Find a video with Search, tap a channel, or open a card’s menu to share or save. Watch later and Liked videos read YouTube lists. Saved is local to this device.
 4. Pull down at the top of a feed to refresh or use the refresh button with a mouse. When Home repeats recommendations, iTube checks one more batch and moves unseen results to the top. Home displays a portrait Shorts shelf and a Shorts filter. If Home lacks Shorts, iTube requests YouTube’s Shorts sequence. Subscriptions only shows Shorts from that feed. Cards request 720p thumbnails and fall back to smaller images on older uploads.
-5. Open a Short to swipe vertically through clips. Tap to pause and use the back arrow to return.
+5. Swipe up for the next Short and down to revisit clips back to the one you opened. Tap to pause. The upper-left arrow returns to the feed from any Short.
 6. Swipe down on the video or tap the down arrow to keep watching in the mini-player. Tap the gear for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. Account actions depend on YouTube accepting the TV session.
 
 ### Player controls in 1.5
 
 Swipe down from a menu header or the top of its list to dismiss it. This also works for comments.
 
-Flick the mini-player down or drag it past the bottom edge to close it. Drag slowly to move it, or swipe sideways to tuck it away without stopping playback.
+Flick the mini-player down or drag it past the bottom edge to close it. Drag it to snap to the nearest corner, or drag past a side edge to tuck it away without stopping playback.
 
 - Drag the timeline to preview a timestamp, chapter and storyboard frame when available. Move your finger up while dragging for ten times finer control. Release to seek.
 - Pinch out on a regular video to fill the player and pinch in to restore its original framing. Swipe up in phone landscape to see related videos.

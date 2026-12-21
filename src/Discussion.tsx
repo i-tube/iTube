@@ -347,8 +347,8 @@ export function Discussion({
   const [ready, mounted] = useState(false);
   const [error, fail] = useState(false);
   const [sort, select] = useState(0);
+  const previousScroll = useRef(0);
   const [info, explain] = useState(false);
-  const start = useRef(0);
   const { media, id, user } = props;
   useEffect(() => {
     if (details) return;
@@ -402,22 +402,7 @@ export function Discussion({
         if (e.target === dialog.current) close();
       }}
     >
-      <div
-        className="discussionHead"
-        onPointerDown={(e) => {
-          if (e.pointerType === "touch") return;
-          if ((e.target as Element).closest("button")) return;
-          start.current = e.clientY;
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerUp={(e) => {
-          if (
-            e.currentTarget.hasPointerCapture(e.pointerId) &&
-            e.clientY - start.current > 55
-          )
-            close();
-        }}
-      >
+      <div className="discussionHead">
         <header>
           <strong>Comments</strong>
           <button
@@ -437,21 +422,37 @@ export function Discussion({
             YouTube to reply or rate a comment.
           </small>
         )}
+      </div>
+      <div
+        className="commentList"
+        key={sort}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          const y = Math.max(
+            0,
+            Math.min(el.scrollTop, el.scrollHeight - el.clientHeight),
+          );
+          if (y > 0 && Math.abs(y - previousScroll.current) < 3) return;
+          el.classList.toggle("scrollingDown", y > previousScroll.current);
+          previousScroll.current = y;
+        }}
+      >
         {data && data.sorts.length > 1 && (
-          <div>
+          <div className="commentSort">
             {data.sorts.map((s, i) => (
               <button
                 key={i}
                 aria-pressed={i === sort}
-                onClick={() => select(i)}
+                onClick={() => {
+                  if (sort !== i) previousScroll.current = 0;
+                  select(i);
+                }}
               >
                 {s.title}
               </button>
             ))}
           </div>
         )}
-      </div>
-      <div className="commentList" key={sort}>
         {token ? (
           <Thread token={token} props={props} />
         ) : (

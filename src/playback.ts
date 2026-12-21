@@ -1,3 +1,4 @@
+import { thumbnails } from "./thumbnails";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { connect, direct } from "./browser";
 
@@ -176,7 +177,7 @@ export function usePreload(
     function start() {
       if (disposed || current.paused || document.hidden || warm) return;
       const image = new Image();
-      image.src = "https://i.ytimg.com/vi/" + id + "/frame0.jpg";
+      image.src = thumbnails(id!, true)[0];
       const stream = resolve(id!);
       pending = { id: id!, stream, expires: Date.now() + 90000 };
       void stream

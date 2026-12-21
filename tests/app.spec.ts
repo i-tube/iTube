@@ -385,10 +385,21 @@ async function fixture(page: Page, mode: string, advanced = false) {
               continuation: { reloadContinuationData: { continuation: title } },
             })),
           },
-          compactVideoRenderer: {
-            videoId: "98765432109",
-            title: { simpleText: "Related video" },
-          },
+          moreRelated: [
+            {
+              videoRenderer: {
+                videoId: "99999999999",
+                title: { simpleText: "Another Blue video" },
+                ownerText: { simpleText: "Blue" },
+              },
+            },
+            {
+              compactVideoRenderer: {
+                videoId: "98765432109",
+                title: { simpleText: "Related video" },
+              },
+            },
+          ],
           commentsEntryPointRenderer: {
             contentText: { simpleText: "Intro 0:34" },
             commentCount: {
@@ -673,6 +684,11 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
   await page.route("https://**/*", (r) => {
     const url = r.request().url();
     images.push(url);
+    if (url.endsWith("/oardefault.webp"))
+      return r.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90"/>',
+      });
     if (url.endsWith("/hq720.jpg")) return r.fulfill({ status: 404 });
     return r.fulfill({
       contentType: "image/svg+xml",
@@ -746,6 +762,13 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
   await page.getByRole("button", { name: "Shorts", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Short clip" })).toBeVisible();
+  expect(images.some((u) => u.endsWith("12345678901/oardefault.webp"))).toBe(
+    true,
+  );
+  await expect(page.locator(".clipOpen img")).toHaveAttribute(
+    "src",
+    /oardefault.jpg$/,
+  );
   await page.getByRole("button", { name: "All", exact: true }).click();
   const swipe = async (distance: number) =>
     page.locator(".grid").evaluate((grid, dy) => {
@@ -819,9 +842,42 @@ test.describe("mobile player gestures", () => {
     await expect.poll(width).toBeLessThan(w + 25);
     [x, y] = await center();
     await send("touchStart", [x, y]);
-    await send("touchMove", [x, y - 180]);
+    await send("touchMove", [x, 180]);
     await send("touchEnd");
-    await expect.poll(async () => (await center())[1]).toBeLessThan(y - 100);
+    await expect.poll(async () => (await center())[1]).toBeLessThan(65);
+    await page.waitForTimeout(280);
+    for (const [toX, toY, right, bottom] of [
+      [130, 180, false, false],
+      [125, 620, false, true],
+      [255, 640, true, true],
+      [265, 140, true, false],
+    ] as const) {
+      const [cx, cy] = await center();
+      await send("touchStart", [cx, cy]);
+      await send("touchMove", [toX, toY]);
+      await send("touchEnd");
+      await page.waitForTimeout(280);
+      const r = (await mini.boundingBox())!;
+      expect(Math.abs((right ? 390 - r.x - r.width : r.x) - 8)).toBeLessThan(1);
+      const nav = (await page.locator("nav").boundingBox())!;
+      expect(
+        Math.abs((bottom ? nav.y - r.y - r.height : r.y) - 8),
+      ).toBeLessThan(1);
+    }
+    await page.setViewportSize({ width: 430, height: 932 });
+    await expect
+      .poll(async () => {
+        const r = (await mini.boundingBox())!;
+        return Math.abs(430 - r.x - r.width - 8);
+      })
+      .toBeLessThan(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect
+      .poll(async () => {
+        const r = (await mini.boundingBox())!;
+        return Math.abs(390 - r.x - r.width - 8);
+      })
+      .toBeLessThan(1);
     [x, y] = await center();
     await send("touchStart", [x, y]);
     await send("touchMove", [389, y]);
@@ -829,6 +885,7 @@ test.describe("mobile player gestures", () => {
     await expect(page.getByLabel("Show player")).toBeVisible();
     await page.touchscreen.tap(378, y);
     await expect(page.getByLabel("Expand player")).toBeVisible();
+    await page.waitForTimeout(280);
     [x, y] = await center();
     await page.touchscreen.tap(x, y);
     await expect(page.locator(".watch")).toBeVisible();
@@ -1057,16 +1114,18 @@ test.describe("phone navigation", () => {
                     "TVHTML5_SHELF_RENDERER_TYPE_SHORTS",
                   content: {
                     horizontalListRenderer: {
-                      items: ["abcdefghijk", "12345678901"].map((id, i) => ({
-                        tileRenderer: {
-                          videoId: id,
-                          metadata: {
-                            tileMetadataRenderer: {
-                              title: { simpleText: "Sample " + i },
+                      items: ["abcdefghijk", "12345678901", "zyxwvutsrqp"].map(
+                        (id, i) => ({
+                          tileRenderer: {
+                            videoId: id,
+                            metadata: {
+                              tileMetadataRenderer: {
+                                title: { simpleText: "Sample " + i },
+                              },
                             },
                           },
-                        },
-                      })),
+                        }),
+                      ),
                     },
                   },
                 },
@@ -1119,6 +1178,7 @@ test.describe("phone navigation", () => {
     };
     await expect.poll(() => clients).toEqual(["VISIONOS"]);
     const clip = page.locator("video");
+    await expect(clip).toHaveAttribute("poster", /oardefault.webp$/);
     await clip.evaluate(
       (v) => Object.defineProperty(v, "duration", { value: 25 }) && undefined,
     );
@@ -1160,6 +1220,8 @@ test.describe("phone navigation", () => {
     await expect(
       page.locator(".reel .transport, .toast, .failure"),
     ).toHaveCount(0);
+    await swipe(165, 480);
+    await expect(title).toHaveText("abcdefghijk");
     await swipe(480, 165);
     await expect(title).toHaveText("12345678901");
     await page.getByLabel("Playback settings").click();
@@ -1167,7 +1229,22 @@ test.describe("phone navigation", () => {
     await page.getByLabel("Close", { exact: true }).click();
     await swipe(165, 480);
     await expect(title).toHaveText("abcdefghijk");
-    await page.getByLabel("Back to feed").click();
+    const back = page.getByLabel("Back to feed");
+    await back.click();
+    await page.getByRole("button", { name: "Sample 1" }).click();
+    await expect(title).toHaveText("12345678901");
+    await swipe(165, 480);
+    await expect(title).toHaveText("12345678901");
+    await swipe(480, 165);
+    await expect(title).toHaveText("zyxwvutsrqp");
+    await swipe(165, 480);
+    await expect(title).toHaveText("12345678901");
+    await swipe(480, 165);
+    await expect(title).toHaveText("zyxwvutsrqp");
+    await page.waitForTimeout(3550);
+    await expect(back).toHaveCSS("pointer-events", "auto");
+    await expect(page.locator(".reel .playerTop")).toHaveCSS("opacity", "1");
+    await back.click();
     await page.getByLabel("Search", { exact: true }).click();
     await page.getByLabel("Search YouTube").fill("ocean");
     await page.getByLabel("Submit search").click();
@@ -1181,7 +1258,7 @@ test.describe("phone navigation", () => {
     await expect(page.getByLabel("Search YouTube")).toHaveValue("ocean");
     await page.getByRole("button", { name: "You", exact: true }).click();
     await expect(page.locator(".profile h1")).toHaveText("Sample channel");
-    await expect(page.locator(".historyStrip button")).toHaveCount(2);
+    await expect(page.locator(".historyStrip button")).toHaveCount(3);
   });
 });
 
@@ -1211,6 +1288,13 @@ test("discussion stays below the player with pinned controls, reply previews, so
   expect([await header.boundingBox(), await footer.boundingBox()]).toEqual(
     before,
   );
+  await expect(panel.getByText("Newest")).not.toBeInViewport();
+  await expect(panel.getByText("Top", { exact: true })).not.toBeInViewport();
+  await panel.locator(".commentList").evaluate((n) => (n.scrollTop -= 80));
+  expect(
+    await panel.locator(".commentList").evaluate((n) => n.scrollTop),
+  ).toBeGreaterThan(0);
+  await expect(panel.getByText("Newest")).toBeInViewport();
   await panel.getByText("Newest").click();
   await expect(panel.getByText("New comment")).toBeVisible();
   await expect(panel.getByText("Pinned by creator")).toHaveCount(0);
@@ -1454,7 +1538,9 @@ test("sheets dismiss by pulling down, preserve list scrolling and ignore small d
   await expect(sheet).toBeVisible();
   const top = (await sheet.boundingBox())!.y;
   await drag(top + 26, 23);
-  await page.waitForTimeout(220);
+  await expect
+    .poll(async () => Math.abs((await sheet.boundingBox())!.y - top))
+    .toBeLessThan(0.01);
   await expect(sheet).toBeVisible();
   await sheet.evaluate((el) => (el.scrollTop = 230));
   await drag(top + 134, 100);
@@ -1469,7 +1555,32 @@ test("sheets dismiss by pulling down, preserve list scrolling and ignore small d
   await expect(page.locator("video")).toHaveJSProperty("currentTime", 0);
   await page.locator(".preview").first().click();
   await expect(sheet).toBeVisible();
-  await drag((await sheet.boundingBox())!.y + 25, 140);
+  const headerTop = (await sheet.boundingBox())!.y;
+  const composerTop = (await sheet.locator("footer").boundingBox())!.y;
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 140, y: headerTop + 13 }],
+  });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x: 140, y: headerTop + 153 }],
+  });
+  await expect
+    .poll(async () => (await sheet.boundingBox())!.y)
+    .toBeGreaterThan(headerTop + 130);
+  expect(
+    Math.abs((await sheet.locator("footer").boundingBox())!.y - composerTop),
+  ).toBeLessThan(1);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  expect(
+    await sheet.evaluate((el) =>
+      el.getAnimations().some((a) => a.playState === "running"),
+    ),
+  ).toBe(true);
+  expect((await sheet.boundingBox())!.y).toBeGreaterThan(headerTop + 130);
   await expect(sheet).toHaveCount(0);
 });
 
@@ -1509,4 +1620,62 @@ test("launch mark is visible before the app loads and respects reduced motion", 
       .evaluate((el) => el.getAnimations().length),
   ).toBe(0);
   await expect(page.locator(".welcome")).toHaveCount(0);
+});
+
+test("watch categories stick under the video and filter without remounting it", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const media = await page.locator("video").elementHandle();
+  const bar = page.getByRole("group", { name: "Video categories" });
+  const grid = page.locator(".suggestionsGrid");
+  await expect(grid.locator("article")).toHaveCount(2);
+  await page.evaluate(() => window.scrollTo(0, 500));
+  const stage = (await page.locator(".dock").boundingBox())!;
+  await expect
+    .poll(async () =>
+      Math.abs((await bar.boundingBox())!.y - stage.y - stage.height),
+    )
+    .toBeLessThan(2);
+  await bar.getByText("From Blue").click();
+  await expect(grid).toContainText("Another Blue video");
+  await expect(grid).not.toContainText("Related video");
+  await bar.getByText("Related").click();
+  await expect(grid).toContainText("Related video");
+  await expect(grid).not.toContainText("Another Blue video");
+  await page.route("**/relay", (route) => {
+    const req = route.request().postDataJSON();
+    if (!req.url.includes("/browse")) return route.fallback();
+    expect(JSON.parse(req.body).browseId).toBe("FEwhat_to_watch");
+    return route.fulfill({
+      json: {
+        contents: [
+          {
+            videoRenderer: {
+              videoId: "11111111111",
+              title: { simpleText: "Recommended item" },
+            },
+          },
+        ],
+      },
+    });
+  });
+  await bar.getByText("Recommended for you").click();
+  await expect(grid).toContainText("Recommended item");
+  await bar.getByText("All", { exact: true }).click();
+  await expect(grid.locator("article")).toHaveCount(2);
+  expect(await media!.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+test("regular videos show a spinner on stalls and clear it on playback", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  await page.locator("video").dispatchEvent("waiting");
+  await expect(page.getByLabel("Loading video")).toBeVisible();
+  await expect(page.locator(".stage")).not.toContainText("Buffering");
+  await expect(page.locator(".transport")).toBeHidden();
+  await page.locator("video").dispatchEvent("playing");
+  await expect(page.getByLabel("Loading video")).toHaveCount(0);
+  await expect(page.locator(".transport")).toBeVisible();
 });

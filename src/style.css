@@ -1610,12 +1610,14 @@ body:has(.reel) nav button[aria-current] {
   height: 52px;
   font-size: 20px;
 }
-.discussionHead > div {
+.commentSort {
   display: flex;
   gap: 8px;
-  padding: 3px 4px 0;
+  margin: 0 -13px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--hair);
 }
-.discussionHead > div button {
+.commentSort button {
   font-size: 14px;
   font-weight: 600;
   background: var(--soft);
@@ -1623,7 +1625,7 @@ body:has(.reel) nav button[aria-current] {
   min-height: 33px;
   padding: 0 14px;
 }
-.discussionHead [aria-pressed="true"] {
+.commentSort [aria-pressed="true"] {
   background: var(--fg);
   color: var(--bg);
 }
@@ -2202,7 +2204,7 @@ body:has(.cinema) {
     transform: scale(1.13);
   }
 }
-.reel .stage .shortSpinner {
+.watch .stage .mediaSpinner {
   position: absolute;
   inset: 0;
   margin: auto;
@@ -2267,4 +2269,81 @@ body:has(.cinema) {
 }
 .storyFrame:has(img[hidden]) {
   display: none;
+}
+.commentSort {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 2;
+  transition: transform 0.16s ease-out;
+}
+.scrollingDown .commentSort:not(:has(:focus-visible)) {
+  transform: translateY(-100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .commentSort {
+    transition: none;
+  }
+}
+.watchFilters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  z-index: 2;
+  background: var(--bg);
+  border-bottom: 1px solid var(--hair);
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  padding: 8px 12px;
+  margin: 0 0 18px;
+}
+.watchFilters button {
+  flex: none;
+  min-height: 33px;
+  border-radius: 9px;
+  padding: 0 12px;
+  background: var(--soft);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 80vw;
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.watchFilters [aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+}
+.cinema .recommendations {
+  display: none;
+}
+.watch .suggestionsGrid {
+  min-height: 80dvh;
+  align-content: start;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog::backdrop {
+    transition: background-color 0.27s ease-out;
+  }
+  dialog.leaving::backdrop {
+    background-color: transparent;
+  }
+}
+
+.stage:has(.mediaSpinner) .transport {
+  visibility: hidden;
+}
+.discussion footer {
+  position: relative;
+  z-index: 3;
+  background: var(--bg);
+  box-shadow: 0 40px var(--bg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .watch .stage .mediaSpinner {
+    animation: none;
+  }
 }

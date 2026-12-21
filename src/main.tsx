@@ -1,3 +1,4 @@
+import { Thumbnail } from "./thumbnails";
 import { useEffect, useState } from "react";
 import type { Client } from "./browser";
 import type { App } from "./App";
@@ -188,11 +189,7 @@ function Root() {
             .map((v) => (
               <article key={v.id}>
                 <div className="thumb">
-                  <img
-                    loading="lazy"
-                    src={"https://i.ytimg.com/vi/" + v.id + "/hq720.jpg"}
-                    alt=""
-                  />
+                  <Thumbnail id={v.id} short={v.short} />
                 </div>
                 <div className="caption">
                   <strong>{v.title}</strong>

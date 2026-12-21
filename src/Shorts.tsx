@@ -77,10 +77,7 @@ function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
         }
         onClick={() => play(clip, queue)}
       >
-        <Thumbnail
-          id={v.id}
-          alternative={"https://i.ytimg.com/vi/" + v.id + "/frame0.jpg"}
-        />
+        <Thumbnail id={v.id} short />
         {clip.title !== "Short" && <strong>{clip.title}</strong>}
       </button>
       <button

@@ -27,9 +27,11 @@ export function useGestures(
   close: () => void,
   notify: (s: string) => void,
   more: () => void,
+  firstShort: boolean,
   stepShort?: (step: number) => void,
 ) {
   const dock = useRef<HTMLDivElement>(null);
+  const corner = useRef({ right: true, bottom: true });
   const placed = useRef<Position | null>(null);
   const transition = useRef<DOMRect | null>(null);
   const [edge, hide] = useState(0);
@@ -40,9 +42,18 @@ export function useGestures(
     close,
     notify,
     more,
+    firstShort,
     stepShort,
   });
-  callbacks.current = { minimize, expand, close, notify, more, stepShort };
+  callbacks.current = {
+    minimize,
+    expand,
+    close,
+    notify,
+    more,
+    firstShort,
+    stepShort,
+  };
   useLayoutEffect(() => {
     const root = dock.current!,
       video = media.current! as Media,
@@ -61,7 +72,11 @@ export function useGestures(
     const signal = new AbortController();
     const opts = { signal: signal.signal };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let snap: Animation | undefined;
     function bounds() {
+      const safe = getComputedStyle(document.body);
+      const left = 8 + (parseFloat(safe.paddingLeft) || 0);
+      const right = innerWidth - 8 - (parseFloat(safe.paddingRight) || 0);
       const nav =
         document.querySelector("nav")?.getBoundingClientRect().top ??
         innerHeight - 65;
@@ -74,30 +89,36 @@ export function useGestures(
       );
       const max = Math.min(
         480,
-        innerWidth - 20,
+        right - left,
         Math.max(140, ((nav - top - 16) * 16) / 9),
       );
       return {
         max,
+        left,
+        right,
         min: Math.min(max, clamp(innerWidth * 0.48, 156, 230)),
         bottom: nav - 8,
         top,
       };
     }
     function place(pos: Position, live = false) {
-      const { max, min, bottom, top } = bounds();
+      const { max, min, bottom, top, left, right } = bounds();
       const width = clamp(pos.width, min, max);
       const x = pos.edge
         ? pos.edge < 0
-          ? 34 - width
-          : innerWidth - 34
-        : clamp(
-            pos.x,
-            live ? -width * 0.6 : 8,
-            innerWidth - (live ? width * 0.4 : width + 8),
-          );
+          ? left + 26 - width
+          : right - 26
+        : live
+          ? clamp(pos.x, -width * 0.6, innerWidth - width * 0.4)
+          : corner.current.right
+            ? right - width
+            : left;
       const limit = bottom - (width * 9) / 16;
-      const y = clamp(pos.y, top, live ? innerHeight : limit);
+      const y = live
+        ? clamp(pos.y, top, innerHeight)
+        : corner.current.bottom
+          ? limit
+          : top;
       root.style.opacity =
         live && y > limit ? String(Math.max(0.35, 1 - (y - limit) / 160)) : "";
       placed.current = { width, x, y, edge: pos.edge };
@@ -108,29 +129,34 @@ export function useGestures(
     }
     function reset() {
       if (!mini) return;
-      const { min, bottom } = bounds();
-      place(
-        placed.current || {
-          x: innerWidth - min - 10,
-          y: bottom - (min * 9) / 16,
-          width: min,
-          edge: 0,
-        },
-      );
+      snap?.cancel();
+      place(placed.current || { width: bounds().min, x: 0, y: 0, edge: 0 });
     }
     function resize(width: number) {
+      place({ ...placed.current!, width, edge: 0 });
+    }
+    function settle(edge: number) {
       const pos = placed.current!;
-      place({
-        ...pos,
-        width,
-        x: pos.x + (pos.width - width) / 2,
-        y: pos.y + ((pos.width - width) * 9) / 32,
-        edge: 0,
-      });
+      const { left, right, top, bottom } = bounds();
+      corner.current = {
+        right: edge ? edge > 0 : pos.x + pos.width / 2 >= (left + right) / 2,
+        bottom: pos.y + (pos.width * 9) / 32 >= (top + bottom) / 2,
+      };
+      place({ ...pos, edge });
+      const target = placed.current!;
+      const dx = pos.x - target.x,
+        dy = pos.y - target.y;
+      if (!reduced && (dx || dy))
+        snap = root.animate(
+          [
+            { transform: "translate3d(" + dx + "px," + dy + "px,0)" },
+            { transform: "none" },
+          ],
+          { duration: 255, easing: "cubic-bezier(.2,.85,.3,1)" },
+        );
     }
     function restore() {
-      const pos = placed.current!;
-      place({ ...pos, edge: 0 });
+      settle(0);
     }
     function toggleSize() {
       const { min, max } = bounds();
@@ -164,6 +190,12 @@ export function useGestures(
         e.clientY > stage.getBoundingClientRect().bottom - 30
       )
         return;
+      if (mini && snap?.playState === "running") {
+        const rect = root.getBoundingClientRect();
+        snap.cancel();
+        if (!placed.current!.edge)
+          place({ ...placed.current!, x: rect.left, y: rect.top }, true);
+      }
       const point = { x: e.clientX, y: e.clientY };
       points.set(e.pointerId, point);
       if (points.size > 1) {
@@ -243,7 +275,10 @@ export function useGestures(
         place({ ...origin, x: origin.x + dx, y: origin.y + dy, edge: 0 }, true);
       else {
         if (callbacks.current.stepShort) {
-          stage.style.transform = "translateY(" + dy * 0.68 + "px)";
+          stage.style.transform =
+            callbacks.current.firstShort && dy > 0
+              ? ""
+              : "translateY(" + dy * 0.68 + "px)";
           return;
         }
         const scale = 1 - Math.min(0.42, (Math.max(0, dy) / innerHeight) * 0.8);
@@ -278,7 +313,10 @@ export function useGestures(
           const pastBottom = pos.y + (pos.width * 9) / 16 - bounds().bottom;
           if (
             delta > Math.abs(dx) * 1.25 &&
-            (pastBottom > 48 || (delta > 58 && delta / elapsed > 0.8))
+            (pastBottom > 48 ||
+              (delta > 58 &&
+                delta < innerHeight * 0.35 &&
+                delta / elapsed > 0.8))
           ) {
             video.pause();
             if (reduced) {
@@ -309,16 +347,14 @@ export function useGestures(
             );
             return;
           }
-          const flick = Math.abs(dx) > 48 && Math.abs(dx) / elapsed > 0.8;
+
           const side =
             pos.x < -pos.width * 0.24
               ? -1
               : pos.x + pos.width > innerWidth + pos.width * 0.24
                 ? 1
-                : flick
-                  ? Math.sign(dx)
-                  : 0;
-          place({ ...pos, edge: side });
+                : 0;
+          settle(side);
         } else if (!ignore && e.type !== "pointercancel") {
           if (origin.edge) restore();
           else if (tap) {
@@ -389,6 +425,7 @@ export function useGestures(
     return () => {
       video.classList.remove("zoomFill");
       signal.abort();
+      snap?.cancel();
       release();
       clearTimeout(tap);
       stage.style.removeProperty("transform");
