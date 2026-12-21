@@ -19,6 +19,7 @@ export function useSheetGesture(
       started = 0,
       active = false,
       closing = false;
+    let fromHeader = false;
     let velocity = 0,
       lastMove = 0;
     let animation: Animation | undefined,
@@ -104,11 +105,8 @@ export function useSheetGesture(
         )
           return;
         const scroll = target.closest(".commentList") ?? dialog;
-        if (
-          !target.closest(".sheet > header,.discussionHead") &&
-          scroll.scrollTop > 0
-        )
-          return;
+        fromHeader = !!target.closest(".sheet > header,.discussionHead");
+        if (!fromHeader && scroll.scrollTop > 0) return;
         start = e.touches[0];
         lastMove = started = performance.now();
         velocity = 0;
@@ -151,7 +149,10 @@ export function useSheetGesture(
       "touchmove",
       (e) => {
         if (!start) return;
-        if (e.touches.length !== 1 || !e.cancelable) return finish(true);
+        // The pinned header already disables panning via touch-action.
+        // During momentum scrolling a touchmove may be noncancelable.
+        if (e.touches.length !== 1 || (!fromHeader && !e.cancelable))
+          return finish(true);
         move(e.touches[0], e);
       },
       { signal, passive: false },
