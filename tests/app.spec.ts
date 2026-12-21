@@ -3052,9 +3052,9 @@ test("playback by release shows local frame and buffering totals alongside an ea
   await page.getByLabel("Settings", { exact: true }).click();
   await page.getByText("Playback by release", { exact: true }).click();
   const totals = page.locator(".releaseStats");
-  await expect(totals).toContainText("3 / 500 frames dropped");
-  await expect(totals).toContainText("600 ms average startup");
-  await expect(totals).toContainText("50% image hits");
+  await expect(totals.locator("section").first()).toContainText("3 / 500");
+  await expect(totals.locator("section").last()).toContainText("600 ms");
+  await expect(totals.locator("section").last()).toContainText("50%");
 });
 
 test("feed lookahead reverses with scroll direction", async ({ page }) => {

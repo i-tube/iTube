@@ -2769,8 +2769,23 @@ body > .movingPoster canvas {
   font-weight: 600;
   cursor: pointer;
 }
-.releaseStats p {
+.releaseStats section {
   margin: 12px 0 0;
   border-top: 1px solid var(--hair);
   padding-top: 10px;
+}
+
+.releaseStats dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+}
+.releaseStats dt {
+  color: var(--dim);
+}
+.releaseStats dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 500;
 }

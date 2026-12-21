@@ -1119,33 +1119,46 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             <details className="releaseStats">
               <summary>Playback by release</summary>
               <small>
-                On this device · up to five versions. Includes completed player
-                sessions. Startup uses the first frame or playing event. Image
-                hits count iTube lookups during playback.
+                Saved on this device for up to five versions. Close the player
+                to include a session.
               </small>
               {!releaseStats.length && (
                 <p>Open a video and return to the feed to see measurements.</p>
               )}
               {releaseStats.map((r) => (
-                <p key={r.version}>
+                <section key={r.version}>
                   <strong>
-                    v{r.version} · {r.plays} plays
+                    v{r.version} · {r.plays} {r.plays === 1 ? "play" : "plays"}
                   </strong>
-                  <br />
-                  {Math.round(r.start / r.plays)} ms average startup ·{" "}
-                  {r.prepared} prepared · {r.reused} players reused
-                  <br />
-                  {r.stalls} waits · {(r.wait / 1000).toFixed(1)} s buffering ·{" "}
-                  {r.seconds >= 10
-                    ? ((60 * r.stalls) / r.seconds).toFixed(1)
-                    : "—"}{" "}
-                  waits/min
-                  <br />
-                  {r.frames ? r.dropped + " / " + r.frames : "—"} frames dropped
-                  ·{" "}
-                  {r.images ? Math.round((100 * r.hits) / r.images) + "%" : "—"}{" "}
-                  image hits
-                </p>
+                  <dl>
+                    <dt>Average startup</dt>
+                    <dd>{Math.round(r.start / r.plays)} ms</dd>
+                    <dt>Prepared streams</dt>
+                    <dd>
+                      {r.prepared} / {r.plays}
+                    </dd>
+                    <dt>Players reused</dt>
+                    <dd>
+                      {r.reused} / {r.plays}
+                    </dd>
+                    <dt>Buffering</dt>
+                    <dd>{(r.wait / 1000).toFixed(1)} s</dd>
+                    <dt>Waits per minute</dt>
+                    <dd>
+                      {r.seconds >= 10
+                        ? ((60 * r.stalls) / r.seconds).toFixed(1)
+                        : "—"}
+                    </dd>
+                    <dt>Frames dropped</dt>
+                    <dd>{r.frames ? r.dropped + " / " + r.frames : "—"}</dd>
+                    <dt>Image cache hits</dt>
+                    <dd>
+                      {r.images
+                        ? Math.round((100 * r.hits) / r.images) + "%"
+                        : "—"}
+                    </dd>
+                  </dl>
+                </section>
               ))}
             </details>
             <label className="row">
