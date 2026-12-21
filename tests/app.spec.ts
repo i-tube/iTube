@@ -207,7 +207,12 @@ for (const mode of ["clipboard blocked", "popup blocked", "normal"]) {
 }
 
 import type { Page } from "@playwright/test";
-async function fixture(page: Page, mode: string, advanced = false) {
+async function fixture(
+  page: Page,
+  mode: string,
+  advanced = false,
+  preview = "Intro 0:34",
+) {
   await page.addInitScript((mode) => {
     sessionStorage.setItem(
       "itube-session",
@@ -401,7 +406,7 @@ async function fixture(page: Page, mode: string, advanced = false) {
             },
           ],
           commentsEntryPointRenderer: {
-            contentText: { simpleText: "Intro 0:34" },
+            contentText: preview ? { simpleText: preview } : undefined,
             commentCount: {
               simpleText: "2K",
               accessibility: { accessibilityData: { label: "2,110 comments" } },
@@ -1266,7 +1271,10 @@ test("discussion stays below the player with pinned controls, reply previews, so
   page,
 }) => {
   await fixture(page, "Off");
-  await page.locator(".preview").click();
+  await expect(page.locator(".commentCard")).toHaveCount(1);
+  await expect(page.locator(".commentCard")).toContainText("Intro 0:34");
+  await expect(page.locator(".prompt")).toHaveCount(0);
+  await page.locator(".excerpt").click();
   const panel = page.getByRole("dialog", { name: "Comments" });
   await expect(panel.getByText("Pinned by creator")).toBeVisible();
   const dock = await page.locator(".dock").boundingBox();
@@ -1305,7 +1313,8 @@ test("discussion stays below the player with pinned controls, reply previews, so
 test("comment card opens a focused draft and sends only on explicit Post", async ({
   page,
 }) => {
-  const { stats } = await fixture(page, "Off");
+  const { stats } = await fixture(page, "Off", false, "");
+  await expect(page.locator(".commentCard")).toHaveCount(1);
   await expect(page.locator(".preview")).toContainText("2,110");
   await page.getByText("Comment…", { exact: true }).click();
   const input = page.getByRole("textbox", { name: "Comment" });

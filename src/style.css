@@ -1820,33 +1820,18 @@ body:has(.reel) nav button[aria-current] {
   font-size: 13px;
   color: var(--dim);
 }
-.previews {
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
-  margin: 10px -14px 0;
-  padding: 0 12px;
-  scroll-padding: 12px;
-  scrollbar-width: none;
-  scroll-snap-type: x mandatory;
-}
 .commentCard {
-  flex: 0 0 96%;
+  margin-top: 10px;
   background: light-dark(#f2f2f2, #1b1b1b);
   border-radius: 14px;
   padding: 8px 12px;
   text-align: left;
-  scroll-snap-align: start;
-}
-.commentCard:only-child {
-  flex-basis: 100%;
 }
 .commentCard .preview {
   min-height: 26px;
   font-size: 14px;
 }
-.commentCard .preview span,
-.excerpt span {
+.commentCard .preview span:not(.excerpt) {
   color: var(--dim);
   font-size: 13px;
   font-weight: 400;
@@ -1871,10 +1856,7 @@ body:has(.reel) nav button[aria-current] {
   font-size: 13px;
 }
 .excerpt {
-  display: block;
-  font-size: 14px;
-}
-.excerpt div {
+  font-weight: 400;
   margin-top: 8px;
   font-size: 13px;
   overflow: hidden;
