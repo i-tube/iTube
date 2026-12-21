@@ -528,6 +528,13 @@ body:has(dialog[open]) {
   max-width: 96vw;
   white-space: nowrap;
 }
+.updatePrompt {
+  padding: 2px 6px;
+}
+.updatePrompt button {
+  color: inherit;
+  padding: 0 12px;
+}
 .welcome {
   max-width: 440px;
   padding: calc(13dvh + var(--safe)) 25px 0;

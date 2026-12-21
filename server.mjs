@@ -12,6 +12,7 @@ const mime = {
   ".svg": "image/svg+xml",
   ".webmanifest": "application/manifest+json",
 };
+const version = await readFile("dist/version", "utf8");
 const files = new Map();
 for (const name of await readdir("dist", { recursive: true })) {
   const type = mime[extname(name)];
@@ -217,6 +218,7 @@ createServer(async (req, res) => {
   try {
     const path = req.url.split("?", 1)[0];
     if (path === "/relay" && req.url === path) return await relay(req, res);
+    if (path === "/") res.setHeader("X-iTube-Version", version);
     const file = files.get(path === "/" ? "/index.html" : path);
     if (!file || !["GET", "HEAD"].includes(req.method))
       return res.writeHead(404).end();

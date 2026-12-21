@@ -212,6 +212,7 @@ async function fixture(
   mode: string,
   advanced = false,
   preview = "Intro 0:34",
+  openVideo = true,
 ) {
   await page.addInitScript((mode) => {
     sessionStorage.setItem(
@@ -469,9 +470,10 @@ async function fixture(
   await page.goto("/");
   await expect(page.locator("article")).toHaveCount(2);
   expect(stats.more).toBe(1);
-  await page.getByText("Ocean sunset").click();
+  if (openVideo) await page.getByText("Ocean sunset").click();
   const video = page.locator("video");
-  await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+  if (openVideo)
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
   if (mode !== "Off") {
     await page.getByLabel("Playback settings").click();
     await expect(
@@ -1858,3 +1860,90 @@ for (const feedback of ["vibrate", "switch"]) {
     },
   );
 }
+
+test("a resumed feed can defer an update, then reload past the shell from Settings", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.getByLabel("Settings").click();
+  await page.getByText("Check for updates", { exact: true }).click();
+  await expect(page.getByText("Up to date", { exact: true })).toBeVisible();
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.route("**/?check-update", (r) =>
+    r.fulfill({ headers: { "X-iTube-Version": "99.10.0" } }),
+  );
+  await page.evaluate(() => {
+    const now = Date.now();
+    Date.now = () => now + 90000;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const button = page.getByRole("button", { name: "Reload for iTube 99.10.0" });
+  await expect(button).toBeVisible();
+  await page.getByLabel("Later").click();
+  await expect(button).toHaveCount(0);
+  await page.getByLabel("Settings").click();
+  await page.evaluate(() => localStorage.setItem("test-retain", "yes"));
+  const navigation = page.waitForRequest("**/?update=99.10.0");
+  await button.click();
+  await navigation;
+  await page.waitForLoadState("domcontentloaded");
+  await expect(page.getByText("Ocean sunset")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("test-retain"))).toBe(
+    "yes",
+  );
+  await expect(page).toHaveURL("/");
+});
+
+test("watch details keep the image from the tapped card and updates leave playback alone", async ({
+  page,
+}) => {
+  await page.route("**/?check-update", (r) =>
+    r.fulfill({ headers: { "X-iTube-Version": "99.0.0" } }),
+  );
+  await fixture(page, "Off", false, "", false);
+  const feedLogo = "https://yt3.ggpht.com/feed";
+  await page.route("https://yt3.ggpht.com/**", (r) =>
+    r.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88"/>',
+    }),
+  );
+  await page.route("**/relay", (r) => {
+    const { url } = r.request().postDataJSON();
+    if (!url.includes("/next")) return r.fallback();
+    return r.fulfill({
+      json: {
+        videoMetadataRenderer: {
+          owner: {
+            videoOwnerRenderer: {
+              title: { simpleText: "Full name" },
+              thumbnail: {
+                thumbnails: [{ url: "https://yt3.ggpht.com/changed" }],
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+  await page.evaluate(
+    (url) =>
+      localStorage.setItem(
+        "itube:logo:abcdefghijk",
+        JSON.stringify({ url, expires: Date.now() + 60000 }),
+      ),
+    feedLogo,
+  );
+  await page.reload();
+  await expect(page.locator("article .meta img").first()).toHaveAttribute(
+    "src",
+    feedLogo,
+  );
+  await page.getByText("Ocean sunset").click();
+  await expect(page.locator(".title small b")).toHaveText("Full name");
+  await expect(page.locator(".tools .author img")).toHaveAttribute(
+    "src",
+    feedLogo,
+  );
+  await expect(page.locator(".updatePrompt")).toHaveCount(0);
+});

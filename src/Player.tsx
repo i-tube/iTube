@@ -1,3 +1,4 @@
+import { version } from "../package.json";
 import { cachedLogo } from "./logos";
 import { Recommendations } from "./Recommendations";
 import { thumbnails, placeholder } from "./thumbnails";
@@ -234,7 +235,13 @@ export function Player({
   const v = {
     ...item,
     by: details?.by || item.by,
-    avatar: details?.avatar || item.avatar || feedLogo,
+    // Keep the decoded feed image even if /next supplies a resized URL.
+    // Upgrade a single avatar when the watch response reveals collaborators.
+    avatar:
+      Array.isArray(details?.avatar) &&
+      (!Array.isArray(feedLogo) || details.avatar.length > feedLogo.length)
+        ? details.avatar
+        : feedLogo || details?.avatar,
     channel: details?.channel || item.channel,
     title: alt.title || details?.title || item.title,
   };
@@ -1505,6 +1512,7 @@ export function Player({
               <SkipPreferences />
               <small>{lookup}</small>
               <h2>Playback diagnostics</h2>
+              <small>iTube {version}</small>
               <p>
                 {stats.engine} · Direct from Google
                 <br />

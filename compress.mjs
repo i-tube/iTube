@@ -3,6 +3,8 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { brotliCompressSync, gzipSync, constants } from "node:zlib";
 
 import { createHash } from "node:crypto";
+const { version } = JSON.parse(await readFile("package.json", "utf8"));
+await writeFile("dist/version", version);
 const files = [
   "/",
   "/icon.svg",
