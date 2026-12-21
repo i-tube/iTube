@@ -1,3 +1,4 @@
+import { freshRecommendations } from "./refresh";
 import { HomeRows, mergeRows, useHomeHeader } from "./HomeRows";
 import { CompareFeeds, refreshHome } from "./CompareFeeds";
 import { Save } from "./Save";
@@ -292,7 +293,7 @@ function Feed({
               ?.topics?.find(([name]) => name === route.selection)
           : undefined;
       if (tab === "Home" && route.selection && !topic) throw Error();
-      const next =
+      let next =
         home && page && !prev
           ? await refreshHome(user, () => seq === current.current)
           : await browse(
@@ -303,6 +304,13 @@ function Feed({
               route.selection,
               prev?.client ?? (topic ? cache.get("Home/")?.client : undefined),
             );
+      if (home && page && !prev && !background && filter === "All")
+        next = await freshRecommendations(
+          user,
+          page,
+          next,
+          () => seq === current.current,
+        );
       if (prev) {
         next.links = [
           ...new Map(
@@ -707,6 +715,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   useLayoutEffect(attachHistory, []);
   const [video, watch] = useState<Video>();
   const selectedAt = useRef(0);
+  const [lookupOnly, limitData] = useState(() => read("lookupOnly", false));
   const [prepare, setPrepare] = useState(() => read("prepare", true));
   const [previewHistory, syncPreviews] = useState(() =>
     read("previewHistory", false),
@@ -1457,6 +1466,24 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               supported. Uses extra data. Skipped when the browser signals
               Save-Data.
             </small>
+            <label className="row">
+              Limit preload data
+              <input
+                type="checkbox"
+                role="switch"
+                disabled={!prepare}
+                checked={lookupOnly}
+                onChange={(e) => {
+                  limitData(e.target.checked);
+                  store("lookupOnly", e.target.checked);
+                }}
+              />
+            </label>
+            <small>
+              Skip buffering the next Short. Use this on iPhone when Safari
+              cannot identify cellular data. Feed previews have a separate
+              switch.
+            </small>
             <details className="releaseStats">
               <summary>Playback by release</summary>
               <small>
@@ -1474,6 +1501,20 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   <dl>
                     <dt>Average startup</dt>
                     <dd>{Math.round(r.start / r.plays)} ms</dd>
+                    {r.mounts > 0 && (
+                      <>
+                        <dt>Selection to player</dt>
+                        <dd>{Math.round(r.mount / r.mounts)} ms</dd>
+                        <dt>Stream recoveries</dt>
+                        <dd>{r.recoveries}</dd>
+                      </>
+                    )}
+                    {r.shorts > 0 && (
+                      <>
+                        <dt>Shorts startup</dt>
+                        <dd>{Math.round(r.shortStart / r.shorts)} ms</dd>
+                      </>
+                    )}
                     <dt>Prepared streams</dt>
                     <dd>
                       {r.prepared} / {r.plays}
@@ -1558,6 +1599,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                         k.startsWith("itube:") &&
                         ![
                           "itube:prepare",
+                          "itube:lookupOnly",
                           "itube:previews",
                           "itube:skip",
                           "itube:rules",

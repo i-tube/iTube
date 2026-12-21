@@ -1,0 +1,88 @@
+import { browse, type Client, type Page } from "./browser";
+
+// Session-local only. Remember recent page heads so consecutive pulls don't
+// bounce between YouTube's repeated first page and the same continuation.
+const recent = new WeakMap<Client, Set<string>>();
+export async function freshRecommendations(
+  user: Client,
+  previous: Page,
+  first: Page,
+  active: () => boolean,
+) {
+  const seen = new Set(recent.get(user));
+  for (const v of previous.items) seen.add(v.id);
+  const videos = (page: Page) => page.items.filter((v) => !v.short);
+  if (previous.client && previous.client !== first.client) return first;
+  const head = videos(first).slice(0, 3);
+  if (!head.length || !head.every((v) => seen.has(v.id))) return first;
+  const earlier = videos(previous);
+  if (
+    videos(first).length < 5 &&
+    !head.every((v, i) => earlier[i]?.id === v.id) &&
+    !recent.has(user)
+  )
+    return first;
+  const pages = [first];
+  const tokens = new Set<string>();
+  // Repeated pulls should advance past the last batch, even when the
+  // server returns the same start token every time. Never persist tokens.
+  let page =
+    recent.has(user) && previous.client === first.client && previous.token
+      ? { ...first, token: previous.token }
+      : first;
+  for (let i = 0; i < 2 && !videos(page).some((v) => !seen.has(v.id)); i++) {
+    if (!page.token || tokens.has(page.token) || !active()) break;
+    tokens.add(page.token);
+    try {
+      page = await browse(user, "Home", "", page.token, "All", first.client);
+    } catch {
+      if (i === 0 && first.token && first.token !== page.token) {
+        page = first;
+        continue;
+      }
+      break;
+    }
+    pages.push(page);
+  }
+  if (!active()) return first;
+  if (!videos(page).some((v) => !seen.has(v.id))) {
+    // Don't bounce back to the original batch on the next pull. Keep
+    // genuinely changed shelves and non-video cards from the new response.
+    if (
+      recent.has(user) &&
+      previous.layout &&
+      first.items.every((v) => seen.has(v.id)) &&
+      first.layout?.every(
+        (row) =>
+          row.kind === "shorts" ||
+          row.kind === "video" ||
+          previous.layout?.some((r) => r.kind === row.kind && r.id === row.id),
+      )
+    ) {
+      return { ...previous, fetchedAt: first.fetchedAt, topics: first.topics };
+    }
+    return first;
+  }
+  const items = new Map<string, Page["items"][number]>();
+  const layout = pages.flatMap((p) => p.layout || []);
+  for (const p of pages)
+    for (const v of p.items) if (!items.has(v.id)) items.set(v.id, v);
+  // Keep the relative order and shelf boundaries of the new results.
+  const fresh = layout.flatMap((row): typeof layout => {
+    if (row.kind === "video") return seen.has(row.id) ? [] : [row];
+    if (row.kind === "shorts")
+      return [{ ...row, ids: row.ids.filter((id) => !seen.has(id)) }];
+    return previous.layout?.some((r) => r.kind === row.kind && r.id === row.id)
+      ? []
+      : [row];
+  });
+  recent.set(user, new Set([...seen].slice(-300)));
+  return {
+    ...first,
+    token: tokens.has(page.token) ? "" : page.token,
+    items: [...items.values()].sort(
+      (a, b) => Number(seen.has(a.id)) - Number(seen.has(b.id)),
+    ),
+    layout: [...fresh, ...layout],
+  };
+}

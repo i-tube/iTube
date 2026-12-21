@@ -25,6 +25,11 @@ export function offer(id: string, slot: WarmVideo) {
     slot.video.load();
   };
 }
+export function readyShort(id: string) {
+  const slot = offers.get(id);
+  if (slot?.kind === "short" && !slot.video.error && slot.video.readyState >= 2)
+    return slot.video;
+}
 export function take(id: string, kind: WarmVideo["kind"]) {
   const slot = offers.get(id);
   if (

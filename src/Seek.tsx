@@ -214,7 +214,10 @@ export function Timeline({
     const previous = from.time;
     from.time = Math.max(
       0,
-      Math.min(length, from.time + delta * (fine ? 0.1 : 1)),
+      Math.min(
+        length,
+        from.time + delta * (fine ? Math.min(0.1, 60 / length) : 1),
+      ),
     );
     from.x = e.clientX;
     if (
@@ -229,14 +232,41 @@ export function Timeline({
     show({ time: from.time, fine });
   }
   const highlight = marks.highlight;
+  const strip = preview?.fine && board;
+  const spacing = board
+    ? board.interval > 0
+      ? board.interval / 1000
+      : length / board.thumbnail_count
+    : 0;
   return (
     <div className="timeline">
       {preview && (
         <div
           className="scrub"
-          style={{ left: "clamp(82px," + pct(display) + ",100% - 82px)" }}
+          style={{
+            left: strip
+              ? "50%"
+              : "clamp(82px," + pct(display) + ",100% - 82px)",
+          }}
         >
-          {board && <Frame board={board} time={display} length={length} />}
+          {strip ? (
+            <div className="storyStrip">
+              {[-1, 0, 1].map((n) => (
+                <div key={n}>
+                  {display + n * spacing >= 0 &&
+                    display + n * spacing <= length && (
+                      <Frame
+                        board={strip}
+                        time={display + n * spacing}
+                        length={length}
+                      />
+                    )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            board && <Frame board={board} time={display} length={length} />
+          )}
           <strong>
             {clock(display)}
             {preview.fine ? " · Fine" : ""}

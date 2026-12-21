@@ -1584,6 +1584,7 @@ test("dragging previews frames, fine seeks and commits once on release", async (
   );
   await page.mouse.move(r.x + r.width * 0.75, y - 55);
   await expect(page.locator(".scrub")).toContainText("1:45 · Fine");
+  await expect(page.locator(".storyStrip img")).toHaveCount(3);
   await expect(page.locator("video")).toHaveJSProperty("currentTime", 10);
   await page.mouse.up();
   await expect(page.locator("video")).toHaveJSProperty("currentTime", 105);
@@ -2264,7 +2265,7 @@ test("data saving prevents speculation without blocking playback", async ({
   expect(ids).toHaveLength(1);
 });
 
-for (const mode of ["stall", "offline", "expired"])
+for (const mode of ["stall", "offline", "expired", "silent"])
   test("position survives recovery · " + mode + "", async ({ page }) => {
     await page.clock.install();
     const ids = lookups(page);
@@ -2279,7 +2280,9 @@ for (const mode of ["stall", "offline", "expired"])
         });
         dispatchEvent(new Event(value ? "online" : "offline"));
       }, value);
-    if (mode === "stall") {
+    if (mode === "silent") {
+      await page.clock.runFor(12500);
+    } else if (mode === "stall") {
       await video.dispatchEvent("waiting");
       await page.clock.fastForward(8100);
     } else if (mode === "expired") {
@@ -2464,7 +2467,7 @@ for (const reduced of [true, false])
         }).observe(document.body, { childList: true });
       });
       await page.getByText("Ocean sunset").click();
-      const canvas = page.locator(".ambient canvas");
+      const canvas = page.locator(".ambient canvas").first();
       await expect(canvas).toBeAttached();
       if (!reduced) await expect(canvas).toHaveAttribute("data-active", "true");
       else await expect(canvas).not.toHaveAttribute("data-active", "true");
@@ -3099,6 +3102,9 @@ test("playback by release shows local frame and buffering totals alongside an ea
   await page.getByLabel("Settings", { exact: true }).click();
   await page.getByText("Playback by release", { exact: true }).click();
   const totals = page.locator(".releaseStats");
+  await expect(totals.locator("section").first()).toContainText(
+    "Selection to player",
+  );
   await expect(totals.locator("section").first()).toContainText("3 / 500");
   await expect(totals.locator("section").last()).toContainText("600 ms");
   await expect(totals.locator("section").last()).toContainText("50%");
@@ -3521,6 +3527,10 @@ for (const signedIn of [true, false])
         });
       });
       const refresh = page.getByLabel("Refresh", { exact: true });
+      await page.getByLabel("Settings", { exact: true }).click();
+      await page.getByText("Compare Home feeds", { exact: true }).click();
+      await expect(page.locator(".feedComparison")).toBeVisible();
+      await page.getByLabel("Close", { exact: true }).click();
       await refresh.click();
       await expect(
         page
@@ -3529,14 +3539,86 @@ for (const signedIn of [true, false])
           })
           .first(),
       ).toBeVisible();
-      expect(clients).toEqual(["TVHTML5", "MWEB"]);
+      expect(clients).toEqual([
+        "TVHTML5",
+        "MWEB",
+        signedIn ? "MWEB" : "TVHTML5",
+      ]);
       failed = true;
       await refresh.click();
       await expect
         .poll(() => clients.join(","))
-        .toBe(signedIn ? "TVHTML5,MWEB,MWEB,TVHTML5" : "TVHTML5,MWEB,TVHTML5");
+        .toBe(
+          signedIn
+            ? "TVHTML5,MWEB,MWEB,MWEB,TVHTML5"
+            : "TVHTML5,MWEB,TVHTML5,TVHTML5,TVHTML5",
+        );
       await expect(
         page.getByText("TVHTML5 item 0", { exact: true }).first(),
       ).toBeVisible();
     },
   );
+
+test("repeat Home refresh uses TV continuations without reshuffling new videos or cycling", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const calls: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (!url.includes("/browse")) return r.fallback();
+    const req = JSON.parse(body);
+    expect(req.context.client.clientName).toBe("TVHTML5");
+    const token = req.continuation || "root";
+    calls.push(token);
+    const names =
+      token === "root" ? "ABCDEFG" : token === "one" ? "BHI" : "JIK";
+    return r.fulfill({
+      json: {
+        responseContext: { mainAppWebResponseContext: { loggedOut: false } },
+        contents: names.split("").map((n) => ({
+          videoRenderer: {
+            title: { simpleText: n },
+            videoId: n.padEnd(11, "0"),
+          },
+        })),
+        continuations: [
+          {
+            nextContinuationData: {
+              continuation: token === "root" ? "one" : "two",
+            },
+          },
+        ],
+      },
+    });
+  });
+  for (const order of ["ABCDEFG", "HIABCDEFG", "JKABCDEFGI"]) {
+    await page.getByLabel("Refresh", { exact: true }).click();
+    await expect(page.locator("article .caption")).toHaveText(order.split(""));
+  }
+  expect(calls).toEqual(["root", "root", "one", "root", "two"]);
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(
+    page.getByText("No new recommendations right now."),
+  ).toBeVisible();
+  await expect(page.locator("article .caption")).toHaveText(
+    "JKABCDEFGI".split(""),
+  );
+});
+test("autoplay prepares one stream near the end and respects the preload limit", async ({
+  page,
+}) => {
+  const ids = lookups(page);
+  const { tick } = await fixture(page, "Off");
+  await page.getByLabel("Autoplay next video").dispatchEvent("click");
+  await tick(120);
+  expect(ids).toHaveLength(1);
+  await page.evaluate(() => localStorage.setItem("itube:lookupOnly", "true"));
+  await tick(181);
+  expect(ids).toHaveLength(1);
+  await page.evaluate(() => localStorage.removeItem("itube:lookupOnly"));
+  await tick(182);
+  await tick(190);
+  await expect.poll(() => ids.length).toBe(2);
+  expect(ids[1]).not.toBe(ids[0]);
+});
