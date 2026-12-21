@@ -154,14 +154,16 @@ export const connection = (navigator as Navigator & { connection?: Link })
 type Stream = Awaited<ReturnType<typeof direct>> & { apiMs: number };
 type Entry = { expires: number; stream: Promise<Stream> };
 const prepared = new Map<string, Entry>();
-export function canPrepare() {
+export function canLoadAhead() {
   return (
     !document.hidden &&
     navigator.onLine !== false &&
     !connection?.saveData &&
-    !["slow-2g", "2g"].includes(connection?.effectiveType || "") &&
-    localStorage.getItem("itube:prepare") !== "false"
+    !["slow-2g", "2g"].includes(connection?.effectiveType || "")
   );
+}
+export function canPrepare() {
+  return canLoadAhead() && localStorage.getItem("itube:prepare") !== "false";
 }
 export function clearPrepared() {
   prepared.clear();

@@ -2521,3 +2521,165 @@ test("a noncancelable move on the pinned sheet header still dismisses after a sc
   });
   await expect(dialog).toHaveCount(0);
 });
+
+test("feed playback waits for one visible card, mutes each new preview and suspends in background", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 575 });
+  const ids = lookups(page);
+  await page.clock.install();
+  await fixture(page, "Off", false, "", false);
+  const clip = page.locator(".feedPlayback video");
+  await page.clock.fastForward(400);
+  await expect(clip).toHaveCount(0);
+  await page.clock.fastForward(850);
+  await expect(clip).toHaveAttribute("data-stream", /googlevideo/);
+  expect(ids).toEqual(["abcdefghijk"]);
+  await expect(clip).toHaveJSProperty("playsInline", true);
+  await expect(clip).toHaveJSProperty("muted", true);
+  await page.getByLabel("Unmute preview").click();
+  await expect(clip).toHaveJSProperty("muted", false);
+  await page.evaluate(() => scrollTo(0, 245));
+  await expect(clip).toHaveCount(0);
+  await page.clock.fastForward(1000);
+  await expect(clip).toHaveAttribute("data-stream", /googlevideo/);
+  await expect(clip).toHaveJSProperty("muted", true);
+  expect(ids).toEqual(["abcdefghijk", "12345678901"]);
+  const hide = (value: boolean) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, "hidden", { value, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, value);
+  await hide(true);
+  await page.clock.fastForward(2000);
+  await expect(clip).toHaveCount(0);
+  await hide(false);
+  await expect(clip).toHaveCount(1);
+});
+
+test("feed playback offers captions and seeking, transfers position, never writes preview history", async ({
+  page,
+}) => {
+  const ids = lookups(page);
+  const { tick, stats } = await fixture(page, "Off", false, "", false);
+  const clip = page.locator(".feedPlayback.ready video");
+  await expect(clip).toBeVisible();
+  const id = ids[0];
+  await clip.evaluate((v: HTMLVideoElement) => {
+    v.addTextTrack("captions", "English", "en");
+    v.dispatchEvent(new Event("loadedmetadata"));
+  });
+  const cc = page.getByLabel("Preview captions");
+  await expect(cc).toHaveAttribute("aria-pressed", "true");
+  await cc.click();
+  await expect
+    .poll(() => clip.evaluate((v: HTMLVideoElement) => v.textTracks[0].mode))
+    .toBe("disabled");
+  for (let n = 1; n < 14; n++) await tick(n);
+  expect(stats.writes).toBe(0);
+  expect(
+    await page.evaluate((id) => localStorage.getItem("itube:pos:" + id), id),
+  ).toBeNull();
+  const seek = page.getByLabel("Seek preview");
+  await seek.evaluate((el: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(el, "4.5");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(clip).toHaveJSProperty("currentTime", 4.5);
+  await page.locator('[data-prepare="' + id + '"] .thumb').click();
+  await expect(clip).toHaveCount(0);
+  const watch = page.locator(".watch video");
+  await expect(watch).toHaveAttribute("data-stream", /googlevideo/);
+  await watch.dispatchEvent("loadedmetadata");
+  await expect(watch).toHaveJSProperty("currentTime", 4.5);
+  expect(ids).toEqual([id]);
+  await page.getByLabel("Minimize").click();
+  await expect(page.locator(".mini video")).toHaveCount(1);
+  await page.waitForTimeout(1000);
+  await expect(page.locator("video")).toHaveCount(1);
+});
+
+test("feed playback toggle persists and comments suppress previews", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const clip = page.locator(".feedPlayback.ready video");
+  await expect(clip).toBeVisible();
+  await page.getByLabel("Open comments").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(clip).toHaveCount(0);
+  await page.getByLabel("Close", { exact: true }).click();
+  await expect(clip).toBeVisible();
+  await page.getByLabel("Settings").click();
+  await expect(clip).toHaveCount(0);
+  const toggle = page.getByRole("switch", { name: "Playback in feeds" });
+  await toggle.uncheck();
+  await page.reload();
+  await page.getByLabel("Settings").click();
+  await expect(toggle).not.toBeChecked();
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.waitForTimeout(1100);
+  await expect(page.locator("video")).toHaveCount(0);
+});
+
+test("feed playback is silent on autoplay rejection and watch remains available", async ({
+  page,
+}) => {
+  const ids = lookups(page);
+  await fixture(page, "Off", false, "", false);
+  await page.evaluate(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = async function () {
+      if (this.closest(".feedPlayback")) {
+        document.body.dataset.blocked = "yes";
+        throw new DOMException("blocked", "NotAllowedError");
+      }
+      return play.call(this);
+    };
+  });
+  await expect(page.locator("body")).toHaveAttribute("data-blocked", "yes");
+  await expect(page.locator("video,.toast,.failure")).toHaveCount(0);
+  await page.locator('[data-prepare="' + ids[0] + '"]').click();
+  await expect(page.locator(".watch video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+});
+
+test("feed playback is available on search results and excluded from subscriptions", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("/search"))
+      return r.fallback();
+    return r.fulfill({
+      json: {
+        contents: [
+          {
+            videoRenderer: {
+              title: { simpleText: "Search match" },
+              videoId: "zyxwvutsrqp",
+            },
+          },
+        ],
+      },
+    });
+  });
+  await page.getByLabel("Search", { exact: true }).click();
+  await page.getByLabel("Search YouTube").fill("demo");
+  await page.getByLabel("Submit search").click();
+  await expect(
+    page
+      .locator("article")
+      .filter({ hasText: "Search match" })
+      .locator(".feedPlayback.ready"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Subscriptions" }).click();
+  await expect(page.getByText("Ocean sunset")).toBeVisible();
+  await page.waitForTimeout(1050);
+  await expect(page.locator(".feedPlayback")).toHaveCount(0);
+});

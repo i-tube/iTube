@@ -1,3 +1,4 @@
+import { FeedPlayback } from "./FeedPlayback";
 import { fromCard } from "./motion";
 import { prepareSelection } from "./playback";
 import { Thumbnail } from "./thumbnails";
@@ -55,7 +56,7 @@ export function progress(v: Video) {
 }
 export const Context = createContext<{
   user: Client;
-  play: (v: Video, list?: Page) => void;
+  play: (v: Video, list?: Page, previewTime?: number) => void;
   menu: (v: Video) => void;
   channel: (v: Video) => void;
   saved: Video[];
@@ -103,7 +104,14 @@ export function Avatar({ name, url }: { name: string; url?: Logo }) {
     </span>
   );
 }
-export function Card({ video: v }: { video: Video }) {
+export function Card({
+  video: v,
+  preview,
+}: {
+  video: Video;
+  preview?: boolean;
+}) {
+  const media = useRef<HTMLVideoElement>(null);
   const {
     play,
     menu,
@@ -187,10 +195,16 @@ export function Card({ video: v }: { video: Video }) {
         }}
         onClick={(e) => {
           fromCard(v.id, e.currentTarget);
-          play(!v.avatar && logo ? { ...v, avatar: logo } : v);
+          const time = media.current?.closest(".ready")
+            ? media.current.currentTime
+            : undefined;
+          play(!v.avatar && logo ? { ...v, avatar: logo } : v, undefined, time);
         }}
       >
-        <div className="thumb">
+        <div
+          className="thumb"
+          data-preview={!v.short && !v.live ? v.id : undefined}
+        >
           <Thumbnail id={v.id} short={v.short} alternative={alt.image} />
           {v.short && <b className="shortTag">Shorts</b>}
           {(v.live || v.duration) && (
@@ -204,6 +218,7 @@ export function Card({ video: v }: { video: Video }) {
           <strong>{alt.title || v.title}</strong>
         </div>
       </button>
+      {preview && <FeedPlayback item={v} media={media} progress={pct} />}
       <div className="meta">
         <button
           aria-label={"Channel " + v.by}

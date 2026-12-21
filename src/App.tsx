@@ -1,3 +1,4 @@
+import { usePreviewTarget } from "./FeedPlayback";
 import {
   begin,
   attachHistory,
@@ -188,12 +189,14 @@ function Feed({
   user,
   open,
   saved,
+  previews,
   refresh,
 }: {
   route: Route;
   user: Client;
   open: (tab: string, arg?: string, title?: string) => void;
   saved: Video[];
+  previews: boolean;
   refresh: number;
 }) {
   const { tab, arg } = route,
@@ -210,6 +213,7 @@ function Feed({
     filters.set(key, filter);
     saveVisits();
   }, [filter, key]);
+  const preview = usePreviewTarget(previews, page, filter);
   const end = useRef<HTMLButtonElement>(null);
   const current = useRef(0);
   const loading = useRef(false);
@@ -445,7 +449,11 @@ function Feed({
           />
         )}
         {list.map((v) => (
-          <Card key={v.id} video={v} />
+          <Card
+            key={v.id}
+            video={v}
+            preview={preview === v.id && !v.live && !v.short}
+          />
         ))}
         {busy && !items.length && <Skeletons />}
       </div>
@@ -484,6 +492,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [video, watch] = useState<Video>();
   const selectedAt = useRef(0);
   const [prepare, setPrepare] = useState(() => read("prepare", true));
+  const [previews, setPreviews] = useState(() => read("previews", prepare));
+  const previewTime = useRef<number | undefined>(undefined);
   const [sleep, setSleep] = useState(0);
   useEffect(() => {
     if (!video || sleep === -1) setSleep(0);
@@ -521,7 +531,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [refresh, update] = useState(0);
   const clock = useRef(0);
   const full = !!video && !mini;
-  useFeedPreparation(prepare && !video && !settings && !menu);
+
   const { tab, arg } = route;
   function notify(t: string) {
     tell(t);
@@ -589,6 +599,10 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   }
   const [upNext, setQueue] = useState(() => snapshot("queue"));
   const [queueOpen, showQueue] = useState(false);
+  const unobstructed = !video && !settings && !menu && !queueOpen;
+  const inline =
+    previews && unobstructed && (tab === "Home" || (tab === "Search" && !!arg));
+  useFeedPreparation(prepare && unobstructed && !inline);
   function updateQueue(list: Video[]) {
     setQueue(list);
     saveSnapshot("queue", list);
@@ -610,6 +624,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     consume(target);
     setListenNext(listen);
     selectedAt.current = performance.now();
+    previewTime.current = undefined;
     watch(target);
   }
   const queue = useRef<Page>({ items: [], token: "" });
@@ -617,7 +632,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const shortIndex = video?.short
     ? queue.current.items.findIndex((c) => c.id === video.id)
     : -1;
-  function play(v: Video, list?: Page) {
+  function play(v: Video, list?: Page, time?: number) {
     if (v.short) {
       // A feed tap starts a new session, even halfway through a shelf.
       const offset = list?.items.findIndex((c) => c.id === v.id) ?? -1;
@@ -629,9 +644,10 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
         token: list?.token || "",
       };
     }
-    showVideo(v);
+    showVideo(v, time);
   }
-  function showVideo(v: Video) {
+  function showVideo(v: Video, time?: number) {
+    previewTime.current = time;
     if (video?.id !== v.id) setListenNext(false);
     consume(v);
     if (!full) {
@@ -828,6 +844,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             open={open}
             user={user}
             saved={saved}
+            previews={inline}
             refresh={refresh}
           />
         </main>
@@ -864,6 +881,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
           advance={advance}
           showQueue={() => showQueue(true)}
           selectedAt={selectedAt.current}
+          previewTime={previewTime.current}
           previousShort={
             shortIndex > 0 ? queue.current.items[shortIndex - 1] : undefined
           }
@@ -1055,6 +1073,22 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               Disable both to stop these requests.
             </small>
             <label className="row">
+              Playback in feeds
+              <input
+                type="checkbox"
+                role="switch"
+                checked={previews}
+                onChange={(e) => {
+                  setPreviews(e.target.checked);
+                  store("previews", e.target.checked);
+                }}
+              />
+            </label>
+            <small>
+              Play muted videos on Home and in search results. Uses mobile data
+              and Wi-Fi. Previews don’t update your watch history.
+            </small>
+            <label className="row">
               Prepare playback
               <input
                 type="checkbox"
@@ -1063,6 +1097,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                 onChange={(e) => {
                   const enabled = e.target.checked;
                   setPrepare(enabled);
+                  store("previews", previews);
                   store("prepare", enabled);
                   if (!enabled) clearPrepared();
                 }}
@@ -1129,6 +1164,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                         k.startsWith("itube:") &&
                         ![
                           "itube:prepare",
+                          "itube:previews",
                           "itube:skip",
                           "itube:rules",
                           "itube:branding",

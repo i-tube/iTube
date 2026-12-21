@@ -19,9 +19,33 @@ function poster(src: string, box: DOMRect) {
   });
   return el;
 }
-function fly(src: string, from: DOMRect, to: DOMRect) {
+function captureFrame(video: HTMLVideoElement, width: number) {
+  if (video.videoWidth && video.readyState >= 2) {
+    const frame = document.createElement("canvas");
+    frame.width = width;
+    frame.height = Math.max(
+      1,
+      Math.min(
+        600,
+        Math.round((frame.width * video.videoHeight) / video.videoWidth),
+      ),
+    );
+    try {
+      frame.getContext("2d")?.drawImage(video, 0, 0, frame.width, frame.height);
+      return frame;
+    } catch {
+      /* The poster remains available. */
+    }
+  }
+}
+function fly(
+  src: string,
+  from: DOMRect,
+  to: DOMRect,
+  frame?: HTMLCanvasElement,
+) {
   if (
-    !src ||
+    (!src && !frame) ||
     !from.width ||
     !to.width ||
     to.bottom <= 0 ||
@@ -30,6 +54,7 @@ function fly(src: string, from: DOMRect, to: DOMRect) {
   )
     return;
   const el = poster(src, to);
+  if (frame) el.append(frame);
   document.body.append(el);
   const transform =
     "translate3d(" +
@@ -51,12 +76,18 @@ function fly(src: string, from: DOMRect, to: DOMRect) {
   );
   animation.onfinish = animation.oncancel = () => el.remove();
 }
-let origin: { box: DOMRect; id: string; src: string } | undefined;
+let origin:
+  | { box: DOMRect; id: string; src: string; frame?: HTMLCanvasElement }
+  | undefined;
 export function fromCard(id: string, button: HTMLElement) {
   const thumb = button.querySelector(".thumb") || button;
   const img = thumb.querySelector("img");
+  const preview = button.parentElement?.querySelector<HTMLVideoElement>(
+    ".feedPlayback.ready video",
+  );
   origin = {
     id,
+    frame: preview && !reduced() ? captureFrame(preview, 640) : undefined,
     box: thumb.getBoundingClientRect(),
     src: img?.currentSrc || img?.src || "",
   };
@@ -67,7 +98,7 @@ export function useOpening(id: string) {
     origin = undefined;
     const stage = document.querySelector(".watch .stage");
     if (stage && source?.id === id)
-      fly(source.src, source.box, stage.getBoundingClientRect());
+      fly(source.src, source.box, stage.getBoundingClientRect(), source.frame);
   }, [id]);
 }
 export function returnToCard(id: string) {
@@ -291,23 +322,8 @@ export function pageShort(
     video.poster,
     new DOMRect(0, 0, bounds.width, bounds.height),
   );
-  if (video.videoWidth && video.readyState >= 2) {
-    const frame = document.createElement("canvas");
-    frame.width = 240;
-    frame.height = Math.max(
-      1,
-      Math.min(
-        600,
-        Math.round((frame.width * video.videoHeight) / video.videoWidth),
-      ),
-    );
-    try {
-      frame.getContext("2d")?.drawImage(video, 0, 0, frame.width, frame.height);
-      outgoing.append(frame);
-    } catch {
-      /* The poster remains available. */
-    }
-  }
+  const frame = captureFrame(video, 240);
+  if (frame) outgoing.append(frame);
   layer.append(outgoing);
   const target = next ? -bounds.height : bounds.height;
   const incoming = poster(

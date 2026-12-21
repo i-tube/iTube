@@ -1,0 +1,371 @@
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Pause, Play, Volume2, VolumeX, Captions } from "lucide-react";
+import { clock } from "./chapters";
+import { audioController } from "./audio";
+import { canLoadAhead, connection, streamFor } from "./playback";
+import { qualityOptions } from "./quality";
+import type { Video, Page } from "./browser";
+
+function viewport() {
+  const top =
+    (
+      document.querySelector(".chips") || document.querySelector("main .top")
+    )?.getBoundingClientRect().bottom || 0;
+  const bottom = Math.min(
+    innerHeight,
+    document.querySelector("nav")?.getBoundingClientRect().top ?? innerHeight,
+  );
+  return { top, bottom };
+}
+function score(
+  thumb: HTMLElement,
+  { top, bottom }: ReturnType<typeof viewport>,
+) {
+  const r = thumb.getBoundingClientRect();
+  const visible = Math.min(bottom, r.bottom) - Math.max(top, r.top);
+  if (
+    !r.height ||
+    visible < 0.7 * r.height ||
+    r.right <= 0 ||
+    r.left >= innerWidth
+  )
+    return Infinity;
+  return Math.hypot(
+    (r.top + r.bottom - top - bottom) / 2,
+    (r.left + r.right - innerWidth) / 2,
+  );
+}
+
+// Only measure the active thumbnail while scrolling. Wait until scrolling has
+// stopped before choosing a new one, excluding the sticky header and tab bar.
+export function usePreviewTarget(
+  enabled: boolean,
+  page: Page | undefined,
+  filter: string,
+) {
+  const [id, select] = useState<string>();
+  useLayoutEffect(() => {
+    if (!enabled || !page) {
+      select(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    const opts = { signal: controller.signal, passive: true };
+    let timer = 0,
+      frame = 0;
+    let active: HTMLElement | undefined;
+    function stop() {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      frame = 0;
+      // Pause synchronously before iOS can suspend the page and React.
+      active?.closest("article")?.querySelector("video")?.pause();
+      active = undefined;
+      select(undefined);
+    }
+    function allowed() {
+      return (
+        canLoadAhead() &&
+        !document.querySelector("dialog[open],input[name=q]:focus")
+      );
+    }
+    function choose() {
+      if (!allowed()) return stop();
+      const bounds = viewport();
+      let closest = Infinity;
+      active = undefined;
+      for (const el of document.querySelectorAll<HTMLElement>(
+        "main .thumb[data-preview]",
+      )) {
+        const distance = score(el, bounds);
+        if (distance < closest) {
+          closest = distance;
+          active = el;
+          if (scrollY <= 0) break;
+        }
+      }
+      select(active?.dataset.preview);
+    }
+    function schedule() {
+      clearTimeout(timer);
+      if (!allowed()) return stop();
+      if (!frame && active)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (
+            active &&
+            (!active.isConnected || !Number.isFinite(score(active, viewport())))
+          ) {
+            active = undefined;
+            select(undefined);
+          }
+        });
+      timer = window.setTimeout(choose, 800);
+    }
+    const resize = new ResizeObserver(schedule);
+    resize.observe(document.body);
+    // Card comments are opened locally, outside the top-level sheet state.
+    const dialogs = new MutationObserver((records) => {
+      if (
+        records.some(
+          (r) =>
+            r.target instanceof HTMLDialogElement ||
+            [...r.addedNodes, ...r.removedNodes].some(
+              (n) => n instanceof HTMLDialogElement,
+            ),
+        )
+      )
+        schedule();
+    });
+    dialogs.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["open"],
+    });
+    window.addEventListener("scroll", schedule, opts);
+    window.addEventListener("resize", schedule, opts);
+    window.addEventListener("pagehide", stop, opts);
+    window.addEventListener("pageshow", schedule, opts);
+    window.addEventListener("offline", stop, opts);
+    window.addEventListener("online", schedule, opts);
+    connection?.addEventListener("change", schedule, opts);
+    document.addEventListener("visibilitychange", schedule, opts);
+    const search = document.querySelector("input[name=q]");
+    search?.addEventListener("focus", stop, opts);
+    search?.addEventListener("blur", schedule, opts);
+    schedule();
+    return () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      controller.abort();
+      resize.disconnect();
+      dialogs.disconnect();
+    };
+  }, [enabled, page, filter]);
+  return enabled ? id : undefined;
+}
+
+// This player intentionally has no account, history tracker, media session,
+// local position writer or error reporting. The watch player owns those.
+export function FeedPlayback({
+  item,
+  progress,
+  media,
+}: {
+  item: Video;
+  progress: number;
+  media: RefObject<HTMLVideoElement | null>;
+}) {
+  const [ready, reveal] = useState(false);
+  const [failed, fail] = useState(false);
+  const [muted, mute] = useState(true);
+  const [paused, pause] = useState(false);
+  const [track, caption] = useState<TextTrack>();
+  const [cc, showCC] = useState(true);
+  const captions = useRef(true);
+  const [duration, setLength] = useState(0);
+  const [time, tick] = useState(0);
+  const start = useRef(progress);
+  useLayoutEffect(() => {
+    if (failed) return;
+    const video = media.current!;
+    video.defaultMuted = true;
+    video.muted = true;
+    video.playsInline = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let hls: import("hls.js").default | undefined;
+    let timer = 0;
+    const fallback = () => {
+      if (!signal.aborted) fail(true);
+    };
+    function guard() {
+      clearTimeout(timer);
+      timer = window.setTimeout(fallback, 10000);
+    }
+    function tracks() {
+      const available = Array.from(video.textTracks).filter(
+        (t) => t.kind === "captions" || t.kind === "subtitles",
+      );
+      const lang = navigator.language.split("-")[0];
+      const selected =
+        available.find((t) => t.language?.split("-")[0] === lang) ??
+        available[0];
+      for (const t of available)
+        t.mode = t === selected && captions.current ? "showing" : "disabled";
+      caption(selected);
+    }
+    for (const name of ["addtrack", "removetrack"])
+      video.textTracks.addEventListener(name, tracks, { signal });
+    const setDuration = () => {
+      if (video.duration > 0 && Number.isFinite(video.duration))
+        setLength(video.duration);
+    };
+    video.addEventListener("durationchange", setDuration, { signal });
+    video.addEventListener(
+      "loadedmetadata",
+      () => {
+        tracks();
+        setDuration();
+        if (Number.isFinite(video.duration)) {
+          const t = (start.current * video.duration) / 100;
+          if (t >= 10 && t < video.duration - 10) video.currentTime = t;
+        }
+      },
+      { signal },
+    );
+    video.addEventListener(
+      "playing",
+      () => {
+        clearTimeout(timer);
+        tracks();
+        reveal(true);
+        pause(false);
+      },
+      { signal },
+    );
+    video.addEventListener(
+      "pause",
+      () => {
+        if (video.currentTime > 0) clearTimeout(timer);
+        pause(true);
+      },
+      { signal },
+    );
+    video.addEventListener(
+      "waiting",
+      () => {
+        if (!video.paused) guard();
+      },
+      { signal },
+    );
+    video.addEventListener("error", fallback, { signal });
+    video.addEventListener("ended", fallback, { signal });
+    guard();
+    async function load() {
+      const { url, language } = await streamFor(item.id);
+      if (signal.aborted || !canLoadAhead()) return fallback();
+      const audio = audioController({ current: null }, () => {}, language);
+      if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        audio.native(video, signal);
+        video.src = url;
+      } else {
+        const { default: Hls } = await import("hls.js");
+        if (signal.aborted) return;
+        if (!Hls.isSupported()) return fallback();
+        hls = new Hls({
+          maxBufferLength: 6,
+          maxMaxBufferLength: 12,
+          backBufferLength: 2,
+          capLevelToPlayerSize: true,
+        });
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (hls) qualityOptions(hls).select("save");
+        });
+        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+          if (hls) audio.hls(hls);
+        });
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) fallback();
+        });
+        hls.attachMedia(video);
+        hls.loadSource(url);
+      }
+      await video.play();
+    }
+    void load().catch(fallback);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      video.pause();
+      hls?.destroy();
+      video.removeAttribute("src");
+      video.load();
+    };
+  }, [item.id, failed, media]);
+  if (failed) return null;
+  function toggleSound() {
+    const video = media.current!;
+    video.muted = !video.muted;
+    mute(video.muted);
+    if (!video.muted && video.paused)
+      void video.play().catch(() => {
+        video.muted = true;
+        mute(true);
+        pause(true);
+      });
+  }
+  return (
+    <div className={"feedPlayback" + (ready ? " ready" : "")}>
+      <video
+        ref={media}
+        muted={muted}
+        playsInline
+        disablePictureInPicture
+        disableRemotePlayback
+        aria-hidden="true"
+        onTimeUpdate={(e) => tick(e.currentTarget.currentTime)}
+      />
+      {ready && (
+        <>
+          <div className="previewButtons">
+            <button
+              aria-label={paused ? "Resume preview" : "Pause preview"}
+              onClick={() => {
+                const v = media.current!;
+                if (v.paused) void v.play().catch(() => fail(true));
+                else v.pause();
+              }}
+            >
+              {paused ? <Play /> : <Pause />}
+            </button>
+            {track && (
+              <button
+                aria-label="Preview captions"
+                aria-pressed={cc}
+                onClick={() => {
+                  captions.current = !cc;
+                  track.mode = cc ? "disabled" : "showing";
+                  showCC(!cc);
+                }}
+              >
+                <Captions />
+              </button>
+            )}
+            <button
+              aria-label={muted ? "Unmute preview" : "Mute preview"}
+              onClick={toggleSound}
+            >
+              {muted ? <VolumeX /> : <Volume2 />}
+            </button>
+          </div>
+          {duration > 0 && (
+            <>
+              <span className="previewTime">
+                {clock(time)} / {clock(duration)}
+              </span>
+              <input
+                aria-label="Seek preview"
+                aria-valuetext={clock(time)}
+                type="range"
+                min={0}
+                max={duration}
+                step="any"
+                value={time}
+                style={{
+                  backgroundSize: (time / duration) * 100 + "% 3px,100% 3px",
+                }}
+                onChange={(e) => {
+                  const t = e.target.valueAsNumber;
+                  media.current!.currentTime = t;
+                  tick(t);
+                }}
+              />
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
