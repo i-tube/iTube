@@ -165,7 +165,17 @@ export function canLoadAhead() {
 export function canPrepare() {
   return canLoadAhead() && localStorage.getItem("itube:prepare") !== "false";
 }
+// Keep the anonymous playback client separate from the signed-in feed.
+// Share even an in-flight bootstrap, but rotate it on expiry or failure.
+let guest: { client: ReturnType<typeof connect>; expires: number } | undefined;
+function playbackClient(fresh: boolean) {
+  if (!fresh && guest && guest.expires > Date.now()) return guest.client;
+  const client = connect();
+  guest = { client, expires: Date.now() + 90000 };
+  return client;
+}
 export function clearPrepared() {
+  guest = undefined;
   prepared.clear();
 }
 window.addEventListener("offline", clearPrepared);
@@ -176,9 +186,10 @@ function cached(id: string) {
   if (entry && entry.expires > Date.now()) return entry;
   prepared.delete(id);
 }
-function request(id: string) {
+function request(id: string, fresh = false) {
   const start = performance.now();
-  const stream = connect()
+  const client = playbackClient(fresh);
+  const stream = client
     .then((yt) => direct(yt, id))
     .then((data) => ({
       ...data,
@@ -197,6 +208,7 @@ function request(id: string) {
         entry.expires = Math.min(entry.expires, expiry * 1000 - 30000);
     })
     .catch(() => {
+      if (guest?.client === client) guest = undefined;
       if (prepared.get(id) === entry) prepared.delete(id);
     });
   return entry;
@@ -210,7 +222,7 @@ export async function streamFor(id: string, fresh = false) {
       /* retry failed speculation on demand */
     }
   }
-  return { ...(await request(id).stream), prepared: false };
+  return { ...(await request(id, fresh).stream), prepared: false };
 }
 let nextFeedRequest = 0;
 export function prepareSelection(id: string, settled = false) {

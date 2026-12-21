@@ -1,3 +1,4 @@
+import { prepareSelection } from "./playback";
 import { fromCard } from "./motion";
 import { Skeletons } from "./Skeletons";
 import { loadLogo, shortTitles } from "./logos";
@@ -6,7 +7,11 @@ import { Context, Thumbnail } from "./library";
 import type { Client, Page, Video } from "./browser";
 
 // The TV sequence normally starts with one Short and a continuation.
-export async function sequence(user: Client, previous?: Page): Promise<Page> {
+export async function sequence(
+  user: Client,
+  previous?: Page,
+  minimum = 2,
+): Promise<Page> {
   const items = new Map(previous?.items.map((v) => [v.id, v]));
   let token = previous?.token;
   for (let i = 0; i < 2; i++) {
@@ -44,7 +49,7 @@ export async function sequence(user: Client, previous?: Page): Promise<Page> {
       typeof data.continuation === "string" && data.continuation !== token
         ? data.continuation
         : "";
-    if (!token || items.size > 1 || previous || document.hidden) break;
+    if (!token || items.size >= minimum || previous || document.hidden) break;
   }
   return { items: [...items.values()], token: token || "" };
 }
@@ -74,6 +79,9 @@ function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
     <div ref={ref} className="clip">
       <button
         className="clipOpen"
+        onPointerUp={(e) => {
+          if (e.isPrimary && e.button === 0) prepareSelection(v.id);
+        }}
         aria-label={
           clip.title === "Short" ? "Play Short " + (index + 1) : clip.title
         }

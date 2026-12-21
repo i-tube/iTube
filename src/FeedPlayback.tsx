@@ -345,6 +345,15 @@ export function FeedPlayback({
               <span className="previewTime">
                 {clock(time)} / {clock(duration)}
               </span>
+              <span className="previewRail" aria-hidden>
+                <span style={{ width: (time / duration) * 100 + "%" }} />
+                <i
+                  style={{
+                    left:
+                      "clamp(5px," + (time / duration) * 100 + "%,100% - 5px)",
+                  }}
+                />
+              </span>
               <input
                 aria-label="Seek preview"
                 aria-valuetext={clock(time)}
@@ -353,9 +362,6 @@ export function FeedPlayback({
                 max={duration}
                 step="any"
                 value={time}
-                style={{
-                  backgroundSize: (time / duration) * 100 + "% 3px,100% 3px",
-                }}
                 onChange={(e) => {
                   const t = e.target.valueAsNumber;
                   media.current!.currentTime = t;

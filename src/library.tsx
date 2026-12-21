@@ -1,6 +1,6 @@
 import { FeedPlayback } from "./FeedPlayback";
 import { fromCard } from "./motion";
-import { prepareSelection } from "./playback";
+import { prepareSelection, canLoadAhead } from "./playback";
 import { Thumbnail } from "./thumbnails";
 export { Thumbnail };
 import { useSheetGesture } from "./sheetGesture";
@@ -166,10 +166,13 @@ export function Card({
         if (active && src) showLogo(src);
       });
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      load();
-    });
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.isIntersecting;
+        load();
+      },
+      { rootMargin: canLoadAhead() ? "600px 0px 1500px" : "0px" },
+    );
     observer.observe(card.current!);
     document.addEventListener("visibilitychange", load);
     return () => {

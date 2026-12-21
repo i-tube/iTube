@@ -664,11 +664,14 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   function nextBatch(current: Page) {
     if (batchRequest.current?.page === current)
       return batchRequest.current.result;
-    const result = sequence(user, current.token ? current : undefined).finally(
-      () => {
-        if (batchRequest.current?.page === current) batchRequest.current = null;
-      },
-    );
+    // Start the first Short immediately. Let the queue effect load its continuation.
+    const result = sequence(
+      user,
+      current.token ? current : undefined,
+      current.items.length ? 2 : 1,
+    ).finally(() => {
+      if (batchRequest.current?.page === current) batchRequest.current = null;
+    });
     batchRequest.current = { page: current, result };
     return result;
   }
