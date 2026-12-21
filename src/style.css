@@ -1465,7 +1465,7 @@ body:has(.reel) {
 .shortInfo {
   left: 14px;
   right: 75px;
-  bottom: 15px;
+  bottom: 26px;
 }
 .shortInfo > div {
   display: flex;
@@ -2245,22 +2245,46 @@ body:has(.cinema) {
   z-index: 4;
 }
 .watch.reel .track {
-  height: 18px;
+  --played: white;
+  --center: 1.5px;
+  height: 24px;
   transform: none;
   align-items: end;
 }
 .watch.reel .rail {
   height: 3px;
+  bottom: calc(var(--center) - 1.5px);
   background: #ffffff45;
+  transition:
+    height 120ms,
+    bottom 120ms;
 }
 .watch.reel .rail i:first-child {
-  background: white !important;
+  transition: background-color 120ms;
 }
 .watch.reel .track > span {
-  display: none;
+  width: 14px;
+  height: 14px;
+  bottom: calc(var(--center) - 7px);
+  transform: translateX(-50%) scale(0);
+  opacity: 0;
+  transition:
+    transform 120ms,
+    opacity 120ms,
+    bottom 120ms;
 }
-.watch.reel .track:active .rail {
-  height: 5px;
+.watch.reel :is(.track[data-seeking], .track:has(input:focus-visible)),
+.watch.reel:has(.tapFlash) .track {
+  --played: var(--red);
+  --center: 8px;
+  & .rail {
+    height: 5px;
+    bottom: calc(var(--center) - 2.5px);
+  }
+  & > span {
+    transform: translateX(-50%) scale(1);
+    opacity: 1;
+  }
 }
 .reel .transport {
   pointer-events: none;
@@ -2633,19 +2657,31 @@ body:has(.cinema) {
   width: 100%;
   pointer-events: auto;
   touch-action: pan-y;
-  appearance: none;
-  background:
-    linear-gradient(var(--red), var(--red)), linear-gradient(#fff6, #fff6);
-  background-position: left bottom;
-  background-repeat: no-repeat;
+  opacity: 0;
 }
-.feedPlayback input::-webkit-slider-thumb {
-  appearance: none;
+.previewRail {
+  position: absolute;
+  inset: auto 0 4px;
+  height: 3px;
+  background: #fff6;
+  display: flex;
+  align-items: center;
+}
+.feedPlayback:has(input:focus-visible) .previewRail {
+  outline: 2px solid white;
+}
+.previewRail span {
+  height: 100%;
+  background: var(--red);
+}
+.previewRail i {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
   width: 10px;
   height: 10px;
   border-radius: 50%;
   background: var(--red);
-  transform: translateY(8px);
 }
 @media (min-width: 700px) {
   .feedPlayback {

@@ -165,6 +165,9 @@ export function Timeline({
   marks: Marks;
   open: () => void;
 }) {
+  const [recentSeek, feedback] = useState(false);
+  const fade = useRef(0);
+  useEffect(() => () => clearTimeout(fade.current), []);
   const [preview, show] = useState<{ time: number; fine: boolean }>();
   const drag = useRef<{
     x: number;
@@ -195,6 +198,11 @@ export function Timeline({
   function seek(t: number) {
     media.current!.currentTime = t;
     set(t);
+    if (short) {
+      clearTimeout(fade.current);
+      feedback(true);
+      fade.current = window.setTimeout(() => feedback(false), 600);
+    }
   }
   function move(e: React.PointerEvent<HTMLInputElement>) {
     const from = drag.current;
@@ -236,9 +244,17 @@ export function Timeline({
           {current && <small>{current.title}</small>}
         </div>
       )}
-      <div className="track">
+      <div
+        className="track"
+        data-seeking={(short && (!!preview || recentSeek)) || undefined}
+      >
         <div className="rail">
-          <i style={{ width: pct(display), background: "var(--red)" }} />
+          <i
+            style={{
+              width: pct(display),
+              background: "var(--played, var(--red))",
+            }}
+          />
           {marks.parts.map((p) => (
             <i
               key={p.category + p.start}
@@ -304,7 +320,14 @@ export function Timeline({
             if (!drag.current) seek(+e.target.value);
           }}
         />
-        {!short && <span style={{ left: pct(display) }} />}
+        <span
+          aria-hidden
+          style={{
+            left: short
+              ? "clamp(7px," + pct(display) + ",100% - 7px)"
+              : pct(display),
+          }}
+        />
       </div>
       <div className="timing">
         <span>

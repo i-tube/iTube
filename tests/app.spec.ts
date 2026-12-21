@@ -1219,7 +1219,7 @@ test.describe("phone navigation", () => {
       dock = await page.locator(".reel .dock").boundingBox();
     expect(rail!.height).toBeGreaterThanOrEqual(3);
     expect(rail!.y + rail!.height).toBeLessThan(dock!.y + dock!.height);
-    await expect(page.locator(".track > span")).toHaveCount(0);
+    await expect(page.locator(".track > span")).toHaveCSS("opacity", "0");
     await clip.dispatchEvent("playing");
     await page.touchscreen.tap(155, 380);
     await expect(page.locator(".tapFlash")).toBeVisible();
@@ -1829,6 +1829,10 @@ test("collaboration avatars stay separate from the uploader and other collaborat
     return r.fulfill({ json: {} });
   });
   await page.goto("/");
+  const below = page.locator("article").nth(4);
+  await expect(below).not.toBeInViewport();
+  await expect(below.locator(".avatar img")).toHaveCount(3);
+  await expect(below).not.toBeInViewport();
   for (let run = 0; run < 2; run++) {
     for (const [index, n] of ids.entries()) {
       const row = page.locator("article .meta").nth(index);
@@ -2581,6 +2585,12 @@ test("feed playback offers captions and seeking, transfers position, never write
     await page.evaluate((id) => localStorage.getItem("itube:pos:" + id), id),
   ).toBeNull();
   const seek = page.getByLabel("Seek preview");
+  const rail = (await page.locator(".previewRail").boundingBox())!;
+  const dot = (await page.locator(".previewRail i").boundingBox())!;
+  expect(dot.y + dot.height / 2).toBeCloseTo(rail.y + rail.height / 2, 1);
+  expect(dot.y + dot.height).toBeLessThanOrEqual(
+    (await seek.boundingBox())!.y + 26,
+  );
   await seek.evaluate((el: HTMLInputElement) => {
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
@@ -2686,6 +2696,78 @@ test("feed playback is available on search results and excluded from subscriptio
 
 test.describe("Shorts toolbar", () => {
   test.use({ hasTouch: true, isMobile: true });
+  test("Shorts scrubber changes color and keeps the marker inside the video", async ({
+    page,
+  }) => {
+    const ids = lookups(page);
+    let sessions = 0;
+    page.on("request", (r) => {
+      if (
+        r.url().endsWith("/relay") &&
+        r.postDataJSON().url.includes("sw.js_data")
+      )
+        sessions++;
+    });
+    await fixture(page, "Off", false, "", false);
+    let calls = 0;
+    let resume!: () => void;
+    const pending = new Promise<void>((resolve) => (resume = resolve));
+    await page.route("**/relay", async (route) => {
+      const req = route.request().postDataJSON();
+      if (!req.url.includes("/reel_watch_sequence")) return route.fallback();
+      const next = ++calls > 1;
+      if (next) await pending;
+      return route.fulfill({
+        json: {
+          entries: [
+            {
+              command: {
+                reelWatchEndpoint: {
+                  videoId: next ? "zyxwvutsrqp" : "12345678901",
+                },
+              },
+            },
+          ],
+          continuation: next ? "" : "next",
+        },
+      });
+    });
+    try {
+      await page.getByLabel("Watch Shorts").tap();
+      const input = page.getByLabel("Seek", { exact: true });
+      await expect(input).toBeVisible();
+      const rail = page.locator(".rail"),
+        played = rail.locator("i").first(),
+        dot = page.locator(".track > span");
+      await expect(played).toHaveCSS("background-color", "rgb(255, 255, 255)");
+      await expect(dot).toHaveCSS("opacity", "0");
+      const r = (await input.boundingBox())!;
+      const y = r.y + r.height - 4;
+      await page.mouse.move(100, y);
+      await page.mouse.down();
+      await page.mouse.move(r.width - 1, y);
+      await expect(played).toHaveCSS("background-color", "rgb(250, 23, 67)");
+      await expect(dot).toHaveCSS("opacity", "1");
+      await expect(dot).toHaveCSS("background-color", "rgb(250, 23, 67)");
+      const marker = (await dot.boundingBox())!,
+        line = (await rail.boundingBox())!;
+      expect(marker.y + marker.height / 2).toBeCloseTo(
+        line.y + line.height / 2,
+        1,
+      );
+      expect(marker.x + marker.width).toBeLessThanOrEqual(r.width);
+      expect(marker.y + marker.height).toBeLessThanOrEqual(r.y + r.height);
+      await page.mouse.up();
+      await expect(dot).toHaveCSS("opacity", "0");
+      await page.touchscreen.tap(150, y);
+      await expect(dot).toHaveCSS("opacity", "1");
+      await expect(played).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    } finally {
+      resume();
+    }
+    await expect.poll(() => ids.includes("zyxwvutsrqp")).toBe(true);
+    expect(sessions).toBe(2);
+  });
   test("top-row taps stay separate from the video across navigation and sheets", async ({
     page,
   }) => {
