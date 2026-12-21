@@ -201,6 +201,9 @@ test("new YouTube writes require credentials and reject arbitrary playlist edits
       },
     });
   for (const path of [
+    "like/like",
+    "like/dislike",
+    "like/removelike",
     "comment/perform_comment_action",
     "comment/create_comment_reply",
     "feedback",
@@ -208,6 +211,16 @@ test("new YouTube writes require credentials and reject arbitrary playlist edits
     "browse/edit_playlist",
   ])
     expect((await send(path)).status()).toBe(403);
+  for (const target of [
+    "invalid",
+    { playlistId: "abcdefghijk" },
+    { videoId: "invalid" },
+  ])
+    expect(
+      (
+        await send("like/like", { authorization: "Bearer test" }, { target })
+      ).status(),
+    ).toBe(403);
   expect(
     (
       await send(

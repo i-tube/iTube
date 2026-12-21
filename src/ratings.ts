@@ -18,3 +18,29 @@ export function recordRating(user: Client, id: string, value: string) {
 export function useRating(user: Client, id: string) {
   return useSyncExternalStore(subscribe, () => users.get(user)?.get(id));
 }
+
+// YouTube.js 18's InteractionManager sends a bare ID, not a LikeTarget.
+export async function rateVideo(
+  user: Client,
+  id: string,
+  value: "LIKE" | "DISLIKE" | "INDIFFERENT",
+) {
+  const path = {
+    LIKE: "/like/like",
+    DISLIKE: "/like/dislike",
+    INDIFFERENT: "/like/removelike",
+  }[value];
+  const { success, data } = await user.actions.execute(path, {
+    client: "TV",
+    target: { videoId: id },
+  });
+  if (
+    !success ||
+    !data ||
+    data.error ||
+    data.status === "STATUS_FAILED" ||
+    data.responseContext?.mainAppWebResponseContext?.loggedOut === true
+  )
+    throw Error();
+  recordRating(user, id, value);
+}
