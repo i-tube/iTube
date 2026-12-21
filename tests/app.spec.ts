@@ -1794,4 +1794,12 @@ test("collaboration avatars stay separate from the uploader and other collaborat
     expect(requests).toBe(4);
     if (!run) await page.reload();
   }
+  // Keep the watch metadata unavailable so it cannot hide a first-render regression.
+  await page.route("**/relay", (r) => r.abort());
+  await page.locator("article .card").first().click();
+  await expect(page.locator(".tools .author img")).toHaveCount(2);
+  await expect(page.locator(".tools .author img").first()).toHaveAttribute(
+    "src",
+    "https://yt3.ggpht.com/2-0",
+  );
 });
