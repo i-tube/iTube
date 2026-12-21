@@ -1,3 +1,4 @@
+import { recordRating, useRating } from "./ratings";
 import { FeedPlayback } from "./FeedPlayback";
 import { fromCard } from "./motion";
 import { anticipate } from "./lookahead";
@@ -108,7 +109,9 @@ export function Avatar({ name, url }: { name: string; url?: Logo }) {
 export function Card({
   video: v,
   preview,
+  compact = false,
 }: {
+  compact?: boolean;
   video: Video;
   preview?: boolean;
 }) {
@@ -125,7 +128,8 @@ export function Card({
     notify,
   } = useContext(Context);
 
-  const [liked, like] = useState(false),
+  const rating = useRating(user, v.id),
+    liked = rating === "LIKE",
     [busy, wait] = useState(false),
     [discussion, discuss] = useState(false);
   const marked = saved.some((x) => x.id === v.id);
@@ -136,7 +140,7 @@ export function Card({
         ? user.interact.removeRating(v.id)
         : user.interact.like(v.id));
       if (!r.success || r.data.error) throw Error();
-      like(!liked);
+      recordRating(user, v.id, liked ? "INDIFFERENT" : "LIKE");
       notify(liked ? "Like removed" : "Liked on YouTube");
     } catch {
       notify("Couldn’t update your rating.");
@@ -179,7 +183,7 @@ export function Card({
     };
   }, [v, logo]);
   return (
-    <article ref={card}>
+    <article ref={card} className={compact ? "compact" : undefined}>
       <button
         className="card"
         data-prepare={v.id}
@@ -231,23 +235,27 @@ export function Card({
             <span>{v.stats}</span>
           </span>
         </button>
-        <button
-          aria-label="Like video"
-          aria-pressed={liked}
-          disabled={busy}
-          onClick={rate}
-        >
-          <ThumbsUp />
-        </button>
-        <button aria-label="Open comments" onClick={() => discuss(true)}>
-          <MessageSquareText />
-        </button>
-        <button
-          aria-label={marked ? "Unsave video" : "Save video"}
-          onClick={() => save(v)}
-        >
-          {marked ? <BookmarkCheck /> : <Bookmark />}
-        </button>
+        {!compact && (
+          <>
+            <button
+              aria-label="Like video"
+              aria-pressed={rating === undefined ? undefined : liked}
+              disabled={busy}
+              onClick={rate}
+            >
+              <ThumbsUp />
+            </button>
+            <button aria-label="Open comments" onClick={() => discuss(true)}>
+              <MessageSquareText />
+            </button>
+            <button
+              aria-label={marked ? "Manage saved video" : "Save video"}
+              onClick={() => save(v)}
+            >
+              {marked ? <BookmarkCheck /> : <Bookmark />}
+            </button>
+          </>
+        )}
         <button aria-label="Video options" onClick={() => menu(v)}>
           <Ellipsis />
         </button>
@@ -285,7 +293,9 @@ export function Sheet({
     >
       <div className="sheet">
         <header>
-          <strong>{title}</strong>
+          <strong tabIndex={-1} autoFocus>
+            {title}
+          </strong>
           <button aria-label="Close" onClick={close}>
             <X />
           </button>

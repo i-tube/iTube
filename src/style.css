@@ -2789,3 +2789,135 @@ body > .movingPoster canvas {
   text-align: right;
   font-weight: 500;
 }
+/* Watch recommendations keep actions in the overflow menu. */
+.suggestionsGrid .compact {
+  position: relative;
+  background: transparent;
+  border-radius: 0;
+}
+.compact .card .caption {
+  padding: 10px 52px 2px 56px;
+}
+.compact .meta {
+  padding: 0 12px 12px 56px;
+}
+.compact .meta button:first-child {
+  padding: 0;
+  min-height: 28px;
+}
+.compact .meta button:first-child > :first-child {
+  position: absolute;
+  left: 12px;
+  top: calc(56.25cqw + 11px);
+}
+.compact .meta button:last-child {
+  position: absolute;
+  right: 4px;
+  top: calc(56.25cqw + 2px);
+}
+.compact {
+  container-type: inline-size;
+}
+.compact .byline {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+}
+.compact .byline span {
+  min-width: 0;
+}
+.commentTools {
+  gap: 3px;
+}
+.commentTools button {
+  min-width: 40px;
+  padding: 0 7px;
+  gap: 5px;
+}
+.commentTools [aria-pressed="true"] svg {
+  fill: currentColor;
+}
+.inlineReply {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 6px;
+}
+.inlineReply textarea {
+  width: 100%;
+  border: 0;
+  border-radius: 14px;
+  padding: 10px;
+  font: inherit;
+  background: var(--soft);
+  color: var(--fg);
+}
+.inlineReply button:last-child,
+.comment small a {
+  color: var(--link, #378fee);
+}
+.libraryTabs,
+.destinations button {
+  display: flex;
+  gap: 9px;
+}
+.profile .libraryTabs button {
+  min-height: 34px;
+  background: var(--soft);
+  border-radius: 10px;
+  width: auto;
+  font-size: 14px;
+  padding: 7px 12px;
+}
+.profile .libraryTabs button[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--fg);
+}
+.destinations button {
+  width: 100%;
+  padding: 14px;
+  text-align: left;
+}
+.destinations button > span:nth-child(2) {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.destinations small {
+  display: block;
+  color: var(--dim);
+}
+nav .avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+}
+nav [aria-current] .avatar {
+  outline: 2px solid currentColor;
+}
+.soundtrack {
+  display: block;
+  max-width: 90%;
+  width: max-content;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  background: #ffffff30;
+  border-radius: 18px;
+  padding: 5px 10px;
+  font-size: 13px;
+  margin-top: 8px;
+}
+body:has(.reel) nav {
+  background: #08080aaa;
+  backdrop-filter: blur(20px);
+}
+/* Initial dialog focus lands on the heading. Keep keyboard rings on controls. */
+dialog header strong[tabindex="-1"]:focus {
+  outline: none;
+}
+.sheet .saveLists svg {
+  flex: none;
+}
+.saveLists [aria-pressed="true"] svg {
+  color: light-dark(#065fd4, #65baff);
+}

@@ -2,7 +2,10 @@ import { snapshot, saveSnapshot, type Visit, type Route } from "./session";
 import type { Page } from "./browser";
 export type { Route };
 export const first = { tab: "Home", arg: "", title: "Home" };
-export const keyFor = (r: Route) => r.tab + "/" + r.arg;
+export const keyFor = (r: Route) =>
+  r.selection
+    ? JSON.stringify([r.tab, r.arg, r.selection])
+    : r.tab + "/" + r.arg;
 export const cache = new Map<string, Page>();
 export const scrolls = new Map<string, number>();
 export const filters = new Map<string, string>();
@@ -14,6 +17,7 @@ let timer = 0;
 export function begin() {
   const visits = snapshot("visits");
   for (const { route, y, filter } of visits) {
+    if (route.tab === "Home") delete route.selection;
     scrolls.set(keyFor(route), y);
     filters.set(keyFor(route), filter);
   }
@@ -40,13 +44,11 @@ export function attachHistory() {
 }
 export function saveVisits() {
   clearTimeout(timer);
-  const visits: Visit[] = trail
-    .slice(-8)
-    .map((route) => ({
-      route,
-      y: scrolls.get(keyFor(route)) || 0,
-      filter: filters.get(keyFor(route)) || "All",
-    }));
+  const visits: Visit[] = trail.slice(-8).map((route) => ({
+    route,
+    y: scrolls.get(keyFor(route)) || 0,
+    filter: filters.get(keyFor(route)) || "All",
+  }));
   saveSnapshot("visits", visits);
 }
 export function rememberScroll(key: string) {
@@ -60,7 +62,7 @@ export function saveFeeds() {
     "feeds",
     keys.flatMap((key) => {
       const p = cache.get(key);
-      return p
+      return p && !p.links?.length
         ? [
             {
               key,

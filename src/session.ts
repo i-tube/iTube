@@ -126,7 +126,12 @@ export async function forget() {
 // A snapshot can only be opened with this installation's current grant key.
 // Never persist continuation tokens, URLs for media streams or relay responses.
 import type { Video } from "./browser";
-export type Route = { tab: string; arg: string; title: string };
+export type Route = {
+  tab: string;
+  arg: string;
+  title: string;
+  selection?: string;
+};
 export type Visit = { route: Route; y: number; filter: string };
 type Data = {
   home: Video[];

@@ -81,7 +81,18 @@ function serve(req, res, file) {
   res.setHeader("Content-Length", variants[format].length);
   res.end(req.method === "HEAD" ? undefined : variants[format]);
 }
+const authenticated = new Set(
+  [
+    "comment/create_comment",
+    "comment/create_comment_reply",
+    "comment/perform_comment_action",
+    "playlist/get_add_to_playlist",
+    "browse/edit_playlist",
+    "feedback",
+  ].map((path) => "/youtubei/v1/" + path),
+);
 const allowed = new Map([
+  ...Array.from(authenticated, (path) => [path, "POST"]),
   ["/tv", "GET"],
   ["/sw.js_data", "GET"],
   ["/o/oauth2/device/code", "POST"],
@@ -92,7 +103,7 @@ const allowed = new Map([
   ["/youtubei/v1/player", "POST"],
   ["/youtubei/v1/search", "POST"],
   ["/youtubei/v1/next", "POST"],
-  ["/youtubei/v1/comment/create_comment", "POST"],
+
   ["/youtubei/v1/like/like", "POST"],
   ["/youtubei/v1/like/dislike", "POST"],
   ["/youtubei/v1/like/removelike", "POST"],
@@ -250,10 +261,31 @@ async function relay(req, res) {
   )
     return res.writeHead(403).end();
   if (
-    u.pathname === "/youtubei/v1/comment/create_comment" &&
+    authenticated.has(u.pathname) &&
     !/^Bearer \S+$/i.test(headers.authorization || "")
   )
     return res.writeHead(403).end();
+  if (u.pathname === "/youtubei/v1/browse/edit_playlist") {
+    let data;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      return res.writeHead(400).end();
+    }
+    const action = data?.actions?.[0];
+    if (
+      !/^[-\w]{2,100}$/.test(data?.playlistId || "") ||
+      !Array.isArray(data.actions) ||
+      data.actions.length !== 1 ||
+      !(
+        (action?.action === "ACTION_ADD_VIDEO" &&
+          /^[-\w]{11}$/.test(action.addedVideoId || "")) ||
+        (action?.action === "ACTION_REMOVE_VIDEO_BY_VIDEO_ID" &&
+          /^[-\w]{11}$/.test(action.removedVideoId || ""))
+      )
+    )
+      return res.writeHead(403).end();
+  }
   const upstream = new Headers({
     "accept-language": "en-US",
     "user-agent": tv,

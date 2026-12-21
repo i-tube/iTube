@@ -119,7 +119,7 @@ export function Recommendations({
         ) : !items ? (
           <Skeletons count={2} />
         ) : items.length ? (
-          items.map((c) => <Card key={c.id} video={c} />)
+          items.map((c) => <Card compact key={c.id} video={c} />)
         ) : (
           <p>No other videos available.</p>
         )}

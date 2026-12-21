@@ -355,6 +355,20 @@ async function fixture(
       const top = {
         commentRenderer: {
           ...comment("parent", "Intro 0:34").commentRenderer,
+          actionButtons: {
+            commentActionButtonsRenderer: {
+              likeButton: {
+                toggleButtonRenderer: {
+                  defaultServiceEndpoint: {
+                    performCommentActionEndpoint: { action: "testLike" },
+                  },
+                },
+              },
+              replyButton: {
+                createCommentReplyEndpoint: { createReplyParams: "testReply" },
+              },
+            },
+          },
           pinnedCommentBadge: {
             pinnedCommentBadgeRenderer: {
               label: { simpleText: "Pinned by creator" },
@@ -386,6 +400,7 @@ async function fixture(
     if (url.includes("/next"))
       return r.fulfill({
         json: {
+          likeButtonRenderer: { likeStatus: "LIKE" },
           sortFilterSubMenuRenderer: {
             subMenuItems: ["Top", "Newest"].map((title) => ({
               title,
@@ -530,6 +545,7 @@ test("Off sends no sponsor requests and playback reports watch progress", async 
   await expect.poll(() => stats.writes).toBe(2);
   expect(stats.lookups).toBe(0);
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("Save on this device", { exact: true }).click();
   await page.getByLabel("Minimize").click();
   await page.getByRole("button", { name: "You", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(1);
@@ -1017,6 +1033,7 @@ test("Home fills missing Shorts and refreshes repeated recommendations without d
     ),
   );
   await page.route("https://**/*", (r) => r.abort());
+  let shelfLoads = 0;
   let batches = 0;
   const tile = (videoId: string, title: string) => ({
     videoRenderer: { videoId, title: { simpleText: title } },
@@ -1035,6 +1052,7 @@ test("Home fills missing Shorts and refreshes repeated recommendations without d
       });
     const { continuation } = JSON.parse(body);
     if (url.includes("/reel/reel_watch_sequence")) {
+      shelfLoads++;
       expect(headers.authorization).toBe("Bearer test");
       return r.fulfill({
         json:
@@ -1068,6 +1086,17 @@ test("Home fills missing Shorts and refreshes repeated recommendations without d
   });
   await page.goto("/");
   await expect(page.locator(".shortRow .clipOpen")).toHaveCount(2);
+  const card = page.locator("article").nth(2);
+  await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const top = (await card.boundingBox())!.y;
+  const requests = shelfLoads;
+  await card.locator(".card").click();
+  await page.getByLabel("Minimize").click();
+  await expect(page.locator(".shortRow .clipOpen")).toHaveCount(2);
+  expect(shelfLoads).toBe(requests);
+  expect(Math.abs((await card.boundingBox())!.y - top)).toBeLessThan(2);
+  await page.getByLabel("Close player").click();
+  await page.evaluate(() => scrollTo(0, 0));
   await page.getByRole("button", { name: "Shorts", exact: true }).click();
   await expect(page.locator(".shortGrid .clipOpen")).toHaveCount(2);
   await page.getByRole("button", { name: "All", exact: true }).click();
@@ -3090,4 +3119,201 @@ test("feed lookahead reverses with scroll direction", async ({ page }) => {
     "data-ahead",
     "1680px 0px 480px",
   );
+});
+
+test("watch rating survives minimizing and playlist edits require an explicit choice", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const edits: any[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, headers, body } = r.request().postDataJSON();
+    if (url.includes("get_add_to_playlist"))
+      return r.fulfill({
+        json: {
+          playlists: [
+            {
+              playlistAddToOptionRenderer: {
+                playlistId: "WL",
+                title: { simpleText: "Watch later" },
+                containsSelectedVideos: "NONE",
+              },
+            },
+            {
+              playlistAddToOptionRenderer: {
+                playlistId: "PLtest",
+                title: { simpleText: "Existing" },
+                containsSelectedVideos: "ALL",
+              },
+            },
+          ],
+        },
+      });
+    if (!url.includes("edit_playlist")) return r.fallback();
+    expect(headers.authorization).toBe("Bearer test");
+    edits.push(JSON.parse(body));
+    return r.fulfill({ json: { status: "STATUS_SUCCEEDED" } });
+  });
+  await expect(page.getByLabel("Like", { exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByLabel("Minimize").click();
+  await expect(page.getByLabel("Like video").first()).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByLabel("Save video", { exact: true }).first().click();
+  await expect(page.getByLabel("Remove from Existing")).toBeVisible();
+  expect(edits).toHaveLength(0);
+  await page.getByLabel("Add to Watch later").click();
+  await expect(page.getByText("Added to Watch later")).toBeVisible();
+  expect(edits[0]).toMatchObject({
+    playlistId: "WL",
+    actions: [{ action: "ACTION_ADD_VIDEO", addedVideoId: "abcdefghijk" }],
+  });
+  await page.getByLabel("Save video", { exact: true }).first().click();
+  await page.getByLabel("Remove from Existing").click();
+  await expect(page.getByText("Removed from Existing")).toBeVisible();
+  expect(edits[1]).toMatchObject({
+    playlistId: "PLtest",
+    actions: [
+      {
+        action: "ACTION_REMOVE_VIDEO_BY_VIDEO_ID",
+        removedVideoId: "abcdefghijk",
+      },
+    ],
+  });
+});
+test("rating and replying use the selected comment commands", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const writes: any[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, headers, body } = r.request().postDataJSON();
+    if (!url.includes("/comment/")) return r.fallback();
+    expect(headers.authorization).toBe("Bearer test");
+    writes.push(JSON.parse(body));
+    return r.fulfill({ json: { actions: [{}] } });
+  });
+  await page.locator(".commentCard .preview").click();
+  const row = page.locator(".comment").first();
+  await row.getByLabel("Like comment", { exact: true }).click();
+  await expect(row.getByLabel("Like comment", { exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(writes[0].actions).toEqual(["testLike"]);
+  await row.getByLabel("Reply", { exact: true }).click();
+  await row.getByLabel("Public reply").fill("Test reply");
+  expect(writes).toHaveLength(1);
+  await row.getByText("Post public reply").click();
+  await expect(row.getByText("Reply sent to YouTube.")).toBeVisible();
+  expect(writes[1]).toMatchObject({
+    commentText: "Test reply",
+    createReplyParams: "testReply",
+  });
+});
+test("search filters request channels and lead to a channel feed", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const id = "UC" + "a".repeat(22);
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (!url.includes("/search")) return r.fallback();
+    const req = JSON.parse(body);
+    if (req.params) expect(req.params).toBe("EgIQAg%3D%3D");
+    return r.fulfill({
+      json: {
+        contents: req.params
+          ? [
+              {
+                channelRenderer: {
+                  channelId: id,
+                  title: { simpleText: "Blue Channel" },
+                },
+              },
+            ]
+          : [],
+      },
+    });
+  });
+  await page.getByLabel("Search", { exact: true }).click();
+  await page.getByLabel("Search YouTube").fill("ocean");
+  await page.getByLabel("Search YouTube").press("Enter");
+  await page.getByRole("button", { name: "Channels", exact: true }).click();
+  await page.getByRole("button", { name: /Blue Channel/ }).click();
+  await expect(page.locator("header")).toContainText("Blue Channel");
+});
+test("previous follows actual selections and stops at the first video", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  await expect(page.getByLabel("Previous video")).toBeDisabled();
+  await page.getByLabel("Next video", { exact: true }).click();
+  await expect(page.getByLabel("Previous video")).toBeEnabled();
+  await page.getByLabel("Previous video").click();
+  await expect(page.getByLabel("Previous video")).toBeDisabled();
+});
+test("Home only sends an offered feedback token after a tap", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const writes: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (url.includes("/browse"))
+      return r.fulfill({
+        json: {
+          contents: [
+            {
+              videoRenderer: {
+                title: { simpleText: "New recommendation" },
+                videoId: "99999999999",
+                menu: {
+                  menuServiceItemRenderer: {
+                    text: { simpleText: "Not interested" },
+                    serviceEndpoint: {
+                      feedbackEndpoint: { feedbackToken: "only-this" },
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      });
+    if (!url.includes("/feedback")) return r.fallback();
+    writes.push(...JSON.parse(body).feedbackTokens);
+    return r.fulfill({ json: { feedbackResponses: [{ isProcessed: true }] } });
+  });
+  await page.getByLabel("Refresh", { exact: true }).click();
+  const card = page
+    .locator("article")
+    .filter({ hasText: "New recommendation" });
+  await card.getByLabel("Video options").click();
+  expect(writes).toEqual([]);
+  await page.getByText("Not interested", { exact: true }).click();
+  await expect(card).toHaveCount(0);
+  expect(writes).toEqual(["only-this"]);
+});
+test("editing a recent search immediately requests suggestions", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.evaluate(() =>
+    localStorage.setItem("itube:search", JSON.stringify(["ocean"])),
+  );
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("suggestqueries"))
+      return r.fallback();
+    return r.fulfill({
+      body: 'window.google.ac.h(["ocean",[["ocean waves"]]])',
+    });
+  });
+  await page.getByLabel("Search", { exact: true }).click();
+  await page.getByLabel("Edit ocean").click();
+  await expect(page.getByText("ocean waves", { exact: true })).toBeVisible();
 });

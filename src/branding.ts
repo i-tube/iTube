@@ -53,7 +53,12 @@ export function useBranding(
   mode: Branding,
   element?: RefObject<HTMLElement | null>,
 ) {
-  const [result, set] = useState<{ id: string; data: Alternative }>();
+  const [result, set] = useState<{ id: string; data: Alternative } | undefined>(
+    () => {
+      const hit = cache.get(id);
+      return hit && hit.until > Date.now() ? { id, data: hit.data } : undefined;
+    },
+  );
   useEffect(() => {
     if (mode === "Off") return;
     let active = true;

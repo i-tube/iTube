@@ -1,3 +1,4 @@
+import { CommentActions } from "./CommentActions";
 import { reportError } from "./diagnostics";
 import { useSheetGesture } from "./sheetGesture";
 import { useProfile } from "./account";
@@ -13,9 +14,7 @@ import {
   Info,
   Ellipsis,
   ExternalLink,
-  MessageSquare,
   Pin,
-  ThumbsUp,
   X,
 } from "lucide-react";
 import { comments, watch, type Client, type Details } from "./browser";
@@ -140,21 +139,7 @@ function Comment({
             {full ? "Show less" : "Read more"}
           </button>
         )}
-        <div className="commentTools">
-          <span aria-label={(row.likes || "0") + " likes"}>
-            <ThumbsUp size={16} fill={row.liked ? "currentColor" : "none"} />
-            {row.likes}
-          </span>
-          <a
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="Reply on YouTube"
-          >
-            <MessageSquare size={16} />
-            <ExternalLink size={11} />
-          </a>
-        </div>
+        <CommentActions row={row} id={props.id} user={props.user} url={url} />
         {expanded && row.replyToken && (
           <Thread token={row.replyToken} parent={row.id} props={props} />
         )}
@@ -412,7 +397,9 @@ export function Discussion({
     >
       <div className="discussionHead">
         <header>
-          <strong>Comments</strong>
+          <strong tabIndex={-1} autoFocus>
+            Comments
+          </strong>
           <button
             aria-label="About comments"
             aria-expanded={info}
@@ -426,8 +413,8 @@ export function Discussion({
         </header>
         {info && (
           <small>
-            YouTube supplies the comment order. Comments are public. Open
-            YouTube to reply or rate a comment.
+            YouTube supplies the comment order. Comments and replies are public.
+            Ratings are sent to YouTube.
           </small>
         )}
       </div>
