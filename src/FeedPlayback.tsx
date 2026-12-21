@@ -5,7 +5,8 @@ import { clock } from "./chapters";
 import { audioController } from "./audio";
 import { canLoadAhead, connection, streamFor } from "./playback";
 import { qualityOptions } from "./quality";
-import type { Video, Page } from "./browser";
+import { reportError } from "./diagnostics";
+import type { Video, Page, Client } from "./browser";
 
 function viewport() {
   const top =
@@ -147,14 +148,80 @@ export function usePreviewTarget(
   return enabled ? id : undefined;
 }
 
-// This player intentionally has no account, history tracker, media session,
-// local position writer or error reporting. The watch player owns those.
+// Streams remain anonymous. Only a separate, opted-in tracker uses the account.
+function trackPreview(
+  user: Client,
+  id: string,
+  video: HTMLVideoElement,
+  signal: AbortSignal,
+) {
+  let last = video.currentTime,
+    watched = 0,
+    sent = 0,
+    busy = false,
+    registered = false,
+    playing = false;
+  let info: Awaited<ReturnType<Client["getBasicInfo"]>> | undefined;
+  video.addEventListener(
+    "playing",
+    () => {
+      playing = true;
+      last = video.currentTime;
+    },
+    { signal },
+  );
+  for (const event of ["pause", "waiting", "seeking"])
+    video.addEventListener(
+      event,
+      () => {
+        playing = false;
+      },
+      { signal },
+    );
+  video.addEventListener(
+    "timeupdate",
+    async () => {
+      const t = video.currentTime,
+        dt = t - last;
+      last = t;
+      if (
+        !playing ||
+        document.hidden ||
+        video.paused ||
+        video.seeking ||
+        dt <= 0 ||
+        dt > 2
+      )
+        return;
+      watched += dt;
+      if (busy || watched < 10 || (sent && watched - sent < 30)) return;
+      busy = true;
+      sent = watched;
+      try {
+        info ??= await user.getBasicInfo(id, { client: "TV" });
+        if (signal.aborted || document.hidden) return;
+        if (!registered) {
+          await info.addToWatchHistory();
+          registered = true;
+        }
+        if (!signal.aborted && !document.hidden) await info.updateWatchTime(t);
+      } catch {
+        if (!signal.aborted) reportError("history");
+      } finally {
+        busy = false;
+      }
+    },
+    { signal },
+  );
+}
 export function FeedPlayback({
   item,
+  historyUser,
   progress,
   media,
 }: {
   item: Video;
+  historyUser?: Client;
   progress: number;
   media: RefObject<HTMLVideoElement | null>;
 }) {
@@ -176,6 +243,7 @@ export function FeedPlayback({
     video.playsInline = true;
     const controller = new AbortController();
     const { signal } = controller;
+    if (historyUser) trackPreview(historyUser, item.id, video, signal);
     let hls: import("hls.js").default | undefined;
     let release: (() => void) | undefined;
     let timer = 0;
@@ -304,7 +372,7 @@ export function FeedPlayback({
       video.removeAttribute("src");
       video.load();
     };
-  }, [item.id, failed, media]);
+  }, [item.id, failed, media, historyUser]);
   if (failed) return null;
   function toggleSound() {
     const video = media.current!;

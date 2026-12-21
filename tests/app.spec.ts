@@ -1019,100 +1019,118 @@ test.describe("mobile player gestures", () => {
   });
 });
 
-test("Home fills missing Shorts and refreshes repeated recommendations without duplicates", async ({
+test("Home retains ranked sections, including repeats on refresh and first-page continuation", async ({
   page,
 }) => {
-  await page.addInitScript(() =>
-    sessionStorage.setItem(
-      "itube-session",
-      JSON.stringify({
-        access_token: "test",
-        refresh_token: "dummy",
-        expiry_date: "2099-01-01",
-      }),
-    ),
-  );
-  await page.route("https://**/*", (r) => r.abort());
-  let shelfLoads = 0;
-  let batches = 0;
-  const tile = (videoId: string, title: string) => ({
-    videoRenderer: { videoId, title: { simpleText: title } },
+  await fixture(page, "Off", false, "", false);
+  const v = (id: string) => ({
+    videoRenderer: { title: { simpleText: id }, videoId: id.padEnd(11, "0") },
   });
-  const initial = Array.from({ length: 6 }, (_, i) =>
-    tile("1234567890" + i, "Original " + i),
-  );
-  const reel = (videoId: string) => ({
-    command: { reelWatchEndpoint: { videoId } },
-  });
-  await page.route("**/relay", (r) => {
-    const { url, headers, body } = r.request().postDataJSON();
-    if (url.includes("sw.js_data"))
-      return r.fulfill({
-        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
-      });
-    const { continuation } = JSON.parse(body);
-    if (url.includes("/reel/reel_watch_sequence")) {
-      shelfLoads++;
-      expect(headers.authorization).toBe("Bearer test");
-      return r.fulfill({
-        json:
-          continuation === "clips"
-            ? { entries: [reel("abcdefghijk"), reel("abcdefghij2")] }
-            : { entries: [reel("abcdefghijk")], continuation: "clips" },
-      });
-    }
-    if (!url.includes("/browse")) return r.fulfill({ json: {} });
-    if (continuation) {
-      expect(continuation).toBe("home-more");
-      batches++;
-      return r.fulfill({
-        json: {
-          contents: [initial[0], tile("abcdefghij3", "Fresh recommendation")],
+  const shelf = (n: number) => ({
+    reelShelfRenderer: {
+      items: [1, 2].map((i) => ({
+        reelItemRenderer: {
+          videoId: ("short" + n + i).padEnd(11, "0"),
+          headline: { simpleText: "Clip " + n + i },
         },
-      });
+      })),
+    },
+  });
+  let phase = 0;
+  const more: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (!url.includes("/browse")) return r.fallback();
+    const { continuation } = JSON.parse(body);
+    if (continuation) {
+      more.push(continuation);
+      return r.fulfill({ json: { contents: [v("A"), v("I"), shelf(3)] } });
     }
+    const order = ["ABCD", "DBCA", "DBGCA"][phase++];
     return r.fulfill({
       json: {
-        contents: {
-          sectionListRenderer: {
-            contents: initial,
-            continuations: [
-              { nextContinuationData: { continuation: "home-more" } },
-            ],
+        contents: [
+          v(order[0]),
+          v(order[1]),
+          shelf(1),
+          v(order[2]),
+          {
+            backstagePostRenderer: {
+              postId: "post01",
+              contentText: { simpleText: "Community update" },
+            },
           },
-        },
+          shelf(2),
+          {
+            playlistRenderer: {
+              playlistId: "PLtest",
+              title: { simpleText: "Creator collection" },
+            },
+          },
+          ...order.slice(3).split("").map(v),
+        ],
+        continuations: [
+          { nextContinuationData: { continuation: "more" + phase } },
+        ],
       },
     });
   });
-  await page.goto("/");
-  await expect(page.locator(".shortRow .clipOpen")).toHaveCount(2);
-  const card = page.locator("article").nth(2);
-  await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  const top = (await card.boundingBox())!.y;
-  const requests = shelfLoads;
-  await card.locator(".card").click();
+  for (const order of ["ABCD", "DBCA", "DBGCA"]) {
+    await page.getByLabel("Refresh", { exact: true }).click();
+    await expect(page.locator("article .caption")).toHaveText(order.split(""));
+    await expect(page.locator(".shortShelf")).toHaveCount(2);
+    await expect(page.locator(".grid > :nth-child(3)")).toHaveClass(
+      "shortShelf",
+    );
+    await expect(page.locator(".grid > :nth-child(6)")).toHaveClass(
+      "shortShelf",
+    );
+    await expect(page.locator(".homePost")).toContainText("Community update");
+    await expect(page.locator(".homeCollection")).toContainText(
+      "Creator collection",
+    );
+  }
+  expect(more).toEqual([]);
+  await page
+    .locator("article")
+    .nth(2)
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const top = (await page.locator("article").nth(2).boundingBox())!.y;
+  await page.locator("article .card").nth(2).click();
   await page.getByLabel("Minimize").click();
-  await expect(page.locator(".shortRow .clipOpen")).toHaveCount(2);
-  expect(shelfLoads).toBe(requests);
-  expect(Math.abs((await card.boundingBox())!.y - top)).toBeLessThan(2);
+  await expect(page.locator(".shortShelf")).toHaveCount(2);
+  expect(
+    Math.abs((await page.locator("article").nth(2).boundingBox())!.y - top),
+  ).toBeLessThan(2);
   await page.getByLabel("Close player").click();
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await expect(page.locator("article .caption")).toHaveText("DBGCAI".split(""));
+  await expect(page.locator(".shortShelf")).toHaveCount(3);
+  expect(more).toEqual(["more3"]);
+});
+test("Home without Shorts keeps its layout and loads clips only in the Shorts filter", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  let count = 0;
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("/reel_watch_sequence"))
+      return r.fallback();
+    count++;
+    return r.fulfill({
+      json: {
+        entries: ["abcdefghijk", "12345678901"].map((videoId) => ({
+          command: { reelWatchEndpoint: { videoId } },
+        })),
+      },
+    });
+  });
+  await expect(page.locator(".shortShelf")).toHaveCount(0);
   await page.getByRole("button", { name: "Shorts", exact: true }).click();
   await expect(page.locator(".shortGrid .clipOpen")).toHaveCount(2);
+  expect(count).toBe(1);
   await page.getByRole("button", { name: "All", exact: true }).click();
-  await page.getByLabel("Refresh", { exact: true }).click();
-  await expect(page.locator("article").first()).toContainText(
-    "Fresh recommendation",
-  );
-  await expect(page.locator("article")).toHaveCount(7);
-  expect(batches).toBe(1);
-  await page.getByLabel("Refresh", { exact: true }).click();
-  await expect(
-    page.getByText("No new recommendations right now."),
-  ).toBeVisible();
-  await expect(page.locator("article").first()).toContainText(
-    "Fresh recommendation",
-  );
+  await expect(page.locator(".shortShelf")).toHaveCount(0);
 });
 
 test.describe("phone navigation", () => {
@@ -3352,3 +3370,173 @@ test("Home comparison uses the same signed-in session and keeps results local", 
   );
   expect(clients).toEqual(["TVHTML5", "MWEB"]);
 });
+test("preview history requires opt-in and ten seconds without seeking", async ({
+  page,
+}) => {
+  const { stats, tick } = await fixture(page, "Off", false, "", false);
+  await page.getByLabel("Settings", { exact: true }).click();
+  const history = page.getByRole("switch", { name: "Preview watch history" });
+  await expect(history).not.toBeChecked();
+  await history.check();
+  await page.getByLabel("Close", { exact: true }).click();
+  await expect(page.locator(".feedPlayback.ready video")).toBeVisible();
+  await tick(50);
+  for (let t = 51; t < 60; t++) await tick(t);
+  expect(stats.writes).toBe(0);
+  await tick(60);
+  await expect.poll(() => stats.writes).toBe(2);
+});
+test("stale Home refresh stays staged while browsing and Home controls follow scroll direction", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 390, height: 540 });
+  await fixture(page, "Off", false, "", false);
+  const top = page.locator("main .top");
+  await page.evaluate(() => scrollTo(0, 200));
+  await expect(page.locator("main")).toHaveClass(/readingHome/);
+  await expect.poll(async () => (await top.boundingBox())!.y).toBeLessThan(-45);
+  await page.evaluate(() => scrollTo(0, 152));
+  await expect(page.locator("main")).not.toHaveClass(/readingHome/);
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("/browse"))
+      return r.fallback();
+    return r.fulfill({
+      json: {
+        contents: [
+          {
+            videoRenderer: {
+              title: { simpleText: "Fresh batch" },
+              videoId: "99999999999",
+            },
+          },
+        ],
+      },
+    });
+  });
+  await page.clock.fastForward(16 * 60000);
+  await expect(
+    page.getByText("New recommendations", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByText("Ocean sunset")).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBe(152);
+  await page.locator(".newHome").click();
+  await expect(page.getByText("Fresh batch")).toBeVisible();
+  await expect(page.getByText("Ocean sunset")).toHaveCount(0);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+test("mixes open their own list without leaking nested titles into Home", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    const req = JSON.parse(body || "{}");
+    if (url.includes("/browse"))
+      return r.fulfill({
+        json: {
+          contents: [
+            {
+              radioRenderer: {
+                playlistId: "RDabcdefghijk",
+                title: { simpleText: "My mix" },
+                videos: [
+                  {
+                    videoRenderer: {
+                      title: { simpleText: "Nested title" },
+                      videoId: "abcdefghijk",
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      });
+    if (url.includes("/next") && req.playlistId === "RDabcdefghijk")
+      return r.fulfill({
+        json: {
+          playlistPanelRenderer: {
+            contents: [
+              {
+                playlistPanelVideoRenderer: {
+                  videoId: "abcdefghijk",
+                  title: { simpleText: "First track" },
+                },
+              },
+            ],
+          },
+        },
+      });
+    return r.fallback();
+  });
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.getByText("My mix")).toBeVisible();
+  await expect(page.getByText("Nested title")).toHaveCount(0);
+  await page.getByText("My mix").click();
+  await expect(page.getByText("First track")).toBeVisible();
+});
+
+for (const signedIn of [true, false])
+  test(
+    "Home requires a confirmed mobile improvement before switching, mobile signed in " +
+      signedIn,
+    async ({ page }) => {
+      await fixture(page, "Off", false, "", false);
+      const clients: string[] = [];
+      let failed = false;
+      await page.route("**/relay", (r) => {
+        const { url, body, headers } = r.request().postDataJSON();
+        if (!url.includes("/browse")) return r.fallback();
+        const req = JSON.parse(body);
+        expect(headers.authorization).toBe("Bearer test");
+        const client = req.context.client.clientName,
+          mobile = client === "MWEB";
+        clients.push(client);
+        if (failed && mobile)
+          return r.fulfill({ json: { error: { code: 403 } } });
+        const contents: any[] = Array.from({ length: 6 }, (_, i) => ({
+          videoRenderer: {
+            title: { simpleText: client + " item " + i },
+            videoId: "0123456789" + i,
+          },
+        }));
+        if (mobile)
+          contents.push({
+            reelItemRenderer: {
+              videoId: "abcdefghijk",
+              headline: { simpleText: "Bonus clip" },
+            },
+          });
+        return r.fulfill({
+          json: {
+            responseContext: {
+              mainAppWebResponseContext: { loggedOut: mobile && !signedIn },
+            },
+            contents: [
+              ...contents,
+              { nextContinuationData: { continuation: client } },
+            ],
+          },
+        });
+      });
+      const refresh = page.getByLabel("Refresh", { exact: true });
+      await refresh.click();
+      await expect(
+        page
+          .getByText((signedIn ? "MWEB" : "TVHTML5") + " item 0", {
+            exact: true,
+          })
+          .first(),
+      ).toBeVisible();
+      expect(clients).toEqual(["TVHTML5", "MWEB"]);
+      failed = true;
+      await refresh.click();
+      await expect
+        .poll(() => clients.join(","))
+        .toBe(signedIn ? "TVHTML5,MWEB,MWEB,TVHTML5" : "TVHTML5,MWEB,TVHTML5");
+      await expect(
+        page.getByText("TVHTML5 item 0", { exact: true }).first(),
+      ).toBeVisible();
+    },
+  );

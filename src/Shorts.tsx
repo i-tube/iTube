@@ -121,6 +121,7 @@ export function Shorts({
 }) {
   const { user } = useContext(Context);
   const [page, set] = useState<Page | undefined>(home.shelf);
+  const [all, reveal] = useState(false);
   const [more, load] = useState(false);
   const [error, fail] = useState(false);
   const fallback = !embedded.length;
@@ -151,7 +152,7 @@ export function Shorts({
     <section className="shortShelf" aria-label="Shorts">
       {!expanded && <h2>Shorts</h2>}
       <div className={expanded ? "shortGrid" : "shortRow"}>
-        {(expanded ? clips : clips.slice(0, 4)).map((v, i) => (
+        {(expanded || all ? clips : clips.slice(0, 4)).map((v, i) => (
           <Clip
             key={v.id}
             v={v}
@@ -160,6 +161,11 @@ export function Shorts({
           />
         ))}
       </div>
+      {!expanded && clips.length > 4 && (
+        <button className="moreClips" onClick={() => reveal(!all)}>
+          {all ? "Show less" : "Show all " + clips.length + " Shorts"}
+        </button>
+      )}
       {expanded &&
         fallback &&
         (error || page?.token ? (
