@@ -1382,6 +1382,7 @@ body:has(.reel) {
   overflow: hidden;
 }
 .reel .dock {
+  --short-toolbar: 48px;
   position: fixed;
   inset: 0 0 var(--foot);
   padding: 0;
@@ -1405,6 +1406,7 @@ body:has(.reel) {
   aspect-ratio: auto;
 }
 .reel video {
+  pointer-events: none;
   object-fit: cover;
 }
 @media (min-aspect-ratio: 3/4) {
@@ -1413,7 +1415,26 @@ body:has(.reel) {
   }
 }
 .reel .playerTop {
-  padding-top: var(--safe);
+  padding: var(--safe) 6px 0 4px;
+  pointer-events: auto;
+  touch-action: manipulation;
+  z-index: 5;
+}
+.reel .playerTop button {
+  flex: 0 0 var(--short-toolbar);
+  height: var(--short-toolbar);
+}
+.reel .playerTop svg {
+  pointer-events: none;
+}
+/* Keep playback taps below the fixed toolbar, even on composited video. */
+.reel .shortSurface {
+  position: absolute;
+  inset: calc(var(--safe) + var(--short-toolbar)) 0 0;
+  width: 100%;
+  z-index: 0;
+  padding: 0;
+  background: transparent;
 }
 .reel .timing {
   display: none;

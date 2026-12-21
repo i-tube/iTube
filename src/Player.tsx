@@ -1056,7 +1056,7 @@ export function Player({
         className={
           "dock" +
           (mini && edge ? " tucked" : "") +
-          (!mini && !shown && !error ? " quiet" : "")
+          (!mini && !item.short && !shown && !error ? " quiet" : "")
         }
         onPointerUp={() => wake((n) => n + 1)}
         onPointerDown={() => wake((n) => n + 1)}
@@ -1070,6 +1070,25 @@ export function Player({
           if (e.target.matches(":focus-visible")) reveal(true);
         }}
       >
+        {!mini && item.short && (
+          <div className="playerTop">
+            <button aria-label="Back to feed" onClick={minimize}>
+              <ChevronLeft />
+            </button>
+            <button aria-label="Search" onClick={search}>
+              <Search />
+            </button>
+            <button
+              aria-label="Playback settings"
+              onClick={() => show("Playback")}
+            >
+              <Settings />
+            </button>
+            <button aria-label="More options" onClick={() => menu(v)}>
+              <Ellipsis />
+            </button>
+          </div>
+        )}
         {item.short &&
           !mini &&
           [previousShort, nextShort].map(
@@ -1103,17 +1122,6 @@ export function Player({
           />
           <video
             ref={screen}
-            aria-label={
-              item.short ? (paused ? "Play Short" : "Pause Short") : undefined
-            }
-            role={item.short ? "button" : undefined}
-            tabIndex={item.short ? 0 : undefined}
-            onKeyDown={(event) => {
-              if (item.short && (event.key === "Enter" || event.key === " ")) {
-                event.preventDefault();
-                toggle();
-              }
-            }}
             hidden={listening}
             loop={!!item.short && sleep !== -1}
             muted={muted}
@@ -1129,7 +1137,7 @@ export function Player({
                   (100 * el.currentTime) / el.duration + "%";
             }}
             onVolumeChange={(e) => mute(e.currentTarget.muted)}
-            onClick={() => (item.short ? toggle() : reveal(!shown))}
+            onClick={item.short ? undefined : () => reveal(!shown)}
             playsInline
             preload="auto"
             poster={poster}
@@ -1144,23 +1152,11 @@ export function Player({
           )}
           {!mini && item.short && (
             <>
-              <div className="playerTop">
-                <button aria-label="Back to feed" onClick={minimize}>
-                  <ChevronLeft />
-                </button>
-                <button aria-label="Search" onClick={search}>
-                  <Search />
-                </button>
-                <button
-                  aria-label="Playback settings"
-                  onClick={() => show("Playback")}
-                >
-                  <Settings />
-                </button>
-                <button aria-label="More options" onClick={() => menu(v)}>
-                  <Ellipsis />
-                </button>
-              </div>
+              <button
+                className="shortSurface"
+                aria-label={paused ? "Play Short" : "Pause Short"}
+                onClick={toggle}
+              />
               {flash && !error && (!status || status === "Play") && (
                 <div className="transport" aria-hidden="true">
                   <span className="tapFlash" key={flash.at}>
