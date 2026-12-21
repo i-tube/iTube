@@ -1,3 +1,5 @@
+import { Thumbnail } from "./thumbnails";
+export { Thumbnail };
 import { useSheetGesture } from "./sheetGesture";
 import { Discussion } from "./Discussion";
 import { cachedLogo, loadLogo } from "./logos";
@@ -47,39 +49,6 @@ export function progress(v: Video) {
   return pos?.length
     ? Math.min(100, (pos.time * 100) / pos.length)
     : v.progress;
-}
-const variants = [
-  "hq720",
-  "maxresdefault",
-  "sddefault",
-  "hqdefault",
-  "mqdefault",
-];
-export function thumbnail(id: string, index = 0) {
-  return "https://i.ytimg.com/vi/" + id + "/" + variants[index] + ".jpg";
-}
-export function Thumbnail({
-  id,
-  alternative,
-}: {
-  id: string;
-  alternative?: string;
-}) {
-  const [quality, set] = useState(0);
-  const [failed, bad] = useState(false);
-  const image = !failed && alternative;
-  return image || quality < variants.length ? (
-    <img
-      src={image || thumbnail(id, quality)}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      onError={() => (image ? bad(true) : set((q) => q + 1))}
-    />
-  ) : (
-    <Play />
-  );
 }
 export const Context = createContext<{
   user: Client;
@@ -184,7 +153,7 @@ export function Card({ video: v }: { video: Video }) {
     <article ref={card}>
       <button className="card" onClick={() => play(v)}>
         <div className="thumb">
-          <Thumbnail id={v.id} alternative={alt.image} />
+          <Thumbnail id={v.id} short={v.short} alternative={alt.image} />
           {v.short && <b className="shortTag">Shorts</b>}
           {(v.live || v.duration) && (
             <b className={v.live ? "live" : ""}>

@@ -1,3 +1,4 @@
+import { thumbnails, placeholder } from "./thumbnails";
 import { qualityOptions } from "./quality";
 import { usePip, useRemote, usePreload, streamFor } from "./playback";
 import {
@@ -51,7 +52,6 @@ import {
   read,
   Sheet,
   store,
-  thumbnail,
   SkipPreferences,
   Thumbnail,
   type Position,
@@ -67,6 +67,7 @@ type Props = {
   queued?: Video;
   advance: (listen: boolean) => void;
   showQueue: () => void;
+  firstShort: boolean;
   nextShort?: Video;
   startListening: boolean;
   stepShort: (step: number) => void;
@@ -83,6 +84,7 @@ export function Player({
   queued,
   advance,
   showQueue,
+  firstShort,
   nextShort,
   startListening,
   item,
@@ -154,6 +156,7 @@ export function Player({
         : queued
           ? showQueue()
           : notify("No recommendations available"),
+    firstShort,
     item.short ? stepShort : undefined,
   );
   const [details, set] = useState<Details>();
@@ -200,26 +203,22 @@ export function Player({
   const ignored = useRef(new Set<string>());
   const [marks, mark] = useState<Marks>({ parts: [] });
   const alt = useBranding(item.id, originals.has(item.id) ? "Off" : branding);
-  const [poster, changePoster] = useState(thumbnail(item.id));
+  const [poster, changePoster] = useState(
+    () => thumbnails(item.id, item.short)[0],
+  );
   useEffect(() => {
     let active = true;
     const image = new Image();
-    const urls = [
-      item.short
-        ? "https://i.ytimg.com/vi/" + item.id + "/frame0.jpg"
-        : undefined,
-      alt.image,
-      thumbnail(item.id),
-      thumbnail(item.id, 1),
-      thumbnail(item.id, 2),
-      thumbnail(item.id, 3),
-    ].filter(Boolean) as string[];
-    image.onload = () => {
-      if (active) changePoster(image.src);
-    };
-    image.onerror = () => {
+    const urls = thumbnails(item.id, item.short);
+    if (alt.image && !item.short) urls.unshift(alt.image);
+    function next() {
       if (active && urls.length) image.src = urls.shift()!;
+    }
+    image.onload = () => {
+      if (placeholder(image)) next();
+      else if (active) changePoster(image.src);
     };
+    image.onerror = next;
     image.src = urls.shift()!;
     return () => {
       active = false;
@@ -658,12 +657,12 @@ export function Player({
     return () => controller.abort();
   }, [media]);
   useEffect(() => {
-    if (!shown || paused || sheet || mini) return;
+    if (item.short || !shown || paused || sheet || mini) return;
     const t = setTimeout(() => {
       if (!dock.current?.querySelector(".scrub")) reveal(false);
     }, 3200);
     return () => clearTimeout(t);
-  }, [activity, shown, paused, sheet, mini]);
+  }, [activity, shown, paused, sheet, mini, item.short]);
   useEffect(() => {
     reveal(true);
   }, [paused, mini]);
@@ -1205,7 +1204,7 @@ export function Player({
                 onClick={() => (queued ? showQueue() : show("More videos"))}
               >
                 <span>{queued ? "Queue" : "More videos"}</span>
-                <Thumbnail key={next.id} id={next.id} />
+                <Thumbnail key={next.id} id={next.id} short={next.short} />
               </button>
             )}
           </div>
@@ -1346,7 +1345,7 @@ export function Player({
                     play(c);
                   }}
                 >
-                  <Thumbnail id={c.id} />
+                  <Thumbnail id={c.id} short={c.short} />
                   <strong>{c.title}</strong>
                 </button>
               ))}
@@ -1372,7 +1371,7 @@ export function Player({
               {branding !== "Off" && (
                 <>
                   <div className="original">
-                    <Thumbnail id={id} />
+                    <Thumbnail id={id} short={item.short} />
                     <div>
                       <small>Original</small>
                       {details?.title || item.title}

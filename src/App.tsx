@@ -114,7 +114,7 @@ function Profile({
         {history.map((v) => (
           <button key={v.id} onClick={() => play(v)}>
             <div className="thumb">
-              <Thumbnail id={v.id} />
+              <Thumbnail id={v.id} short={v.short} />
               {v.short && <b>Shorts</b>}
               <i style={{ width: progress(v) + "%" }} />
             </div>
@@ -496,8 +496,10 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     }
   }
   function open(tab: string, arg = "", title = tab) {
-    if (video?.short) watch(undefined);
-    else if (video) shrink(true);
+    if (video?.short) {
+      queue.current = { items: [], token: "" };
+      watch(undefined);
+    } else if (video) shrink(true);
     if (tab === "Search" && arg) {
       store(
         "search",
@@ -549,14 +551,27 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     watch(target);
   }
   const queue = useRef<Page>({ items: [], token: "" });
-  const pendingShort = useRef(false);
+  const pendingShort = useRef<Page | null>(null);
+  const shortIndex = video?.short
+    ? queue.current.items.findIndex((c) => c.id === video.id)
+    : -1;
   function play(v: Video, list?: Page) {
+    if (v.short) {
+      // A feed tap starts a new session, even halfway through a shelf.
+      const offset = list?.items.findIndex((c) => c.id === v.id) ?? -1;
+      queue.current = {
+        items: [
+          v,
+          ...(list && offset >= 0 ? list.items.slice(offset + 1) : []),
+        ],
+        token: list?.token || "",
+      };
+    }
+    showVideo(v);
+  }
+  function showVideo(v: Video) {
     if (video?.id !== v.id) setListenNext(false);
     consume(v);
-    if (v.short && list) queue.current = list;
-    else if (v.short && !queue.current.items.some((x) => x.id === v.id))
-      queue.current = { items: [v], token: "" };
-
     if (!full) history.pushState({ route, watch: true }, "");
     watch(v);
     shrink(false);
@@ -564,17 +579,15 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   async function stepShort(direction: number) {
     const current = queue.current;
     const requestRoute = history.state?.route;
-    const index = video?.short
-      ? current.items.findIndex((c) => c.id === video.id)
-      : -1;
-    if (direction < 0 && index <= 0) {
-      minimize();
-      return;
+    if (direction < 0 && shortIndex <= 0) return;
+    const target = current.items[shortIndex + direction];
+    if (target) {
+      // Invalidate any outstanding sequence request from the clip we left.
+      queue.current = { ...current };
+      return showVideo(target);
     }
-    const target = current.items[index + direction];
-    if (target) return play(target);
-    if (pendingShort.current) return;
-    pendingShort.current = true;
+    if (pendingShort.current === current) return;
+    pendingShort.current = current;
     try {
       const batch = await sequence(user, current.token ? current : undefined);
       if (
@@ -587,14 +600,16 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       const ids = new Set(current.items.map((v) => v.id));
       const extra = batch.items.filter((v) => !ids.has(v.id));
       if (!extra.length) throw Error();
-      play(extra[0], {
+      queue.current = {
         items: [...current.items, ...extra],
         token: batch.token,
-      });
+      };
+      showVideo(extra[0]);
     } catch {
-      notify("No more Shorts available right now.");
+      if (queue.current === current)
+        notify("No more Shorts available right now.");
     } finally {
-      pendingShort.current = false;
+      if (pendingShort.current === current) pendingShort.current = null;
     }
   }
   function minimize() {
@@ -606,6 +621,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     history.scrollRestoration = "manual";
     const back = (e: PopStateEvent) => {
       go(e.state?.route || first);
+      if (!e.state?.watch) queue.current = { items: [], token: "" };
       if (!e.state?.watch) watch((v) => (v?.short ? undefined : v));
       shrink(!e.state?.watch);
       options(undefined);
@@ -733,12 +749,9 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
           advance={advance}
           showQueue={() => showQueue(true)}
           nextShort={
-            video.short
-              ? queue.current.items[
-                  queue.current.items.findIndex((c) => c.id === video.id) + 1
-                ]
-              : undefined
+            shortIndex >= 0 ? queue.current.items[shortIndex + 1] : undefined
           }
+          firstShort={shortIndex === 0}
           item={video}
           mini={mini}
           stepShort={stepShort}
@@ -786,7 +799,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             {branding !== "Off" && (
               <>
                 <div className="original">
-                  <Thumbnail id={menu.id} />
+                  <Thumbnail id={menu.id} short={menu.short} />
                   <div>
                     <small>Original</small>
                     {menu.title}

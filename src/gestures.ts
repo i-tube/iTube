@@ -27,6 +27,7 @@ export function useGestures(
   close: () => void,
   notify: (s: string) => void,
   more: () => void,
+  firstShort: boolean,
   stepShort?: (step: number) => void,
 ) {
   const dock = useRef<HTMLDivElement>(null);
@@ -40,9 +41,18 @@ export function useGestures(
     close,
     notify,
     more,
+    firstShort,
     stepShort,
   });
-  callbacks.current = { minimize, expand, close, notify, more, stepShort };
+  callbacks.current = {
+    minimize,
+    expand,
+    close,
+    notify,
+    more,
+    firstShort,
+    stepShort,
+  };
   useLayoutEffect(() => {
     const root = dock.current!,
       video = media.current! as Media,
@@ -243,7 +253,10 @@ export function useGestures(
         place({ ...origin, x: origin.x + dx, y: origin.y + dy, edge: 0 }, true);
       else {
         if (callbacks.current.stepShort) {
-          stage.style.transform = "translateY(" + dy * 0.68 + "px)";
+          stage.style.transform =
+            callbacks.current.firstShort && dy > 0
+              ? ""
+              : "translateY(" + dy * 0.68 + "px)";
           return;
         }
         const scale = 1 - Math.min(0.42, (Math.max(0, dy) / innerHeight) * 0.8);

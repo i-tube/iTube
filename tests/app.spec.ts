@@ -673,6 +673,11 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
   await page.route("https://**/*", (r) => {
     const url = r.request().url();
     images.push(url);
+    if (url.endsWith("/oardefault.webp"))
+      return r.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90"/>',
+      });
     if (url.endsWith("/hq720.jpg")) return r.fulfill({ status: 404 });
     return r.fulfill({
       contentType: "image/svg+xml",
@@ -746,6 +751,13 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
   await page.getByRole("button", { name: "Shorts", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Short clip" })).toBeVisible();
+  expect(images.some((u) => u.endsWith("12345678901/oardefault.webp"))).toBe(
+    true,
+  );
+  await expect(page.locator(".clipOpen img")).toHaveAttribute(
+    "src",
+    /oardefault.jpg$/,
+  );
   await page.getByRole("button", { name: "All", exact: true }).click();
   const swipe = async (distance: number) =>
     page.locator(".grid").evaluate((grid, dy) => {
@@ -1057,16 +1069,18 @@ test.describe("phone navigation", () => {
                     "TVHTML5_SHELF_RENDERER_TYPE_SHORTS",
                   content: {
                     horizontalListRenderer: {
-                      items: ["abcdefghijk", "12345678901"].map((id, i) => ({
-                        tileRenderer: {
-                          videoId: id,
-                          metadata: {
-                            tileMetadataRenderer: {
-                              title: { simpleText: "Sample " + i },
+                      items: ["abcdefghijk", "12345678901", "zyxwvutsrqp"].map(
+                        (id, i) => ({
+                          tileRenderer: {
+                            videoId: id,
+                            metadata: {
+                              tileMetadataRenderer: {
+                                title: { simpleText: "Sample " + i },
+                              },
                             },
                           },
-                        },
-                      })),
+                        }),
+                      ),
                     },
                   },
                 },
@@ -1119,6 +1133,7 @@ test.describe("phone navigation", () => {
     };
     await expect.poll(() => clients).toEqual(["VISIONOS"]);
     const clip = page.locator("video");
+    await expect(clip).toHaveAttribute("poster", /oardefault.webp$/);
     await clip.evaluate(
       (v) => Object.defineProperty(v, "duration", { value: 25 }) && undefined,
     );
@@ -1160,6 +1175,8 @@ test.describe("phone navigation", () => {
     await expect(
       page.locator(".reel .transport, .toast, .failure"),
     ).toHaveCount(0);
+    await swipe(165, 480);
+    await expect(title).toHaveText("abcdefghijk");
     await swipe(480, 165);
     await expect(title).toHaveText("12345678901");
     await page.getByLabel("Playback settings").click();
@@ -1167,7 +1184,22 @@ test.describe("phone navigation", () => {
     await page.getByLabel("Close", { exact: true }).click();
     await swipe(165, 480);
     await expect(title).toHaveText("abcdefghijk");
-    await page.getByLabel("Back to feed").click();
+    const back = page.getByLabel("Back to feed");
+    await back.click();
+    await page.getByRole("button", { name: "Sample 1" }).click();
+    await expect(title).toHaveText("12345678901");
+    await swipe(165, 480);
+    await expect(title).toHaveText("12345678901");
+    await swipe(480, 165);
+    await expect(title).toHaveText("zyxwvutsrqp");
+    await swipe(165, 480);
+    await expect(title).toHaveText("12345678901");
+    await swipe(480, 165);
+    await expect(title).toHaveText("zyxwvutsrqp");
+    await page.waitForTimeout(3550);
+    await expect(back).toHaveCSS("pointer-events", "auto");
+    await expect(page.locator(".reel .playerTop")).toHaveCSS("opacity", "1");
+    await back.click();
     await page.getByLabel("Search", { exact: true }).click();
     await page.getByLabel("Search YouTube").fill("ocean");
     await page.getByLabel("Submit search").click();
@@ -1181,7 +1213,7 @@ test.describe("phone navigation", () => {
     await expect(page.getByLabel("Search YouTube")).toHaveValue("ocean");
     await page.getByRole("button", { name: "You", exact: true }).click();
     await expect(page.locator(".profile h1")).toHaveText("Sample channel");
-    await expect(page.locator(".historyStrip button")).toHaveCount(2);
+    await expect(page.locator(".historyStrip button")).toHaveCount(3);
   });
 });
 
