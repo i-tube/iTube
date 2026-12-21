@@ -295,6 +295,18 @@ function Feed({
     if (document.hidden || !remote) return;
     if (loading.current && (background || prev || !refreshingQuietly.current))
       return;
+    if (home && pendingHome && !background && !prev && filter === "All") {
+      if (Date.now() - (pendingHome.fetchedAt ?? 0) < 15 * 60000) {
+        current.current++;
+        loading.current = false;
+        wait(false);
+        fail(false);
+        same(false);
+        commitHome(pendingHome);
+        return;
+      }
+      stage(undefined);
+    }
     refreshingQuietly.current = background;
     const seq = ++current.current;
     loading.current = true;
@@ -754,21 +766,6 @@ function Feed({
             </button>
           ))}
         </div>
-      )}
-      {pendingHome && (
-        <button
-          className="newHome"
-          onClick={() => {
-            current.current++;
-            loading.current = false;
-            wait(false);
-            choose("All");
-            window.scrollTo(0, 0);
-            commitHome(pendingHome);
-          }}
-        >
-          ↑ New recommendations
-        </button>
       )}
       {remote && <Pull busy={busy} refresh={() => load()} />}
       {unchanged && !onlyShorts && (

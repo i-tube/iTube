@@ -10,7 +10,7 @@ import {
   prepareSelection,
 } from "./playback";
 import { qualityOptions } from "./quality";
-import { reportError } from "./diagnostics";
+import { watchHistory } from "./watchHistory";
 import type { Video, Page, Client } from "./browser";
 
 function viewport() {
@@ -177,9 +177,8 @@ function trackPreview(
     watched = 0,
     sent = 0,
     busy = false,
-    registered = false,
     playing = false;
-  let info: Awaited<ReturnType<Client["getBasicInfo"]>> | undefined;
+  const tracker = watchHistory(user, id);
   video.addEventListener(
     "playing",
     () => {
@@ -216,15 +215,7 @@ function trackPreview(
       busy = true;
       sent = watched;
       try {
-        info ??= await user.getBasicInfo(id, { client: "TV" });
-        if (signal.aborted || document.hidden) return;
-        if (!registered) {
-          await info.addToWatchHistory();
-          registered = true;
-        }
-        if (!signal.aborted && !document.hidden) await info.updateWatchTime(t);
-      } catch {
-        if (!signal.aborted) reportError("history");
+        await tracker(t, () => !signal.aborted && !document.hidden);
       } finally {
         busy = false;
       }
