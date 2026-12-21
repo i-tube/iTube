@@ -15,6 +15,13 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 
 Search filters request specific types, upload dates, duration or subtitles from YouTube. Channel and playlist results open in iTube. Home displays topics and offers Not interested and Don’t recommend channel in video options when YouTube supplies those actions. The previous button revisits up to 20 videos from the current playback session. A Short opened from a feed keeps the originating tab highlighted.
 
+### Finding and playing videos in 1.15
+
+- Search matches recent queries on this device from the first character. Tap × beside a recent query to forget it. Combine a video type, upload date, duration and features. Tap a selected filter to remove it or **All** to reset. Channels and Playlists are separate searches.
+- When supplied by YouTube, the channel handle and featured trailer appear above the uploads. Tap a video title to open its description. Chapter cards and timestamps seek in place. Links and @handles open externally.
+- Pull up while dragging the timeline to see up to five storyboard frames. Fine seeking uses tenths of a second and bypasses chapter snapping.
+- With preparation enabled, iTube can start the anonymous stream lookup before the muted preview begins and ask the browser to preconnect to the selected media host when data settings allow. Shorts can fetch the next page while one clip remains and reuse a pending request across swipes.
+
 ### Channels and navigation in 1.14
 
 Open a channel to see Featured, Videos, Shorts, Live and Playlists. iTube uses channel tab endpoints when YouTube provides them. Other sections filter the available channel feed and can be empty. Banners, avatars, subscriber counts and descriptions depend on the response.
@@ -92,7 +99,7 @@ The player gear shows time from selection to the first video frame (or the playi
 
 **Settings → Playback by release** keeps aggregate measurements for the last five versions on the device, starting with 1.9.0. Close the player to include a session. Version 1.12 adds the average time from selection to the player’s first animation frame, Shorts startup time and recovery counts. These additional measurements stay on device. Average startup is measured from selection. Prepared counts include stream cache hits and player reuse. Image hits count iTube’s own image choices during playback. Dropped frame counts depend on browser support. Clear local data to erase these totals. These additional measurements stay on your device.
 
-**Settings → Share playback performance** is off by default and independent of error reports. When enabled before opening a video and still enabled on leaving, the client can send one summary per 30 seconds to `POST /diagnostics`. This includes the app version, preparation flag, timing method, startup and stream lookup times, wait count, total wait time and rounded frequency. Times are rounded to 100 ms. The server logs these as `itube.performance` with the same consent and request limits as error reports. No video or account identifiers are included.
+**Settings → Share playback performance** is off by default and independent of error reports. When enabled before opening a video and still enabled on leaving, the client can send one summary per 30 seconds to `POST /diagnostics`. This includes the app version, preparation flag, timing method, startup and stream lookup times, wait count, total wait time, rounded frequency, player reuse, failure count and image cache hit percentage (when available). Failure counts cover video details, stream resolution, timeouts, HLS and media network failures during sessions that reached playback. The image measurement covers iTube’s own avatar and thumbnail caches. Times are rounded to 100 ms. The server logs these as `itube.performance` with the same consent and request limits as error reports. No video or account identifiers are included.
 
 ## Optional error reports
 

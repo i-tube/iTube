@@ -148,6 +148,19 @@ function validPerformance(data) {
     "stallsPerMinute",
   ];
   const count = (n) => Number.isInteger(n) && n >= 0 && n <= 999;
+  // Accept summaries from older tabs during a rolling update.
+  if (Object.hasOwn(data, "failures")) {
+    keys.push("failures", "imageHitPercent", "reused");
+    if (
+      !count(data.failures) ||
+      typeof data.reused !== "boolean" ||
+      !(
+        data.imageHitPercent === null ||
+        (count(data.imageHitPercent) && data.imageHitPercent <= 100)
+      )
+    )
+      return false;
+  }
   return (
     Object.keys(data).length === keys.length &&
     keys.every((k) => Object.hasOwn(data, k)) &&
