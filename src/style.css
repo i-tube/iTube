@@ -2921,3 +2921,15 @@ dialog header strong[tabindex="-1"]:focus {
 .saveLists [aria-pressed="true"] svg {
   color: light-dark(#065fd4, #65baff);
 }
+.feedComparison {
+  background: var(--soft);
+  border-radius: 16px;
+  padding: 14px;
+}
+.feedComparison p {
+  font-size: 14px;
+  margin: 6px 0 12px;
+}
+.feedComparison p:last-child {
+  margin: 0;
+}

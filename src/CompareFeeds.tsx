@@ -1,0 +1,90 @@
+import { useState } from "react";
+import { ListChecks } from "lucide-react";
+import { browse, type Client, type Page } from "./browser";
+
+function summary(p: Page | undefined) {
+  if (!p) return "Unavailable";
+  const videos = p.items.filter((v) => !v.short);
+  return [
+    p.authenticated ? "Signed in" : "Sign-in unconfirmed",
+    videos.length + " videos",
+    p.items.length - videos.length + " Shorts",
+    (p.extras || 0) + " other cards",
+    (p.topics?.length || 0) + " topics",
+    p.token ? "more pages" : "no next page",
+  ].join(" · ");
+}
+export async function compareHome(user: Client) {
+  if (!user.session.logged_in) throw Error();
+  const tv = await browse(user, "Home", "", undefined, "All", "TV").catch(
+    () => undefined,
+  );
+  if (document.hidden || !user.session.logged_in) throw Error();
+  const mobile = await browse(user, "Home", "", undefined, "All", "MWEB").catch(
+    () => undefined,
+  );
+  const top = (p?: Page) =>
+    p?.items
+      .filter((v) => !v.short)
+      .slice(0, 10)
+      .map((v) => v.id) || [];
+  const a = top(tv),
+    b = top(mobile);
+  const n = Math.min(a.length, b.length);
+  return {
+    tv: summary(tv),
+    mobile: summary(mobile),
+    overlap: n
+      ? a.slice(0, n).filter((id) => b.slice(0, n).includes(id)).length +
+        " shared in the first " +
+        n +
+        " · " +
+        a.slice(0, n).filter((id, i) => b[i] === id).length +
+        " in the same position"
+      : "No comparable results",
+  };
+}
+
+export function CompareFeeds({ user }: { user: Client }) {
+  const [report, set] = useState<Awaited<ReturnType<typeof compareHome>>>();
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState(false);
+  async function run() {
+    wait(true);
+    fail(false);
+    set(undefined);
+    try {
+      set(await compareHome(user));
+    } catch {
+      fail(true);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <>
+      <button disabled={busy} onClick={run}>
+        <ListChecks />
+        {busy ? "Comparing Home feeds…" : "Compare Home feeds"}
+      </button>
+      {report && (
+        <section role="status" className="feedComparison">
+          <strong>TV</strong>
+          <p>{report.tv}</p>
+          <strong>Mobile web</strong>
+          <p>{report.mobile}</p>
+          <p>{report.overlap}</p>
+        </section>
+      )}
+      {error && (
+        <small role="alert">
+          Comparison interrupted. Try again with iTube open.
+        </small>
+      )}
+      <small>
+        Reads both Home feeds with your YouTube session. Results stay on this
+        device.
+      </small>
+    </>
+  );
+}

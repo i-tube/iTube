@@ -1,3 +1,4 @@
+import { CompareFeeds } from "./CompareFeeds";
 import { Save } from "./Save";
 import { usePreviewTarget } from "./FeedPlayback";
 import {
@@ -1265,6 +1266,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               </button>
             )}
             {updates.status && <small role="status">{updates.status}</small>}
+            <CompareFeeds user={user} />
             <label className="row">
               DeArrow
               <select
