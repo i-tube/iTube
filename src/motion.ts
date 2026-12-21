@@ -1,0 +1,331 @@
+import { useLayoutEffect } from "react";
+import { cache, keyFor, previousRoute, type Route } from "./navigation";
+import { thumbnails } from "./thumbnails";
+
+export const spring = "cubic-bezier(.22,1.14,.36,1)";
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const rect = (r: DOMRect) => ({
+  left: r.x + "px",
+  top: r.y + "px",
+  width: r.width + "px",
+  height: r.height + "px",
+});
+function poster(src: string, box: DOMRect) {
+  const el = document.createElement("div");
+  el.className = "movingPoster";
+  el.setAttribute("aria-hidden", "true");
+  Object.assign(el.style, rect(box), {
+    backgroundImage: "url(" + JSON.stringify(src) + ")",
+  });
+  return el;
+}
+function fly(src: string, from: DOMRect, to: DOMRect) {
+  if (
+    !src ||
+    !from.width ||
+    !to.width ||
+    to.bottom <= 0 ||
+    to.top >= innerHeight ||
+    reduced()
+  )
+    return;
+  const el = poster(src, to);
+  document.body.append(el);
+  const transform =
+    "translate3d(" +
+    (from.x - to.x) +
+    "px," +
+    (from.y - to.y) +
+    "px,0) scale(" +
+    from.width / to.width +
+    "," +
+    from.height / to.height +
+    ")";
+  const animation = el.animate(
+    [
+      { transform, opacity: 1, borderRadius: "14px" },
+      { transform: "none", opacity: 1, offset: 0.81 },
+      { transform: "none", opacity: 0 },
+    ],
+    { duration: 285, easing: "cubic-bezier(.24,.78,.28,1)" },
+  );
+  animation.onfinish = animation.oncancel = () => el.remove();
+}
+let origin: { box: DOMRect; id: string; src: string } | undefined;
+export function fromCard(id: string, button: HTMLElement) {
+  const thumb = button.querySelector(".thumb") || button;
+  const img = thumb.querySelector("img");
+  origin = {
+    id,
+    box: thumb.getBoundingClientRect(),
+    src: img?.currentSrc || img?.src || "",
+  };
+}
+export function useOpening(id: string) {
+  useLayoutEffect(() => {
+    const source = origin;
+    origin = undefined;
+    const stage = document.querySelector(".watch .stage");
+    if (stage && source?.id === id)
+      fly(source.src, source.box, stage.getBoundingClientRect());
+  }, [id]);
+}
+export function returnToCard(id: string) {
+  const stage = document.querySelector(".mini .stage");
+  const thumb = Array.from(
+    document.querySelectorAll<HTMLElement>("main [data-prepare]"),
+  )
+    .find((el) => el.dataset.prepare === id)
+    ?.querySelector(".thumb");
+  const img = thumb?.querySelector("img");
+  if (stage && thumb && img)
+    fly(
+      img.currentSrc || img.src,
+      stage.getBoundingClientRect(),
+      thumb.getBoundingClientRect(),
+    );
+}
+
+// Keep only geometry and public poster URLs, never a cloned player or DOM tree.
+type Preview = {
+  width: number;
+  tiles: { box: DOMRect; src: string; title: string }[];
+};
+const previews = new Map<string, Preview>();
+export function captureFeed(route: Route) {
+  if (!document.querySelector("main")) return;
+  const tiles = [];
+  for (const el of document.querySelectorAll<HTMLElement>(
+    "main .card,main .clipOpen,main .historyStrip button",
+  )) {
+    const thumb = el.querySelector(".thumb") || el;
+    const box = thumb.getBoundingClientRect();
+    if (box.bottom < -90 || box.top > innerHeight) continue;
+    const img = thumb.querySelector("img");
+    tiles.push({
+      box,
+      src: img?.currentSrc || img?.src || "",
+      title: el.querySelector("strong")?.textContent || "",
+    });
+    if (tiles.length >= 12) break;
+  }
+  if (previews.size >= 5) previews.delete(previews.keys().next().value!);
+  previews.set(keyFor(route), { width: innerWidth, tiles });
+}
+export function clearPreviews() {
+  previews.clear();
+  origin = undefined;
+}
+function backPreview(route: Route) {
+  const panel = document.createElement("div");
+  panel.className = "backPreview";
+  panel.setAttribute("aria-hidden", "true");
+  const view = previews.get(keyFor(route));
+  const tiles =
+    view?.width === innerWidth
+      ? view.tiles
+      : cache
+          .get(keyFor(route))
+          ?.items.slice(0, 3)
+          .map((v, i) => ({
+            box: new DOMRect(
+              0,
+              92 + i * ((innerWidth * 9) / 16 + 78),
+              innerWidth,
+              (innerWidth * 9) / 16,
+            ),
+            src: thumbnails(v.id, v.short)[0],
+            title: v.title,
+          }));
+  for (const t of tiles || []) {
+    const tile = poster(t.src, t.box);
+    const title = document.createElement("b");
+    title.textContent = t.title;
+    tile.append(title);
+    panel.append(tile);
+  }
+  const header = document.createElement("strong");
+  header.textContent = route.title || route.tab;
+  panel.append(header);
+  document.body.append(panel);
+  return panel;
+}
+export function useEdgeBack(full: boolean, route: Route, short: boolean) {
+  useLayoutEffect(() => {
+    const previous = previousRoute(full);
+    if (!previous || short || !history.state) return;
+    const page = document.querySelector<HTMLElement>(full ? ".watch" : "main");
+    if (!page) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let slide: Animation | undefined;
+    let start: Touch | undefined,
+      panel: HTMLElement | undefined,
+      dx = 0,
+      time = 0,
+      settling = false;
+    function reset() {
+      document.removeEventListener("touchmove", move);
+      slide?.cancel();
+      slide = undefined;
+      start = undefined;
+      panel?.remove();
+      panel = undefined;
+      page!.classList.remove("slidingBack");
+      page!.style.removeProperty("translate");
+      settling = false;
+    }
+    function finish(cancel: boolean) {
+      if (!start) return;
+      document.removeEventListener("touchmove", move);
+      start = undefined;
+      if (!panel) return;
+      const speed = dx / Math.max(1, performance.now() - time);
+      const commit =
+        !cancel && (dx > innerWidth * 0.38 || (dx > 55 && speed > 0.65));
+      const done = () => {
+        if (signal.aborted) return;
+        if (commit) history.back();
+        else reset();
+      };
+      if (reduced()) return done();
+      settling = true;
+      const end = commit ? innerWidth : 0;
+      const timing = {
+        duration: commit ? 175 : 240,
+        easing: commit ? "ease-out" : spring,
+        fill: "forwards" as const,
+      };
+      slide = page!.animate(
+        [{ translate: dx + "px" }, { translate: end + "px" }],
+        timing,
+      );
+      panel.animate(
+        [
+          { transform: panel.style.transform },
+          { transform: "translateX(" + (end - innerWidth) * 0.18 + "px)" },
+        ],
+        timing,
+      );
+      slide.onfinish = done;
+    }
+    document.addEventListener(
+      "touchstart",
+      (e) => {
+        if (settling) return;
+        if (e.touches.length !== 1) return finish(true);
+        const finger = e.touches[0],
+          target = e.target as Element;
+        if (
+          finger.clientX > 28 ||
+          !page.contains(target) ||
+          target.closest(
+            "dialog,input,textarea,select,.timeline,.chips,.shortRow,.watchFilters,.historyStrip",
+          ) ||
+          document.querySelector("dialog[open]")
+        )
+          return;
+        start = finger;
+        dx = 0;
+        time = performance.now();
+        // Keep ordinary scrolling off the blocking touch path.
+        document.addEventListener("touchmove", move, { passive: false });
+      },
+      { signal, passive: true },
+    );
+    function move(e: TouchEvent) {
+      if (!start) return;
+      if (!e.cancelable || e.touches.length !== 1) return finish(true);
+      const x = e.touches[0].clientX - start.clientX,
+        y = e.touches[0].clientY - start.clientY;
+      if (!panel) {
+        if (Math.hypot(x, y) < 8) return;
+        if (x <= Math.abs(y) * 1.3) return finish(true);
+        panel = backPreview(previous!);
+        page!.classList.add("slidingBack");
+      }
+      e.preventDefault();
+      dx = Math.min(innerWidth, Math.max(0, x));
+      if (!reduced()) {
+        page!.style.translate = dx + "px";
+        panel.style.transform =
+          "translateX(" + (dx - innerWidth) * 0.18 + "px)";
+      }
+    }
+    document.addEventListener("touchend", () => finish(false), { signal });
+    document.addEventListener("touchcancel", () => finish(true), { signal });
+    window.addEventListener(
+      "popstate",
+      () => {
+        controller.abort();
+        reset();
+      },
+      { signal },
+    );
+    return () => {
+      controller.abort();
+      reset();
+    };
+  }, [route, full, short]);
+}
+
+// Finish the drag over the new player. There is only ever one playing video.
+// A low-resolution copy of the outgoing frame fills the trailing edge.
+export function pageShort(
+  root: HTMLElement,
+  video: HTMLVideoElement,
+  offset: number,
+  velocity: number,
+) {
+  const next = offset < 0;
+  const preview = root.querySelector<HTMLElement>(
+    next ? ".swipePreview.ahead" : ".swipePreview.behind",
+  );
+  if (!preview || !offset) return;
+  const bounds = root.getBoundingClientRect();
+  const layer = document.createElement("div");
+  layer.className = "pagingShort";
+  layer.setAttribute("aria-hidden", "true");
+  Object.assign(layer.style, rect(bounds));
+  const outgoing = poster(
+    video.poster,
+    new DOMRect(0, 0, bounds.width, bounds.height),
+  );
+  if (video.videoWidth && video.readyState >= 2) {
+    const frame = document.createElement("canvas");
+    frame.width = 240;
+    frame.height = Math.max(
+      1,
+      Math.min(
+        600,
+        Math.round((frame.width * video.videoHeight) / video.videoWidth),
+      ),
+    );
+    try {
+      frame.getContext("2d")?.drawImage(video, 0, 0, frame.width, frame.height);
+      outgoing.append(frame);
+    } catch {
+      /* The poster remains available. */
+    }
+  }
+  layer.append(outgoing);
+  const target = next ? -bounds.height : bounds.height;
+  const incoming = poster(
+    preview.dataset.poster!,
+    new DOMRect(0, -target, bounds.width, bounds.height),
+  );
+  layer.append(incoming);
+  document.body.append(layer);
+  const timing = {
+    duration: Math.min(280, Math.max(145, 285 - velocity * 36)),
+    easing: "cubic-bezier(.2,.72,.26,1)",
+    fill: "forwards" as const,
+  };
+  const frames = [
+    { transform: "translateY(" + offset + "px)" },
+    { transform: "translateY(" + target + "px)" },
+  ];
+  outgoing.animate(frames, timing);
+  const animation = incoming.animate(frames, timing);
+  animation.onfinish = animation.oncancel = () => layer.remove();
+}

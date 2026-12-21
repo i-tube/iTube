@@ -1,3 +1,5 @@
+import { Ambient } from "./Ambient";
+import { useOpening } from "./motion";
 import { PlaybackMetrics } from "./performance";
 import { reportError } from "./diagnostics";
 import { version } from "../package.json";
@@ -170,7 +172,7 @@ export function Player({
     show("");
     listen(!listening);
   }
-  const { dock, edge, fast } = useGestures(
+  const { dock, edge, fast, collapse } = useGestures(
     media,
     mini,
     minimize,
@@ -186,6 +188,8 @@ export function Player({
     firstShort,
     item.short ? stepShort : undefined,
   );
+  useOpening(item.id);
+  const [ambient, glow] = useState(() => read("ambient", true));
   const [details, set] = useState<Details>();
   const [feedLogo] = useState(() => cachedLogo(item));
   const [sheet, show] = useState("");
@@ -1231,7 +1235,7 @@ export function Player({
                     <small>{v.by}</small>
                   </button>
                 ) : (
-                  <button aria-label="Minimize" onClick={minimize}>
+                  <button aria-label="Minimize" onClick={collapse}>
                     <ChevronDown />
                   </button>
                 )}
@@ -1461,6 +1465,9 @@ export function Player({
       {!mini && !item.short && (
         <>
           <section className="details">
+            {ambient && !wide && !listening && (
+              <Ambient screen={screen} poster={poster} />
+            )}
             <button className="title" onClick={() => show("Description")}>
               <h1>{v.title}</h1>
               <small>
@@ -1714,6 +1721,20 @@ export function Player({
                   {!item.live && <option value={-1}>End of video</option>}
                 </select>
               </label>
+              {!item.short && (
+                <label className="row">
+                  Ambient mode
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={ambient}
+                    onChange={(e) => {
+                      glow(e.target.checked);
+                      store("ambient", e.target.checked);
+                    }}
+                  />
+                </label>
+              )}
               <label className="row">
                 Playback speed
                 <select

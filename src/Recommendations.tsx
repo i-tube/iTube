@@ -1,3 +1,4 @@
+import { Skeletons } from "./Skeletons";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { browse, type Video } from "./browser";
 import { Card, Context, progress } from "./library";
@@ -116,7 +117,7 @@ export function Recommendations({
             Retry recommendations
           </button>
         ) : !items ? (
-          <p role="status">Loading…</p>
+          <Skeletons count={2} />
         ) : items.length ? (
           items.map((c) => <Card key={c.id} video={c} />)
         ) : (

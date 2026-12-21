@@ -1,3 +1,27 @@
+import {
+  begin,
+  attachHistory,
+  cache,
+  filters,
+  keyFor,
+  navigate,
+  pop,
+  restored,
+  scrolls,
+  rememberScroll,
+  saveFeeds,
+  saveVisits,
+  clearNavigation,
+  type Route,
+} from "./navigation";
+import { Skeletons } from "./Skeletons";
+import {
+  useEdgeBack,
+  returnToCard,
+  captureFeed,
+  clearPreviews,
+  fromCard,
+} from "./motion";
 import { sharesPerformance, setPerformanceSharing } from "./performance";
 import { useFeedPreparation, clearPrepared, canPrepare } from "./playback";
 import { reportError, reportingEnabled, setReporting } from "./diagnostics";
@@ -68,11 +92,6 @@ const tabs = {
   History,
   You: UserRound,
 };
-type Route = { tab: string; arg: string; title: string };
-const first = { tab: "Home", arg: "", title: "Home" };
-const cache = new Map<string, Page>();
-const scrolls = new Map<string, number>();
-const keyFor = (r: Route) => r.tab + "/" + r.arg;
 function Profile({
   open,
 }: {
@@ -119,7 +138,13 @@ function Profile({
       </button>
       <div className="historyStrip">
         {history.map((v) => (
-          <button key={v.id} onClick={() => play(v)}>
+          <button
+            key={v.id}
+            onClick={(e) => {
+              fromCard(v.id, e.currentTarget);
+              play(v);
+            }}
+          >
             <div className="thumb">
               <Thumbnail id={v.id} short={v.short} />
               {v.short && <b>Shorts</b>}
@@ -180,7 +205,11 @@ function Feed({
   const [generation, renew] = useState(0);
   const [unchanged, same] = useState(false);
   const [manual, pause] = useState(false);
-  const [filter, choose] = useState("All");
+  const [filter, choose] = useState(() => filters.get(key) || "All");
+  useEffect(() => {
+    filters.set(key, filter);
+    saveVisits();
+  }, [filter, key]);
   const end = useRef<HTMLButtonElement>(null);
   const current = useRef(0);
   const loading = useRef(false);
@@ -230,6 +259,7 @@ function Feed({
       const unique = new Map(prev?.items.map((c) => [c.id, c]));
       next.items.forEach((c) => unique.set(c.id, c));
       pause(unique.size === (prev?.items.length || 0));
+      if (prev && restored.has(prev)) restored.delete(prev);
       if (next.token === prev?.token) next.token = "";
       next.items = [...unique.values()];
       if (cache.size >= 12 && !cache.has(key))
@@ -248,6 +278,7 @@ function Feed({
       if (tab === "Home" && !prev)
         saveSnapshot("home", next.items.slice(0, 16));
       cache.set(key, next);
+      saveFeeds();
       set(next);
     } catch {
       if (seq === current.current) {
@@ -275,9 +306,13 @@ function Feed({
       }
     };
     document.addEventListener("visibilitychange", visibility);
+    const track = () => rememberScroll(key);
     window.scrollTo(0, scrolls.get(key) || 0);
+    window.addEventListener("scroll", track, { passive: true });
     return () => {
-      scrolls.set(key, scrollY);
+      window.removeEventListener("scroll", track);
+      // At teardown the shorter destination can already have clamped scrollY.
+      saveVisits();
       stop();
       document.removeEventListener("visibilitychange", visibility);
     };
@@ -295,7 +330,13 @@ function Feed({
       void load();
       return;
     }
-    if (!page.token || !end.current || manual || filter !== "All") return;
+    if (
+      (!page.token && !restored.has(page)) ||
+      !end.current ||
+      manual ||
+      filter !== "All"
+    )
+      return;
     let active = true;
     const observer = new IntersectionObserver(([entry]) => {
       if (active && entry.isIntersecting) void load(page);
@@ -406,9 +447,7 @@ function Feed({
         {list.map((v) => (
           <Card key={v.id} video={v} />
         ))}
-        {busy &&
-          !items.length &&
-          [1, 2, 3].map((i) => <div key={i} className="skeleton" />)}
+        {busy && !items.length && <Skeletons />}
       </div>
       {!busy && !error && !list.length && !onlyShorts && !clips.length && (
         <p className="empty">
@@ -424,7 +463,9 @@ function Feed({
           Couldn’t load videos. Reload the page if your session expired.
         </p>
       )}
-      {(error || (page?.token && (!onlyShorts || clips.length > 0))) && (
+      {(error ||
+        ((page?.token || (page && restored.has(page))) &&
+          (!onlyShorts || clips.length > 0))) && (
         <button
           className="more"
           ref={end}
@@ -438,7 +479,8 @@ function Feed({
   );
 }
 export function App({ user, logout }: { user: Client; logout: () => void }) {
-  const [route, go] = useState<Route>(first);
+  const [route, go] = useState<Route>(begin);
+  useLayoutEffect(attachHistory, []);
   const [video, watch] = useState<Video>();
   const selectedAt = useRef(0);
   const [prepare, setPrepare] = useState(() => read("prepare", true));
@@ -534,8 +576,11 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       return;
     }
     scrolls.delete(keyFor(next));
-    if (full) history.replaceState({ route: next }, "");
-    else history.pushState({ route: next }, "");
+    filters.delete(keyFor(next));
+    if (!full) {
+      captureFeed(route);
+    }
+    navigate(next, full);
     go(next);
   }
   function channel(v: Video) {
@@ -589,7 +634,10 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   function showVideo(v: Video) {
     if (video?.id !== v.id) setListenNext(false);
     consume(v);
-    if (!full) history.pushState({ route, watch: true }, "");
+    if (!full) {
+      captureFeed(route);
+      history.pushState({ route, watch: true }, "");
+    }
     selectedAt.current = performance.now();
     watch(v);
     shrink(false);
@@ -676,10 +724,13 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     else shrink(true);
   }
   useEffect(() => {
-    history.replaceState({ route: first }, "");
-    history.scrollRestoration = "manual";
+    const save = () => {
+      if (document.hidden) saveVisits();
+    };
+    document.addEventListener("visibilitychange", save);
+    window.addEventListener("pagehide", saveVisits);
     const back = (e: PopStateEvent) => {
-      go(e.state?.route || first);
+      go(pop(e.state));
       if (!e.state?.watch) queue.current = { items: [], token: "" };
       if (!e.state?.watch) watch((v) => (v?.short ? undefined : v));
       shrink(!e.state?.watch);
@@ -687,8 +738,13 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       configure(false);
     };
     window.addEventListener("popstate", back);
-    return () => window.removeEventListener("popstate", back);
+    return () => {
+      window.removeEventListener("popstate", back);
+      document.removeEventListener("visibilitychange", save);
+      window.removeEventListener("pagehide", saveVisits);
+    };
   }, []);
+  useEdgeBack(full, route, !!video?.short);
   const close = () => options(undefined);
   return (
     <Context.Provider
@@ -820,7 +876,10 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
           stepShort={stepShort}
           search={() => open("Search")}
           minimize={minimize}
-          close={() => watch(undefined)}
+          close={() => {
+            returnToCard(video.id);
+            watch(undefined);
+          }}
           expand={() => play(video)}
         />
       )}
@@ -1084,7 +1143,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   clearPrepared();
                   clearLogos();
                   clearThumbnails();
-                  cache.clear();
+                  clearPreviews();
+                  clearNavigation();
                   setQueue([]);
                   bookmarks([]);
                   notify("Local data cleared");

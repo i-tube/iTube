@@ -1,0 +1,102 @@
+import { snapshot, saveSnapshot, type Visit, type Route } from "./session";
+import type { Page } from "./browser";
+export type { Route };
+export const first = { tab: "Home", arg: "", title: "Home" };
+export const keyFor = (r: Route) => r.tab + "/" + r.arg;
+export const cache = new Map<string, Page>();
+export const scrolls = new Map<string, number>();
+export const filters = new Map<string, string>();
+// Continuations belong to the live YouTube session. Reconnect at the end
+// of a saved list with a fresh request and merge new IDs after the old ones.
+export const restored = new WeakSet<Page>();
+let trail: Route[] = [];
+let timer = 0;
+export function begin() {
+  const visits = snapshot("visits");
+  for (const { route, y, filter } of visits) {
+    scrolls.set(keyFor(route), y);
+    filters.set(keyFor(route), filter);
+  }
+  for (const { key, items, more } of snapshot("feeds")) {
+    const page = { items, token: "" };
+    if (more) restored.add(page);
+    cache.set(key, page);
+  }
+  trail = visits.length ? visits.map((v) => v.route) : [first];
+  return trail.at(-1)!;
+}
+export function attachHistory() {
+  history.scrollRestoration = "manual";
+  // A reload can already have our back stack. Only recreate it on cold launch.
+  if (history.state?.depth === trail.length && !history.state.watch) {
+    history.replaceState({ route: trail.at(-1), depth: trail.length }, "");
+  } else {
+    trail.forEach((route, i) => {
+      const state = { route, depth: i + 1 };
+      if (i) history.pushState(state, "");
+      else history.replaceState(state, "");
+    });
+  }
+}
+export function saveVisits() {
+  clearTimeout(timer);
+  const visits: Visit[] = trail
+    .slice(-8)
+    .map((route) => ({
+      route,
+      y: scrolls.get(keyFor(route)) || 0,
+      filter: filters.get(keyFor(route)) || "All",
+    }));
+  saveSnapshot("visits", visits);
+}
+export function rememberScroll(key: string) {
+  scrolls.set(key, Math.max(0, scrollY));
+  clearTimeout(timer);
+  timer = window.setTimeout(saveVisits, 180);
+}
+export function saveFeeds() {
+  const keys = [...new Set(trail.map(keyFor).reverse())].slice(0, 4);
+  saveSnapshot(
+    "feeds",
+    keys.flatMap((key) => {
+      const p = cache.get(key);
+      return p
+        ? [
+            {
+              key,
+              items: p.items.slice(0, 120),
+              more: !!p.token || restored.has(p) || p.items.length > 120,
+            },
+          ]
+        : [];
+    }),
+  );
+}
+export function navigate(route: Route, replace: boolean) {
+  trail.push(route);
+  const state = { route, depth: trail.length };
+  if (replace) history.replaceState(state, "");
+  else history.pushState(state, "");
+  saveVisits();
+}
+export function previousRoute(full: boolean) {
+  return trail.at(full ? -1 : -2);
+}
+export function pop(
+  state: { depth?: number; route?: Route; watch?: boolean } | null,
+) {
+  const route = state?.route || first;
+  if (!state?.watch) {
+    trail = trail.slice(0, (state?.depth || 1) - 1);
+    trail.push(route);
+    saveVisits();
+  }
+  return route;
+}
+export function clearNavigation() {
+  clearTimeout(timer);
+  cache.clear();
+  scrolls.clear();
+  filters.clear();
+  trail = [trail.at(-1) || first];
+}

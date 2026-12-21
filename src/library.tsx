@@ -1,3 +1,4 @@
+import { fromCard } from "./motion";
 import { prepareSelection } from "./playback";
 import { Thumbnail } from "./thumbnails";
 export { Thumbnail };
@@ -184,7 +185,10 @@ export function Card({ video: v }: { video: Video }) {
         onFocus={(e) => {
           if (e.currentTarget.matches(":focus-visible")) prepareSelection(v.id);
         }}
-        onClick={() => play(!v.avatar && logo ? { ...v, avatar: logo } : v)}
+        onClick={(e) => {
+          fromCard(v.id, e.currentTarget);
+          play(!v.avatar && logo ? { ...v, avatar: logo } : v);
+        }}
       >
         <div className="thumb">
           <Thumbnail id={v.id} short={v.short} alternative={alt.image} />
