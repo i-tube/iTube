@@ -4547,3 +4547,86 @@ test("combined search filters replace their own group and searches can be remove
   await page.getByLabel("Remove search Blue").click();
   await expect(page.getByText("Blue", { exact: true })).toHaveCount(0);
 });
+
+test.describe("Shorts return", () => {
+  test.use({ isMobile: true, hasTouch: true, serviceWorkers: "block" });
+  for (const expanded of [false, true])
+    test(
+      "Back restores the source shelf after swiping · expanded " + expanded,
+      async ({ page }) => {
+        if (expanded)
+          await page.addInitScript(() =>
+            localStorage.setItem("itube:mobileHome", "false"),
+          );
+        await fixture(page, "Off", false, "", false);
+        const uploads = (start: number) =>
+          Array.from({ length: 6 }, (_, i) => ({
+            videoRenderer: {
+              title: { simpleText: "Upload " + (i + start) },
+              videoId: ("video" + (i + start)).padEnd(11, "0"),
+            },
+          }));
+        await page.route("**/relay", (r) =>
+          r.request().postDataJSON().url.includes("/browse")
+            ? r.fulfill({
+                json: {
+                  contents: [
+                    ...uploads(1),
+                    {
+                      reelShelfRenderer: {
+                        items: Array.from({ length: 8 }, (_, i) => ({
+                          reelItemRenderer: {
+                            videoId: ("clip" + i).padEnd(11, "0"),
+                            headline: { simpleText: "Clip " + i },
+                          },
+                        })),
+                      },
+                    },
+                    ...uploads(7),
+                  ],
+                },
+              })
+            : r.fallback(),
+        );
+        await page.locator(".feed-refresh").dispatchEvent("click");
+        if (expanded) await page.locator(".moreClips").click();
+        const clip = page.getByRole("button", {
+          name: "Clip 6",
+          exact: true,
+        });
+        await clip.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        const before = await clip.evaluate((el) => ({
+          y: scrollY,
+          top: el.getBoundingClientRect().top,
+        }));
+        expect(before.y).toBeGreaterThan(800);
+        await clip.tap();
+        await expect(page.locator(".reel video")).toHaveAttribute(
+          "data-stream",
+          /googlevideo/,
+        );
+        await page.mouse.move(160, 500);
+        await page.mouse.down();
+        await page.mouse.move(160, 210);
+        await page.mouse.up();
+        await expect(page.locator(".shortTitle")).toHaveText("Clip 7");
+        await expect(page.locator("nav")).toBeInViewport();
+        await expect(page.locator("main")).toBeHidden();
+        expect(await page.evaluate(() => scrollY)).toBe(before.y);
+        // Simulate the browser moving the viewport during playback.
+        await page.evaluate(() => {
+          window.scrollTo(0, 0);
+          window.dispatchEvent(new Event("scroll"));
+        });
+        await page.getByLabel("Back to feed").tap();
+        await expect(page.locator(".reel")).toHaveCount(0);
+        await expect(clip).toBeInViewport();
+        expect(
+          await clip.evaluate((el) => ({
+            y: scrollY,
+            top: el.getBoundingClientRect().top,
+          })),
+        ).toEqual(before);
+      },
+    );
+});
