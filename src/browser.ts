@@ -167,6 +167,16 @@ export function videos(data: unknown) {
         duration === "LIVE",
       progress: Number(field(v, "percentDurationWatched") || 0),
     });
+    if (
+      v.menu ||
+      v.onLongPressCommand ||
+      v.metadata?.lockupMetadataViewModel?.menuButton ||
+      v.onFocusCommand ||
+      v.onSelectCommand
+    ) {
+      const options = choices(v);
+      if (options.length) feedback.set(out.get(id)!, options);
+    }
   }
   visit(data);
   for (const item of out.values()) if (item.avatar) rememberLogo(item);
@@ -189,7 +199,13 @@ export const feeds = {
   Liked: "VLLL",
   "Watch later": "VLWL",
 };
-export type Page = { items: Video[]; token: string };
+export type Page = {
+  items: Video[];
+  token: string;
+  shelf?: Page;
+  links?: Destination[];
+  topics?: [string, string][];
+};
 function continuation(data: any): string {
   let token = "";
   function visit(n: any) {
@@ -217,16 +233,28 @@ export async function browse(
   tab: string,
   arg: string,
   token?: string,
+  selection = "All",
 ): Promise<Page> {
   const search = tab === "Search";
-  const browseId = tab === "Channel" ? arg : feeds[tab as keyof typeof feeds];
+  const tags = searchTypes.get(selection);
+  const params = tags?.length
+    ? encodeURIComponent(btoa(String.fromCharCode(18, 2, ...tags)))
+    : undefined;
+  const browseId =
+    tab === "Playlists"
+      ? "FEplaylist_aggregation"
+      : tab === "Playlist"
+        ? "VL" + arg
+        : tab === "Channel"
+          ? arg
+          : feeds[tab as keyof typeof feeds];
   if (!search && !browseId) throw Error();
   const r = await yt.actions.execute(search ? "/search" : "/browse", {
     client: "TV",
     ...(token
       ? { continuation: token }
       : search
-        ? { query: arg }
+        ? { query: arg, params }
         : { browseId }),
   });
   if (
@@ -235,7 +263,17 @@ export async function browse(
     r.data.error
   )
     throw Error();
-  return { items: videos(r.data), token: continuation(r.data) };
+  const links = search || tab === "Playlists" ? destinations(r.data) : [];
+  return {
+    items:
+      tab === "Playlists" ||
+      (search && ["Channels", "Playlists"].includes(selection))
+        ? []
+        : videos(r.data),
+    links,
+    topics: tab === "Home" ? topics(r.data) : [],
+    token: continuation(r.data),
+  };
 }
 export async function watch(yt: Client, id: string) {
   const { data } = await yt.actions.execute("/next", {
@@ -270,10 +308,20 @@ export async function watch(yt: Client, id: string) {
   rememberLogo(creator);
   return {
     ...creator,
+    music:
+      label(
+        field(data, "reelPlayerOverlayRenderer")
+          ?.reelPlayerOverlayActionRenderer?.soundMetadata?.title,
+      ) ||
+      label(field(data, "soundMetadata")?.title) ||
+      label(
+        field(data, "reelPlayerOverlayRenderer")?.soundButton
+          ?.reelSoundButtonRenderer?.title,
+      ),
     title: label(v?.title),
     subscribers: label(owner?.subscriberCountText),
     subscribed: sub?.subscribed as boolean | undefined,
-    rating: String(likes?.likeStatus || "INDIFFERENT"),
+    rating: String(likes?.likeStatus || ""),
     likes: label(likes?.likeCountText),
     stats: [label(field(v?.viewCount, "viewCount")), label(v?.dateText)]
       .filter(Boolean)
@@ -313,6 +361,8 @@ export async function comments(yt: Client, token: string) {
     replyToken?: string;
     creator: boolean;
     liked: boolean;
+    disliked: boolean;
+    commands: ReturnType<typeof commentCommands>;
   }[] = [];
   function visit(n: any) {
     if (!n || typeof n !== "object") return;
@@ -325,7 +375,9 @@ export async function comments(yt: Client, token: string) {
         age: label(c.publishedTimeText),
         avatar: avatar(c.authorThumbnail),
         likes: label(c.voteCount),
-        liked: !!c.isLiked,
+        liked: !!c.isLiked || c.voteStatus === "LIKE",
+        disliked: c.voteStatus === "DISLIKE" || !!c.isDisliked,
+        commands: commentCommands(c),
         creator: !!c.authorIsChannelOwner,
         pinned: label(c.pinnedCommentBadge?.pinnedCommentBadgeRenderer?.label),
         replyCount: Number(c.replyCount) || 0,
@@ -383,4 +435,156 @@ export async function direct(yt: Client, id: string) {
     audioURL,
     board: board?.type === "vod" ? board : undefined,
   };
+}
+
+export async function playlistOptions(user: Client, id: string) {
+  const { data, success } = await user.actions.execute(
+    "/playlist/get_add_to_playlist",
+    { videoIds: [id], excludeWatchLater: false },
+  );
+  if (!success || data.error || !Array.isArray(data.playlists)) throw Error();
+  const lists = new Map<
+    string,
+    { id: string; title: string; selected: boolean }
+  >();
+  for (const entry of data.playlists) {
+    const p = entry.playlistAddToOptionRenderer;
+    if (!p || !/^[-\w]+$/.test(p.playlistId || "")) continue;
+    lists.set(p.playlistId, {
+      id: p.playlistId,
+      title: label(p.title) || p.playlistId,
+      selected:
+        p.containsSelectedVideos === "ALL" ||
+        p.containsSelectedVideos === "CONTAINS_SELECTED_VIDEOS_ALL" ||
+        p.containsSelectedVideos === true,
+    });
+  }
+  if (!lists.has("WL"))
+    lists.set("WL", { id: "WL", title: "Watch later", selected: false });
+  return [...lists.values()].sort(
+    (a, b) => Number(b.id === "WL") - Number(a.id === "WL"),
+  );
+}
+
+function commentCommands(c: any) {
+  const toolbar = c.actionButtons || c;
+  const button = (key: string, undo = false) => {
+    const toggle = field(toolbar, key)?.toggleButtonRenderer;
+    const endpoint = field(
+      toggle?.[undo ? "toggledServiceEndpoint" : "defaultServiceEndpoint"],
+      "performCommentActionEndpoint",
+    );
+    const token = endpoint?.action || endpoint?.actions?.[0];
+    if (typeof token === "string") return token;
+  };
+  const reply = field(toolbar, "createCommentReplyEndpoint")?.createReplyParams;
+  return {
+    like: button("likeButton"),
+    unlike: button("likeButton", true),
+    dislike: button("dislikeButton"),
+    undislike: button("dislikeButton", true),
+    reply: typeof reply === "string" ? reply : undefined,
+  };
+}
+
+// SearchFilter.filters (field 2), with one optional tag/value from YouTube.js.
+export const searchTypes = new Map<string, number[]>([
+  ["All", []],
+  ["Videos", [16, 1]],
+  ["Shorts", [16, 9]],
+  ["Channels", [16, 2]],
+  ["Playlists", [16, 3]],
+  ["Today", [8, 2]],
+  ["This week", [8, 3]],
+  ["This month", [8, 4]],
+  ["Live", [64, 1]],
+  ["Over 20 min", [24, 2]],
+  ["Subtitles", [40, 1]],
+]);
+type Destination = {
+  id: string;
+  tab: "Channel" | "Playlist";
+  title: string;
+  picture?: string;
+};
+function destinations(data: any) {
+  const out = new Map<string, Destination>();
+  function visit(n: any) {
+    if (
+      !n ||
+      typeof n !== "object" ||
+      n.adSlotRenderer ||
+      n.promotedVideoRenderer
+    )
+      return;
+    const v =
+      n.channelRenderer ||
+      n.playlistRenderer ||
+      n.gridPlaylistRenderer ||
+      n.lockupViewModel ||
+      n.tileRenderer;
+    if (!v) {
+      Object.values(n).forEach(visit);
+      return;
+    }
+    const browse =
+      v.onSelectCommand?.browseEndpoint?.browseId ||
+      v.navigationEndpoint?.browseEndpoint?.browseId ||
+      "";
+    const id =
+      v.channelId || v.playlistId || v.contentId || browse.replace(/^VL/, "");
+    if (typeof id !== "string" || !/^[-\w]{12,100}$/.test(id)) return;
+    const title = label(v.title) || label(field(v.metadata, "title"));
+    if (title && (/^(UC|PL|UU|RD|OLAK|FL)/.test(id) || v.playlistId))
+      out.set(id, {
+        id,
+        title,
+        tab: id.startsWith("UC") ? "Channel" : "Playlist",
+        picture: avatar(v.thumbnail || v.contentImage),
+      });
+  }
+  visit(data);
+  return [...out.values()];
+}
+
+type Feedback = { title: string; token: string };
+export const feedback = new WeakMap<Video, Feedback[]>();
+function choices(v: any) {
+  const result: Feedback[] = [];
+  function visit(n: any) {
+    if (!n || typeof n !== "object") return;
+    const option =
+      n.menuServiceItemRenderer ||
+      n.listItemViewModel ||
+      n.menuNavigationItemRenderer;
+    if (!option) {
+      Object.values(n).forEach(visit);
+      return;
+    }
+    const title = label(option.text || option.title).replace(/’/g, "'");
+    const token = field(option, "feedbackEndpoint")?.feedbackToken;
+    if (
+      typeof token === "string" &&
+      /^(not interested|don't recommend channel)$/i.test(title) &&
+      !result.some((r) => r.title === title)
+    )
+      result.push({ title, token });
+  }
+  visit(v);
+  return result;
+}
+function topics(data: any) {
+  const result = new Map<string, string>();
+  const chips =
+    field(data, "feedFilterChipBarRenderer")?.contents ||
+    field(data, "chipCloudRenderer")?.chips ||
+    [];
+  for (const chip of chips) {
+    const c = chip.chipCloudChipRenderer;
+    const title = label(c?.text),
+      token = field(c?.navigationEndpoint, "continuationCommand")?.token;
+    if (title && typeof token === "string" && !c.isSelected)
+      result.set(title, token);
+  }
+  return [...result];
 }

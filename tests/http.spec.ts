@@ -182,3 +182,34 @@ test("performance reports enforce rounding, consent and allowed fields", async (
   ])
     expect((await send(extra)).status()).toBe(400);
 });
+test("new YouTube writes require credentials and reject arbitrary playlist edits", async ({
+  request,
+}) => {
+  const send = (path: string, headers = {}, data = {}) =>
+    request.post("/relay", {
+      headers: { "X-iTube": "1" },
+      data: {
+        method: "POST",
+        headers,
+        body: JSON.stringify(data),
+        url: "https://www.youtube.com/youtubei/v1/" + path,
+      },
+    });
+  for (const path of [
+    "comment/perform_comment_action",
+    "comment/create_comment_reply",
+    "feedback",
+    "playlist/get_add_to_playlist",
+    "browse/edit_playlist",
+  ])
+    expect((await send(path)).status()).toBe(403);
+  expect(
+    (
+      await send(
+        "browse/edit_playlist",
+        { authorization: "Bearer test" },
+        { playlistId: "WL", actions: [{ action: "ACTION_SET_PLAYLIST_NAME" }] },
+      )
+    ).status(),
+  ).toBe(403);
+});

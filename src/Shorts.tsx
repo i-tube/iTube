@@ -109,16 +109,18 @@ function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
 }
 
 export function Shorts({
+  home,
   embedded,
   expanded,
   visible,
 }: {
+  home: Page;
   embedded: Video[];
   expanded: boolean;
   visible: boolean;
 }) {
   const { user } = useContext(Context);
-  const [page, set] = useState<Page>();
+  const [page, set] = useState<Page | undefined>(home.shelf);
   const [more, load] = useState(false);
   const [error, fail] = useState(false);
   const fallback = !embedded.length;
@@ -128,6 +130,7 @@ export function Shorts({
     sequence(user, page)
       .then((next) => {
         if (active) {
+          home.shelf = next;
           set(next);
           load(false);
         }
@@ -141,7 +144,7 @@ export function Shorts({
     return () => {
       active = false;
     };
-  }, [user, visible, fallback, page, more, error]);
+  }, [user, visible, fallback, page, more, error, home]);
   const clips = fallback ? page?.items || [] : embedded;
   if (!clips.length && !expanded) return null;
   return (

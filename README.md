@@ -6,10 +6,14 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 
 1. Open the site in Safari, then use Share → Add to Home Screen for standalone mode. Sign in inside the installed app because Safari and standalone storage can be separate.
 2. Select **Sign in to YouTube**. Copy the device code and open Google, approve only the code you requested, then close the Google tab. If Safari blocks clipboard access or a popup, use the manual link.
-3. Browse Home, Subscriptions, History or You. Find a video with Search, tap a channel, or open a card’s menu to share or save. Watch later and Liked videos read YouTube lists. Saved is local to this device.
+3. Browse Home, Subscriptions, History or You. Find a video with Search, tap a channel, or open a card’s menu to share or save. Save opens a choice of YouTube playlists including Watch later, plus a separate device-only bookmark. Check marks show membership reported by YouTube. Tap a checked list to remove the video. Browse your playlists in You → Playlists.
 4. Pull down at the top of a feed to refresh or use the refresh button with a mouse. When Home repeats recommendations, iTube checks one more batch and moves unseen results to the top. Home displays a portrait Shorts shelf and a Shorts filter. If Home lacks Shorts, iTube requests YouTube’s Shorts sequence. Subscriptions only shows Shorts from that feed. Cards request 720p thumbnails and fall back to smaller images on older uploads.
 5. Swipe up for the next Short and down to revisit clips back to the one you opened. Tap to pause. The upper-left arrow returns to the feed from any Short.
 6. Swipe down on the video or tap the down arrow to keep watching in the mini-player. Tap the gear for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. Account actions depend on YouTube accepting the TV session.
+
+### Browsing in 1.10
+
+Search filters request specific types, upload dates, duration or subtitles from YouTube. Channel and playlist results open in iTube. Home displays topics and offers Not interested and Don’t recommend channel in video options when YouTube supplies those actions. The previous button revisits up to 20 videos from the current playback session. A Short opened from a feed keeps the originating tab highlighted.
 
 ### Player controls in 1.5
 
@@ -60,7 +64,7 @@ The player prefers the original audio track for videos and Shorts. Open the gear
 
 ### Comments
 
-Select the preview below the player or the comment icon on a card. You can sort by Top or Newest when provided, expand replies, copy links and tap timestamps during playback. The comment field submits a public top-level comment only when you tap Post. Reply links open YouTube.
+Select the preview below the player or the comment icon on a card. You can sort by Top or Newest when provided, expand replies, copy links and tap timestamps during playback. The comment field submits a public top-level comment only when you tap Post. Use the thumbs to rate a comment, or Reply to draft a response and Post public reply to send it. If YouTube does not provide commands for that comment, you can still open the thread on YouTube.
 
 ### Community features
 

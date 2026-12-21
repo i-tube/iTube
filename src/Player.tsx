@@ -1,3 +1,4 @@
+import { recordRating, useRating } from "./ratings";
 import { Ambient } from "./Ambient";
 import { useOpening } from "./motion";
 import { PlaybackMetrics } from "./performance";
@@ -89,6 +90,7 @@ type Props = {
   firstShort: boolean;
   selectedAt: number;
   previewTime?: number;
+  previousVideo?: () => void;
   previousShort?: Video;
   nextShort?: Video;
   startListening: boolean;
@@ -109,6 +111,7 @@ export function Player({
   firstShort,
   selectedAt,
   previewTime,
+  previousVideo,
   previousShort,
   nextShort,
   startListening,
@@ -223,6 +226,7 @@ export function Player({
   useOpening(item.id);
   const [ambient, glow] = useState(() => read("ambient", true));
   const [details, set] = useState<Details>();
+  const rating = useRating(user, item.id);
   const [feedLogo] = useState(() => cachedLogo(item));
   const [sheet, show] = useState("");
   const profile = useProfile(
@@ -332,6 +336,7 @@ export function Player({
         if (active) {
           metrics.detailsMs = Math.round(performance.now() - requested);
           if (item.short && data.title) rememberTitle(id, data.title);
+          if (data.rating) recordRating(user, id, data.rating);
           set(data);
         }
       })
@@ -1046,14 +1051,14 @@ export function Player({
         if (!response.success || response.data.error) throw Error();
         set({ ...details, subscribed: !sub });
       } else {
-        const clear = details.rating === action;
+        const clear = rating === action;
         const result = await (clear
           ? user.interact.removeRating(id)
           : action === "LIKE"
             ? user.interact.like(id)
             : user.interact.dislike(id));
         if (!result.success || result.data.error) throw Error();
-        set({ ...details, rating: clear ? "INDIFFERENT" : action });
+        recordRating(user, id, clear ? "INDIFFERENT" : action);
       }
     } catch {
       reportError("action");
@@ -1085,7 +1090,7 @@ export function Player({
           <button
             disabled={busy}
             aria-label="Like"
-            aria-pressed={details.rating === "LIKE"}
+            aria-pressed={rating === "LIKE"}
             onClick={() => interact("LIKE")}
           >
             <ThumbsUp />
@@ -1093,7 +1098,7 @@ export function Player({
           <button
             disabled={busy}
             aria-label="Dislike"
-            aria-pressed={details.rating === "DISLIKE"}
+            aria-pressed={rating === "DISLIKE"}
             onClick={() => interact("DISLIKE")}
           >
             <ThumbsDown />
@@ -1242,7 +1247,7 @@ export function Player({
                   <button
                     aria-label="Like"
                     disabled={busy}
-                    aria-pressed={details.rating === "LIKE"}
+                    aria-pressed={rating === "LIKE"}
                     onClick={() => interact("LIKE")}
                   >
                     <Heart />
@@ -1296,6 +1301,9 @@ export function Player({
                 >
                   {v.title}
                 </button>
+                {details?.music && (
+                  <span className="soundtrack">♫ {details.music}</span>
+                )}
               </div>
             </>
           )}
@@ -1380,11 +1388,9 @@ export function Player({
                 <>
                   <div className="transport">
                     <button
-                      aria-label="Restart video"
-                      disabled={item.live}
-                      onClick={() => {
-                        media.current!.currentTime = 0;
-                      }}
+                      aria-label="Previous video"
+                      disabled={!previousVideo}
+                      onClick={previousVideo}
                     >
                       <SkipBack fill="white" />
                     </button>
