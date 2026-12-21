@@ -220,7 +220,7 @@ export function saveSnapshot<K extends Slot>(slot: K, items: Data[K]) {
   const bytes = new TextEncoder().encode(
     JSON.stringify({ at: Date.now(), items }),
   );
-  void crypto.subtle
+  return crypto.subtle
     .encrypt({ name: "AES-GCM", iv, additionalData: aad(slot) }, key, bytes)
     .then((cipher) => {
       if (
@@ -237,6 +237,7 @@ export function saveSnapshot<K extends Slot>(slot: K, items: Data[K]) {
       for (let i = 0; i < payload.length; i += 8192)
         raw += String.fromCharCode(...payload.subarray(i, i + 8192));
       localStorage.setItem(slotName(slot), btoa(raw));
+      return true;
     })
     .catch(() => {});
 }

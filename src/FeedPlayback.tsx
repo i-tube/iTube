@@ -102,7 +102,7 @@ export function usePreviewTarget(
             select(undefined);
           }
         });
-      timer = window.setTimeout(choose, 800);
+      timer = window.setTimeout(choose, 540);
     }
     const resize = new ResizeObserver(schedule);
     resize.observe(document.body);
@@ -355,9 +355,9 @@ export function FeedPlayback({
         hls.attachMedia(video);
         hls.loadSource(url);
       }
+      // Tapping during initial buffering must transfer the in-flight loader too.
+      release = offer(item.id, { video, hls, stream, kind: "preview" });
       await video.play();
-      if (!signal.aborted)
-        release = offer(item.id, { video, hls, stream, kind: "preview" });
     }
     void load().catch(fallback);
     return () => {

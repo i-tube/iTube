@@ -125,7 +125,10 @@ export function returnToCard(id: string) {
 }
 
 // Keep only geometry and public poster URLs, never a cloned player or DOM tree.
+const strips =
+  "main .chips,main .mixStrip,main .liveStrip,main .shortRow,main .historyStrip,main .postGallery";
 type Preview = {
+  offsets: { name: string; left: number }[];
   width: number;
   tiles: { box: DOMRect; src: string; title: string }[];
 };
@@ -148,7 +151,19 @@ export function captureFeed(route: Route) {
     if (tiles.length >= 12) break;
   }
   if (previews.size >= 5) previews.delete(previews.keys().next().value!);
-  previews.set(keyFor(route), { width: innerWidth, tiles });
+  const offsets = Array.from(
+    document.querySelectorAll<HTMLElement>(strips),
+    (el) => ({ name: el.className, left: el.scrollLeft }),
+  );
+  previews.set(keyFor(route), { width: innerWidth, tiles, offsets });
+}
+export function restoreStrips(route: Route) {
+  const view = previews.get(keyFor(route));
+  if (!view || view.width !== innerWidth) return;
+  document.querySelectorAll<HTMLElement>(strips).forEach((el, i) => {
+    const saved = view.offsets[i];
+    if (saved?.name === el.className && saved.left) el.scrollLeft = saved.left;
+  });
 }
 export function clearPreviews() {
   previews.clear();
@@ -210,6 +225,8 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
     let start: Touch | undefined,
       panel: HTMLElement | undefined,
       dx = 0,
+      lastX = 0,
+      velocity = 0,
       time = 0,
       settling = false;
     function reset() {
@@ -228,9 +245,11 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
       document.removeEventListener("touchmove", move);
       start = undefined;
       if (!panel) return;
-      const speed = dx / Math.max(1, performance.now() - time);
+      const speed = performance.now() - time < 110 ? velocity : 0;
       const commit =
-        !cancel && (dx > innerWidth * 0.38 || (dx > 55 && speed > 0.65));
+        !cancel &&
+        speed > -0.5 &&
+        (dx > innerWidth * 0.38 || (dx > 55 && speed > 0.65));
       const done = () => {
         if (signal.aborted) return;
         if (commit) history.back();
@@ -240,7 +259,9 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
       settling = true;
       const end = commit ? innerWidth : 0;
       const timing = {
-        duration: commit ? 175 : 240,
+        duration: commit
+          ? Math.max(95, Math.min(220, (innerWidth - dx) / Math.max(1, speed)))
+          : 220,
         easing: commit ? "ease-out" : spring,
         fill: "forwards" as const,
       };
@@ -250,8 +271,11 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
       );
       panel.animate(
         [
-          { transform: panel.style.transform },
-          { transform: "translateX(" + (end - innerWidth) * 0.18 + "px)" },
+          { transform: panel.style.transform, filter: panel.style.filter },
+          {
+            transform: "translateX(" + (end - innerWidth) * 0.18 + "px)",
+            filter: commit ? "brightness(1)" : "brightness(.72)",
+          },
         ],
         timing,
       );
@@ -268,13 +292,13 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
           finger.clientX > 28 ||
           !page.contains(target) ||
           target.closest(
-            "dialog,input,textarea,select,.timeline,.chips,.shortRow,.watchFilters,.historyStrip",
+            "dialog,input,textarea,select,.timeline,.chips,.shortRow,.watchFilters,.historyStrip,.mixStrip,.liveStrip,.postGallery",
           ) ||
           document.querySelector("dialog[open]")
         )
           return;
         start = finger;
-        dx = 0;
+        dx = lastX = velocity = 0;
         time = performance.now();
         // Keep ordinary scrolling off the blocking touch path.
         document.addEventListener("touchmove", move, { passive: false });
@@ -294,7 +318,13 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
       }
       e.preventDefault();
       dx = Math.min(innerWidth, Math.max(0, x));
+      const now = performance.now();
+      velocity = (dx - lastX) / Math.max(1, now - time);
+      time = now;
+      lastX = dx;
       if (!reduced()) {
+        panel.style.filter =
+          "brightness(" + (0.72 + (0.28 * dx) / innerWidth) + ")";
         page!.style.translate = dx + "px";
         panel.style.transform =
           "translateX(" + (dx - innerWidth) * 0.18 + "px)";
@@ -360,7 +390,13 @@ export function pageShort(
   layer.append(incoming);
   document.body.append(layer);
   const timing = {
-    duration: Math.min(280, Math.max(145, 285 - velocity * 36)),
+    duration: Math.min(
+      275,
+      Math.max(
+        95,
+        (bounds.height - Math.abs(offset)) / Math.max(2.1, velocity),
+      ),
+    ),
     easing: "cubic-bezier(.2,.72,.26,1)",
     fill: "forwards" as const,
   };

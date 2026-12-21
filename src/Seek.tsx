@@ -172,6 +172,7 @@ export function Timeline({
   const drag = useRef<{
     x: number;
     y: number;
+    raw: number;
     lastTick: number;
     time: number;
     id: number;
@@ -204,6 +205,20 @@ export function Timeline({
       fade.current = window.setTimeout(() => feedback(false), 600);
     }
   }
+  function snap(time: number, width: number) {
+    if (short || !width) return time;
+    const radius = Math.min(3, (length * 6) / width);
+    let closest = time,
+      distance = radius;
+    for (const c of chapters) {
+      const diff = Math.abs(c.time - time);
+      if (c.time > 0 && c.time < length && diff <= distance) {
+        closest = c.time;
+        distance = diff;
+      }
+    }
+    return closest;
+  }
   function move(e: React.PointerEvent<HTMLInputElement>) {
     const from = drag.current;
     if (!from || from.id !== e.pointerId) return;
@@ -212,13 +227,16 @@ export function Timeline({
       ((e.clientX - from.x) * length) /
       e.currentTarget.getBoundingClientRect().width;
     const previous = from.time;
-    from.time = Math.max(
+    from.raw = Math.max(
       0,
       Math.min(
         length,
-        from.time + delta * (fine ? Math.min(0.1, 60 / length) : 1),
+        from.raw + delta * (fine ? Math.min(0.1, 60 / length) : 1),
       ),
     );
+    from.time = fine
+      ? from.raw
+      : snap(from.raw, e.currentTarget.getBoundingClientRect().width);
     from.x = e.clientX;
     if (
       e.timeStamp - from.lastTick >= 70 &&
@@ -246,7 +264,9 @@ export function Timeline({
           style={{
             left: strip
               ? "50%"
-              : "clamp(82px," + pct(display) + ",100% - 82px)",
+              : "clamp(min(110px,50%)," +
+                pct(display) +
+                ",100% - min(110px,50%))",
           }}
         >
           {strip ? (
@@ -269,7 +289,11 @@ export function Timeline({
           )}
           <strong>
             {clock(display)}
-            {preview.fine ? " · Fine" : ""}
+            {preview.fine
+              ? " · Fine"
+              : current && current.time > 0 && current.time === display
+                ? " · Chapter"
+                : ""}
           </strong>
           {current && <small>{current.title}</small>}
         </div>
@@ -323,10 +347,11 @@ export function Timeline({
               lastTick: -Infinity,
               x: e.clientX,
               y: e.clientY,
-              time,
+              raw: time,
+              time: snap(time, r.width),
             };
             e.currentTarget.setPointerCapture(e.pointerId);
-            show({ time, fine: false });
+            show({ time: drag.current.time, fine: false });
           }}
           onPointerMove={move}
           onPointerUp={(e) => {

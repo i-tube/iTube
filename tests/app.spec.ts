@@ -2536,6 +2536,12 @@ test("edge navigation previews the destination, cancels and commits once", async
   await expect(page.locator(".backPreview")).toHaveCount(0);
   await expect(page.getByLabel("Search YouTube")).toBeVisible();
   await send("touchstart", 15);
+  await send("touchmove", 320);
+  await send("touchmove", 192);
+  await send("touchend");
+  await expect(page.locator(".backPreview")).toHaveCount(0);
+  await expect(page.getByLabel("Search YouTube")).toBeVisible();
+  await send("touchstart", 15);
   await send("touchmove", 270);
   await send("touchend");
   await expect(page.getByText("Ocean sunset")).toBeVisible();
@@ -3037,6 +3043,29 @@ test("next Short reuses the prepared video and a hold never becomes a tap or swi
   await expect(video).toHaveJSProperty("muted", false);
   await page.getByLabel("Playback settings").click();
   await expect(page.getByText(/Reused short player/)).toBeAttached();
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.waitForFunction(
+    () => {
+      const v = (window as any).lastVideo;
+      return v && !v.isConnected && v.dataset.stream;
+    },
+    null,
+    { timeout: 5000 },
+  );
+  const previous = await page.evaluateHandle(() => (window as any).lastVideo);
+  await page.mouse.move(160, 180);
+  await page.mouse.down();
+  await page.mouse.move(160, 420);
+  await expect(page.locator(".swipePreview.behind")).toHaveCSS(
+    "background-image",
+    /ytimg/,
+  );
+  await page.mouse.up();
+  await expect
+    .poll(() =>
+      previous.evaluate((v) => v === document.querySelector(".reel video")),
+    )
+    .toBe(true);
 });
 
 test("HLS quality follows reported networks without guessing from speed", async ({
@@ -4018,4 +4047,271 @@ test("pulling down while navigation is translated keeps the mini-player on scree
   await mini.locator(".expand").click();
   await expect(page.locator(".watch video")).toBeVisible();
   expect(await video!.evaluate((v) => v.isConnected)).toBe(true);
+});
+
+test("idle Home applies a release after activity stops and restores the feed", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.addInitScript(() =>
+    localStorage.setItem("itube:previews", "false"),
+  );
+  await page.route("**/?check-update", (r) =>
+    r.fulfill({ headers: { "X-iTube-Version": "99.14.0" } }),
+  );
+  await fixture(page, "Off", false, "", false);
+  await expect(page.locator(".updatePrompt")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 575 });
+  await page.clock.fastForward(21000);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        window.addEventListener("scroll", () => resolve(), { once: true });
+        scrollTo(0, 142);
+      }),
+  );
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(142);
+  await page.clock.fastForward(14000);
+  await expect(page.locator(".updatePrompt")).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem("test-relaunch", "yes"));
+  const update = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame === page.mainFrame() && frame.url().includes("?update=99.14.0"),
+    timeout: 5000,
+  });
+  await page.clock.fastForward(18000);
+  await update;
+  await page.waitForLoadState("domcontentloaded");
+  await expect(page.getByText("Ocean sunset")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(142);
+});
+
+test("channel header, featured feed, remote tab and local sections", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const id = "UC" + "a".repeat(22);
+  const title = (simpleText: string) => ({ simpleText });
+  const tab = (name: string) => ({
+    tabRenderer: {
+      title: name,
+      endpoint: { browseEndpoint: { browseId: id, params: "section" + name } },
+    },
+  });
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    const req = JSON.parse(body || "{}");
+    if (url.includes("/search"))
+      return r.fulfill({
+        json: {
+          contents: [
+            {
+              channelRenderer: { channelId: id, title: title("Blue Channel") },
+            },
+          ],
+        },
+      });
+    if (!url.includes("/browse") || req.browseId !== id) return r.fallback();
+    if (req.params)
+      return r.fulfill({
+        json: {
+          contents: [
+            {
+              videoRenderer: {
+                title: title("Remote " + req.params),
+                videoId: "new00000000",
+              },
+            },
+          ],
+        },
+      });
+    return r.fulfill({
+      json: {
+        header: {
+          c4TabbedHeaderRenderer: {
+            title: title("Blue Channel"),
+            subscriberCountText: title("10K subscribers"),
+            banner: { thumbnails: [{ url: "https://yt3.ggpht.com/banner" }] },
+          },
+        },
+        metadata: {
+          channelMetadataRenderer: { description: "Channel information" },
+        },
+        contents: {
+          tabs: [tab("Videos")],
+          feed: [
+            {
+              videoRenderer: {
+                videoId: "abcdefghijk",
+                title: title("Featured upload"),
+              },
+            },
+            {
+              videoRenderer: {
+                videoId: "12345678901",
+                title: title("Concert"),
+                lengthText: title("LIVE"),
+              },
+            },
+            {
+              reelItemRenderer: {
+                videoId: "abcdefghij2",
+                headline: title("Quick clip"),
+              },
+            },
+            {
+              playlistRenderer: {
+                playlistId: "PL000000000000",
+                title: title("Highlights"),
+              },
+            },
+          ],
+        },
+      },
+    });
+  });
+  await page.getByLabel("Search", { exact: true }).click();
+  await page.getByLabel("Search YouTube").fill("Blue");
+  await page.getByLabel("Search YouTube").press("Enter");
+  await page.getByRole("button", { name: /Blue Channel/ }).click();
+  await expect(page.locator(".channelHero")).toContainText("10K subscribers");
+  await expect(page.locator(".channelBanner")).toHaveAttribute(
+    "src",
+    "https://yt3.ggpht.com/banner",
+  );
+  await expect(page.getByText("Featured upload")).toBeVisible();
+  for (const [section, label] of [
+    ["Videos", "Remote sectionVideos"],
+    ["Shorts", "Quick clip"],
+    ["Live", "Concert"],
+    ["Playlists", "Highlights"],
+    ["Featured", "Featured upload"],
+  ]) {
+    await page
+      .locator(".channelTabs")
+      .getByText(section, { exact: true })
+      .click();
+    if (section === "Playlists")
+      await expect(
+        page.getByRole("button", { name: "Highlights Playlist" }),
+      ).toBeVisible();
+    else await expect(page.getByText(label, { exact: true })).toBeVisible();
+    if (section !== "Featured")
+      await expect(page.getByText("Featured upload")).toHaveCount(0);
+  }
+});
+test("chapter snap uses the nearest boundary and releases in fine mode", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Off");
+  await tick(1);
+  const r = (await page.getByLabel("Seek", { exact: true }).boundingBox())!;
+  const y = r.y + r.height / 2,
+    x = r.x + r.width * 0.385;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect(page.locator(".scrub")).toContainText("1:15 · Chapter");
+  await page.mouse.up();
+  await expect(page.locator("video")).toHaveJSProperty("currentTime", 75);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 60);
+  await expect(page.locator(".scrub")).toContainText("Fine");
+  await page.mouse.up();
+  expect(
+    await page
+      .locator("video")
+      .evaluate((el: HTMLVideoElement) => el.currentTime),
+  ).toBeGreaterThan(76);
+});
+test("mixed Home refresh promotes unseen uploads and keeps completed videos accessible", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) =>
+    r.request().postDataJSON().url.includes("/browse")
+      ? r.fulfill({
+          json: {
+            contents: [
+              "finished000",
+              "abcdefghijk",
+              "new00000000",
+              "new00000001",
+            ].map((id, i) => ({
+              videoRenderer: {
+                videoId: id,
+                title: { simpleText: id },
+                percentDurationWatched: i === 0 ? 98 : 0,
+              },
+            })),
+          },
+        })
+      : r.fallback(),
+  );
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.locator("article .caption")).toHaveText([
+    "new00000000",
+    "new00000001",
+    "abcdefghijk",
+    "finished000",
+  ]);
+});
+test("opening a buffering preview keeps the in-flight player", async ({
+  page,
+}) => {
+  const ids = lookups(page);
+  await fixture(page, "Off", false, "", false);
+  await page.evaluate(() => {
+    HTMLMediaElement.prototype.play = async function () {
+      if (this.closest(".feedPlayback")) await new Promise<void>(() => {});
+      else this.dispatchEvent(new Event("playing"));
+    };
+  });
+  const clip = page.locator(".feedPlayback video");
+  await expect(clip).toHaveAttribute("data-stream", /googlevideo/);
+  await expect(page.locator(".feedPlayback.ready")).toHaveCount(0);
+  const original = await clip.elementHandle();
+  await page.locator('[data-prepare="' + ids[0] + '"] .thumb').click();
+  await expect(page.locator(".watch video")).toBeVisible();
+  expect(
+    await original!.evaluate(
+      (v) => v === document.querySelector(".watch video"),
+    ),
+  ).toBe(true);
+  expect(ids).toHaveLength(1);
+});
+test("an idle update cannot reload a minimized video or a deferred session", async ({
+  page,
+}) => {
+  await page.clock.install();
+  let reloads = 0;
+  page.on("request", (r) => {
+    if (r.url().includes("/?update=")) reloads++;
+  });
+  await page.route("**/?check-update", (r) =>
+    r.fulfill({ headers: { "X-iTube-Version": "99.14.0" } }),
+  );
+  await fixture(page, "Off");
+  await page.getByLabel("Minimize").click();
+  await expect(page.locator(".mini video")).toBeAttached();
+  await page.clock.fastForward(61000);
+  await expect(page.locator(".mini video")).toBeAttached();
+  await page.getByLabel("Close player").click();
+  await page.getByLabel("Later", { exact: true }).click();
+  await page.clock.fastForward(61000);
+  await expect(page.getByText("Ocean sunset")).toBeVisible();
+  expect(reloads).toBe(0);
+});
+test("back restores the horizontal position of Home filters", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 650 });
+  await fixture(page, "Off", false, "", false);
+  const strip = page.locator(".chips");
+  await strip.evaluate((el) => (el.scrollLeft = 100));
+  const position = await strip.evaluate((el) => el.scrollLeft);
+  expect(position).toBeGreaterThan(0);
+  await page.getByLabel("Search", { exact: true }).click();
+  await expect(page.getByLabel("Search YouTube")).toBeVisible();
+  await page.goBack();
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBe(position);
 });

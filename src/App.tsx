@@ -1,4 +1,5 @@
-import { freshRecommendations } from "./refresh";
+import { sections } from "./browser";
+import { freshRecommendations, balanceHome } from "./refresh";
 import { HomeRows, mergeRows, useHomeHeader } from "./HomeRows";
 import { CompareFeeds, refreshHome } from "./CompareFeeds";
 import { Save } from "./Save";
@@ -24,6 +25,7 @@ import {
   useEdgeBack,
   returnToCard,
   captureFeed,
+  restoreStrips,
   clearPreviews,
   fromCard,
 } from "./motion";
@@ -248,6 +250,9 @@ function Feed({
   const { tab, arg } = route,
     key = keyFor(route);
   const local = tab === "Saved";
+  const channel = tab === "Channel";
+  const section = route.selection || "Featured";
+  const channelKey = "Channel/" + arg;
   useHomeHeader(tab === "Home");
   const [page, set] = useState(() => cache.get(key));
   const [busy, wait] = useState(false);
@@ -300,17 +305,43 @@ function Feed({
               ?.topics?.find(([name]) => name === route.selection)
           : undefined;
       if (tab === "Home" && route.selection && !topic) throw Error();
+      let base = channel ? cache.get(channelKey) : undefined;
+      if (
+        channel &&
+        route.selection &&
+        !prev &&
+        (!base || (page && !base.channelInfo?.params[section]))
+      ) {
+        base = await browse(user, tab, arg);
+        if (seq !== current.current) return;
+        cache.set(channelKey, base);
+      }
+      const params = base?.channelInfo?.params[section];
       let next =
-        home && page && !prev
-          ? await refreshHome(user, () => seq === current.current)
-          : await browse(
-              user,
-              tab,
-              arg,
-              prev?.token || topic?.[1],
-              route.selection,
-              prev?.client ?? (topic ? cache.get("Home/")?.client : undefined),
-            );
+        channel && route.selection && !params && base && !prev
+          ? { ...base }
+          : home && page && !prev
+            ? await refreshHome(user, () => seq === current.current)
+            : await browse(
+                user,
+                tab,
+                arg,
+                prev?.token || topic?.[1],
+                channel ? params : route.selection,
+                prev?.client ??
+                  (topic ? cache.get("Home/")?.client : undefined),
+              );
+      if (channel) {
+        const owner = base?.channelInfo || next.channelInfo;
+        for (const v of next.items) {
+          if (params && section === "Shorts") v.short = true;
+          if (!v.by && (!v.channel || v.channel === arg)) {
+            v.by = owner?.name || route.title;
+            v.channel = arg;
+          }
+          if (v.channel === arg && !v.avatar) v.avatar = owner?.picture;
+        }
+      }
       if (home && mobile && page && !prev && !background && filter === "All")
         next = await freshRecommendations(
           user,
@@ -328,6 +359,7 @@ function Feed({
           ).values(),
         ];
         next.topics = prev.topics;
+        next.channelInfo = prev.channelInfo;
       }
       if (seq !== current.current) return;
       if (next.layout) {
@@ -354,6 +386,7 @@ function Feed({
           (page?.items.length || page?.layout?.length)
         )
           throw Error();
+        if (mobile && filter === "All") balanceHome(next, page, progress);
         const unchanged =
           !!page && JSON.stringify(page.layout) === JSON.stringify(next.layout);
         if (
@@ -425,6 +458,7 @@ function Feed({
     };
     document.addEventListener("visibilitychange", visibility);
     const track = () => rememberScroll(key);
+    restoreStrips(route);
     window.scrollTo(0, scrolls.get(key) || 0);
     window.addEventListener("scroll", track, { passive: true });
     return () => {
@@ -555,6 +589,10 @@ function Feed({
     tab === "Home"
       ? raw.filter((v) => !hidden.has(v.id) && !hidden.has(v.channel))
       : raw;
+  const info = channel
+    ? cache.get(channelKey)?.channelInfo || page?.channelInfo
+    : undefined;
+  const links = channel && section !== "Playlists" ? [] : page?.links;
   const shelf =
     tab === "Home" &&
     !route.selection &&
@@ -564,7 +602,16 @@ function Feed({
   const onlyShorts = shelf && filter === "Shorts";
   const structured =
     tab === "Home" && filter === "All" ? page?.layout : undefined;
-  const list = (shelf ? items.filter((v) => !v.short) : items).filter(
+  const channelItems = channel
+    ? items.filter(
+        (v) =>
+          section === "Featured" ||
+          (section === "Videos" && !v.live && !v.short) ||
+          (section === "Live" && (v.live || !!info?.params.Live)) ||
+          (section === "Shorts" && v.short),
+      )
+    : items;
+  const list = (shelf ? items.filter((v) => !v.short) : channelItems).filter(
     (v) =>
       filter === "All" ||
       (filter === "Shorts"
@@ -577,6 +624,61 @@ function Feed({
   );
   return (
     <>
+      {channel && (
+        <>
+          <section className="channelHero">
+            {info?.banner && (
+              <img
+                className="channelBanner"
+                alt=""
+                src={info.banner}
+                referrerPolicy="no-referrer"
+              />
+            )}
+            <div>
+              <Avatar
+                name={info?.name || route.title}
+                url={
+                  info?.picture || items.find((v) => v.channel === arg)?.avatar
+                }
+              />
+              <div>
+                <h1>{info?.name || route.title}</h1>
+                {info?.subscribers && <small>{info.subscribers}</small>}
+              </div>
+            </div>
+            {info?.description && (
+              <details>
+                <summary>About this channel</summary>
+                <p dir="auto">{info.description}</p>
+              </details>
+            )}
+          </section>
+          <div
+            className="chips channelTabs"
+            role="group"
+            aria-label="Channel sections"
+          >
+            {sections.map((s) => (
+              <button
+                key={s}
+                aria-pressed={section === s}
+                onClick={() => {
+                  if (section !== s)
+                    open(
+                      "Channel",
+                      arg,
+                      route.title,
+                      s === "Featured" ? undefined : s,
+                    );
+                }}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {["Home", "Subscriptions"].includes(tab) && (
         <div className="chips">
           {tab === "Home" && route.selection && (
@@ -648,9 +750,9 @@ function Feed({
           No new recommendations right now.
         </p>
       )}
-      {!!page?.links?.length && (
+      {!!links?.length && (
         <div className="destinations">
-          {page.links.map((l) => (
+          {links.map((l) => (
             <button key={l.id} onClick={() => open(l.tab, l.id, l.title)}>
               {l.tab === "Channel" ? (
                 <Avatar name={l.title} url={l.picture} />
@@ -666,7 +768,7 @@ function Feed({
           ))}
         </div>
       )}
-      <div className="grid">
+      <div className="grid" aria-busy={busy}>
         {onlyShorts && (
           <Shorts
             home={page!}
@@ -676,7 +778,9 @@ function Feed({
             expanded={onlyShorts}
           />
         )}
-        {structured && page ? (
+        {channel && section === "Shorts" && page && list.length ? (
+          <Shorts home={page} embedded={list} expanded visible={visible} />
+        ) : structured && page ? (
           <HomeRows
             mobile={home && mobile}
             page={page}
@@ -698,7 +802,7 @@ function Feed({
       </div>
       {!busy &&
         !error &&
-        !page?.links?.length &&
+        !links?.length &&
         !structured?.length &&
         !list.length &&
         !onlyShorts &&
@@ -754,7 +858,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [menu, options] = useState<Video>();
   const account = useProfile(user, route.tab === "You");
   const [settings, configure] = useState(false);
-  const updates = useUpdates();
+
   const [sharing, shareStats] = useState(sharesPerformance);
   const [reporting, showReporting] = useState(reportingEnabled);
   const [saved, bookmarks] = useState(() => read<Video[]>("saved", []));
@@ -863,6 +967,9 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [queueOpen, showQueue] = useState(false);
   const releaseStats = settings ? releases() : [];
   const unobstructed = !video && !settings && !menu && !queueOpen;
+  const updates = useUpdates(
+    unobstructed && !message && tab === "Home" && !route.selection,
+  );
   const inline =
     previews && unobstructed && (tab === "Home" || (tab === "Search" && !!arg));
   useFeedPreparation(prepare && unobstructed && !inline);
@@ -1504,7 +1611,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               />
             </label>
             <small>
-              Prepare likely selections and buffer the next Short when
+              Prepare likely selections and buffer adjacent Shorts when
               supported. Uses extra data. Skipped when the browser signals
               Save-Data.
             </small>
@@ -1522,7 +1629,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               />
             </label>
             <small>
-              Skip buffering the next Short. Use this on iPhone when Safari
+              Skip buffering adjacent Shorts. Use this on iPhone when Safari
               cannot identify cellular data. Feed previews have a separate
               switch.
             </small>

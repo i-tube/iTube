@@ -51,7 +51,7 @@ export function saveVisits() {
     y: scrolls.get(keyFor(route)) || 0,
     filter: filters.get(keyFor(route)) || "All",
   }));
-  saveSnapshot("visits", visits);
+  return saveSnapshot("visits", visits);
 }
 export function rememberScroll(key: string) {
   scrolls.set(key, Math.max(0, scrollY));
@@ -60,11 +60,11 @@ export function rememberScroll(key: string) {
 }
 export function saveFeeds() {
   const keys = [...new Set(trail.map(keyFor).reverse())].slice(0, 4);
-  saveSnapshot(
+  return saveSnapshot(
     "feeds",
     keys.flatMap((key) => {
       const p = cache.get(key);
-      return p && !p.links?.length
+      return p && !p.channelInfo && !p.links?.length
         ? [
             {
               key,

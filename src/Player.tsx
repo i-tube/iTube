@@ -148,7 +148,7 @@ export function Player({
   const host = useRef<HTMLDivElement>(null);
   const warm = useRef<WarmVideo | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!startListening && (item.short || previewTime !== undefined))
+    if (!startListening)
       warm.current = take(item.id, item.short ? "short" : "preview");
     const el = (screen.current =
       warm.current?.video ?? document.createElement("video"));

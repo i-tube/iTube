@@ -2341,7 +2341,7 @@ body:has(.cinema) {
   z-index: 6;
   transform: translateX(-50%);
   pointer-events: none;
-  width: 152px;
+  width: min(212px, 94%);
   text-align: center;
   background: #121212e6;
   border-radius: 12px;
@@ -2354,7 +2354,7 @@ body:has(.cinema) {
   position: relative;
   overflow: hidden;
   border-radius: 9px;
-  max-height: 100px;
+  max-height: min(116px, 27dvh);
   margin: auto auto 4px;
   max-width: 100%;
 }
@@ -3035,11 +3035,11 @@ main.readingHome::before {
   }
 }
 .scrub:has(.storyStrip) {
-  width: min(324px, 92%);
+  width: min(430px, 96%);
 }
 .storyStrip {
   display: grid;
-  grid-template-columns: 1fr 1.45fr 1fr;
+  grid-template-columns: 1fr 2fr 1fr;
   align-items: center;
   gap: 4px;
 }
@@ -3218,4 +3218,52 @@ main.readingHome::before {
       transform 0.19s ease-out,
       opacity 0.16s ease;
   }
+}
+.channelHero {
+  padding: 8px 16px 14px;
+  overflow-wrap: anywhere;
+}
+.channelBanner {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5/1;
+  object-fit: cover;
+  border-radius: 14px;
+  margin-bottom: 16px;
+}
+.channelHero > div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.channelHero h1 {
+  font-size: 23px;
+  line-height: 1.15;
+  letter-spacing: -0.7px;
+  margin: 0 0 4px;
+}
+.channelHero .avatar {
+  width: 72px;
+  height: 72px;
+  font-size: 28px;
+  flex: none;
+}
+.channelHero small,
+.channelHero details {
+  color: var(--dim);
+  font-size: 14px;
+}
+.channelHero summary {
+  margin-top: 12px;
+  cursor: pointer;
+}
+.channelHero p {
+  white-space: pre-line;
+}
+.channelTabs button {
+  flex: none;
+}
+.channelTabs button[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
 }
