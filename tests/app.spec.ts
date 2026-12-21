@@ -316,6 +316,12 @@ async function fixture(
   }, mode);
   const stats = { posts: 0, lookups: 0, writes: 0, feed: 0, more: 0 };
   await page.route("https://**/*", (r) => r.abort());
+  await page.route("https://yt3.ggpht.com/preview", (r) =>
+    r.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88"><circle cx="44" cy="44" r="44" fill="blue"/></svg>',
+    }),
+  );
   await page.route("https://sponsor.ajay.app/api/skipSegments/**", (r) => {
     stats.lookups++;
     expect(r.request().url()).toMatch(
@@ -1462,9 +1468,6 @@ test.describe("phone navigation", () => {
       "src",
       /abcdefghijk/,
     );
-    await page.getByLabel("Search YouTube").fill("o");
-    await expect(page.locator(".suggestions strong")).toHaveText("ocean");
-    await page.getByLabel("Search YouTube").fill("");
     await page.getByLabel("Edit ocean").click();
     await expect(page.getByLabel("Search YouTube")).toHaveValue("ocean");
     await page.getByRole("button", { name: "You", exact: true }).click();

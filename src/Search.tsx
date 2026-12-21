@@ -89,7 +89,11 @@ export function SearchBox({
         autoComplete="off"
         defaultValue={initial}
         autoFocus={!initial}
-        onChange={(e) => edit(e.target.value)}
+        onChange={(e) => {
+          set([]);
+          highlight(-1);
+          edit(e.target.value);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             edit("");
@@ -110,7 +114,7 @@ export function SearchBox({
       <button aria-label="Submit search">
         <Search />
       </button>
-      {!!suggestions.length && (
+      {!!query.trim() && !!suggestions.length && (
         <div className="recent suggestions" aria-label="Search suggestions">
           {suggestions.map((s, i) => (
             <div key={s} className={i === active ? "selected" : ""}>
