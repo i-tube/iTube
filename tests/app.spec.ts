@@ -826,6 +826,32 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
   expect(feeds).toBe(2);
 });
 
+test("pull-down hides the timeline, reveals the feed and restores on cancellation", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const timeline = page.locator(".timeline"),
+    panel = page.locator(".pullBackdrop");
+  await expect(timeline).toBeVisible();
+  await page.mouse.move(190, 150);
+  await page.mouse.down();
+  await page.mouse.move(190, 200);
+  await expect(timeline).toBeHidden();
+  await expect(page.locator(".playerTop")).toBeHidden();
+  const shade = () =>
+    panel.evaluate((el) => Number(getComputedStyle(el, "::after").opacity));
+  const dark = await shade();
+  expect(dark).toBeGreaterThan(0.6);
+  await page.mouse.move(190, 430);
+  expect(await shade()).toBeLessThan(dark);
+  await expect(panel.locator(".backPreview")).toHaveCSS("opacity", "1");
+  await page.mouse.move(190, 170);
+  await page.mouse.up();
+  await expect(panel).toHaveCount(0);
+  await expect(timeline).toBeVisible();
+  await expect(page.locator(".watch video")).toHaveCount(1);
+});
+
 test.describe("mobile player gestures", () => {
   test.use({ hasTouch: true, isMobile: true });
   test("vertical drag from the video preserves media through resize, movement, hide and restore", async ({
@@ -846,10 +872,14 @@ test.describe("mobile player gestures", () => {
     await send("touchStart", [190, 150]);
     await send("touchMove", [190, 186]);
     await send("touchMove", [190, 300]);
+    await expect(page.locator(".timeline")).toBeHidden();
+    await expect(page.locator(".pullBackdrop .backPreview")).toBeVisible();
     await send("touchEnd");
     const mini = page.locator(".mini .dock");
     await expect(mini).toBeVisible();
     expect(await video!.evaluate((v) => v.isConnected)).toBe(true);
+    await expect(page.locator(".pullBackdrop")).toHaveCount(0);
+    await expect(mini).toHaveCSS("transform", "none");
     const center = async () => {
       const r = (await mini.boundingBox())!;
       return [r.x + r.width / 2, r.y + r.height / 2];

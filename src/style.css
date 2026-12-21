@@ -2500,6 +2500,43 @@ body:has(.cinema) {
   pointer-events: none;
   background: var(--bg);
 }
+/* Transition from the watch page to the feed behind the moving video. */
+.watch .dock[data-pulling] {
+  background: transparent;
+}
+.dock[data-pulling] .stage {
+  z-index: 2;
+}
+.dock[data-pulling]
+  :is(
+    .timeline,
+    .filmFooter,
+    .playerTop,
+    .transport,
+    .fullButton,
+    .skip,
+    .seekZone
+  ),
+.dock[data-pulling] .stage::after {
+  visibility: hidden;
+}
+.pullBackdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  isolation: isolate;
+}
+.pullBackdrop .backPreview {
+  opacity: var(--feed-opacity);
+  z-index: 0;
+}
+.pullBackdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: black;
+  opacity: var(--shade);
+}
 .backPreview > strong {
   position: absolute;
   inset: 0 0 auto;
