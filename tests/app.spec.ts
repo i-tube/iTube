@@ -3317,3 +3317,38 @@ test("editing a recent search immediately requests suggestions", async ({
   await page.getByLabel("Edit ocean").click();
   await expect(page.getByText("ocean waves", { exact: true })).toBeVisible();
 });
+
+test("Home comparison uses the same signed-in session and keeps results local", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const clients: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, headers, body } = r.request().postDataJSON();
+    if (!url.includes("/browse")) return r.fallback();
+    const req = JSON.parse(body);
+    expect(headers.authorization).toBe("Bearer test");
+    expect(req.browseId).toBe("FEwhat_to_watch");
+    clients.push(req.context.client.clientName);
+    return r.fulfill({
+      json: {
+        responseContext: { mainAppWebResponseContext: { loggedOut: false } },
+        contents: [
+          {
+            videoRenderer: {
+              title: { simpleText: "Private title" },
+              videoId: "abcdefghijk",
+            },
+          },
+        ],
+      },
+    });
+  });
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Compare Home feeds", { exact: true }).click();
+  await expect(page.locator(".feedComparison")).toContainText("1 shared");
+  await expect(page.locator(".feedComparison")).not.toContainText(
+    "Private title",
+  );
+  expect(clients).toEqual(["TVHTML5", "MWEB"]);
+});

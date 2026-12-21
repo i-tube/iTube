@@ -200,6 +200,9 @@ export const feeds = {
   "Watch later": "VLWL",
 };
 export type Page = {
+  authenticated?: boolean;
+  extras?: number;
+  client?: "TV" | "MWEB";
   items: Video[];
   token: string;
   shelf?: Page;
@@ -234,6 +237,7 @@ export async function browse(
   arg: string,
   token?: string,
   selection = "All",
+  client: "TV" | "MWEB" = "TV",
 ): Promise<Page> {
   const search = tab === "Search";
   const tags = searchTypes.get(selection);
@@ -250,7 +254,7 @@ export async function browse(
           : feeds[tab as keyof typeof feeds];
   if (!search && !browseId) throw Error();
   const r = await yt.actions.execute(search ? "/search" : "/browse", {
-    client: "TV",
+    client,
     ...(token
       ? { continuation: token }
       : search
@@ -263,8 +267,30 @@ export async function browse(
     r.data.error
   )
     throw Error();
+  const context = r.data.responseContext;
   const links = search || tab === "Playlists" ? destinations(r.data) : [];
+  function extras(n: any): number {
+    if (!n || typeof n !== "object" || n.adSlotRenderer) return 0;
+    if (
+      n.backstagePostRenderer ||
+      n.postRenderer ||
+      n.playlistRenderer ||
+      n.radioRenderer ||
+      n.lockupViewModel?.contentType?.includes("PLAYLIST")
+    )
+      return 1;
+    return Object.values(n).reduce<number>((sum, c) => sum + extras(c), 0);
+  }
   return {
+    client,
+    extras: tab === "Home" ? extras(r.data) : undefined,
+    authenticated:
+      context?.mainAppWebResponseContext?.loggedOut === false ||
+      context?.serviceTrackingParams?.some((group: any) =>
+        group.params?.some(
+          (p: any) => p.key === "logged_in" && p.value === "1",
+        ),
+      ),
     items:
       tab === "Playlists" ||
       (search && ["Channels", "Playlists"].includes(selection))
