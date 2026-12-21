@@ -82,6 +82,7 @@ type Props = {
   showQueue: () => void;
   firstShort: boolean;
   selectedAt: number;
+  previewTime?: number;
   previousShort?: Video;
   nextShort?: Video;
   startListening: boolean;
@@ -101,6 +102,7 @@ export function Player({
   showQueue,
   firstShort,
   selectedAt,
+  previewTime,
   previousShort,
   nextShort,
   startListening,
@@ -481,6 +483,15 @@ export function Player({
       }
       if (resume && Number.isFinite(video.duration)) {
         video.currentTime = Math.min(resume.time, video.duration);
+        snapshot();
+        return;
+      }
+      if (
+        previewTime !== undefined &&
+        !item.live &&
+        Number.isFinite(video.duration)
+      ) {
+        video.currentTime = Math.min(previewTime, video.duration);
         snapshot();
         return;
       }
