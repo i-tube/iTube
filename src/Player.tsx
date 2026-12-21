@@ -339,8 +339,8 @@ export function Player({
   }, [id, v.title, v.by, poster]);
   const marked = saved.some((x) => x.id === id);
   useLayoutEffect(() => {
-    if (!mini) window.scrollTo(0, 0);
-  }, [mini]);
+    if (!mini && !item.short) window.scrollTo(0, 0);
+  }, [mini, item.short]);
   useEffect(() => {
     let active = true;
     const requested = performance.now();

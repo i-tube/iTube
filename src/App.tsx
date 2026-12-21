@@ -237,6 +237,7 @@ function Feed({
   previews,
   mobile,
   hidden,
+  covered,
   refresh,
 }: {
   route: Route;
@@ -246,6 +247,7 @@ function Feed({
   hidden: Set<string>;
   previews: boolean;
   mobile: boolean;
+  covered: boolean;
   refresh: number;
 }) {
   const { tab, arg } = route,
@@ -271,7 +273,8 @@ function Feed({
   const current = useRef(0);
   const loading = useRef(false);
   const refreshingQuietly = useRef(false);
-  const [visible, show] = useState(!document.hidden);
+  const [foreground, show] = useState(!document.hidden);
+  const visible = foreground && !covered;
   const [terms, recent] = useState(() => read<string[]>("search", []));
   const searching = tab === "Search" && !arg;
   const remote = !local && !searching && tab !== "You";
@@ -458,18 +461,23 @@ function Feed({
       }
     };
     document.addEventListener("visibilitychange", visibility);
-    const track = () => rememberScroll(key);
     restoreStrips(route);
-    window.scrollTo(0, scrolls.get(key) || 0);
-    window.addEventListener("scroll", track, { passive: true });
     return () => {
-      window.removeEventListener("scroll", track);
       // At teardown the shorter destination can already have clamped scrollY.
       saveVisits();
       stop();
       document.removeEventListener("visibilitychange", visibility);
     };
   }, []);
+  // Shorts cover the feed without replacing it. Keep the original position
+  // even if WebKit moves the viewport when the history entry changes.
+  useLayoutEffect(() => {
+    if (covered) return;
+    window.scrollTo(0, scrolls.get(key) || 0);
+    const track = () => rememberScroll(key);
+    window.addEventListener("scroll", track, { passive: true });
+    return () => window.removeEventListener("scroll", track);
+  }, [covered, key]);
   const lastAttempt = useRef(0);
   useEffect(() => {
     if (!visible || !home || !page || pendingHome || busy || error) return;
@@ -1065,6 +1073,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     if (video?.id !== v.id) setListenNext(false);
     consume(v);
     if (!full) {
+      rememberScroll(keyFor(route));
       captureFeed(route);
       history.pushState({ route, watch: true }, "");
     }
@@ -1215,8 +1224,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
         setMode,
       }}
     >
-      {!full && (
-        <main className={video ? "space" : ""}>
+      {(!full || video?.short) && (
+        <main inert={full} className={mini && video ? "space" : ""}>
           <header className="top">
             {tab === "Search" ? (
               <SearchBox
@@ -1277,6 +1286,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             user={user}
             saved={saved}
             hidden={hidden}
+            covered={full}
             previews={inline}
             mobile={mobile}
             refresh={refresh}

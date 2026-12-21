@@ -1383,6 +1383,10 @@ article,
 .mini .dock {
   overflow: hidden;
 }
+main[inert] {
+  visibility: hidden;
+}
+html:has(.reel),
 body:has(.reel) {
   overflow: hidden;
 }
@@ -3353,7 +3357,7 @@ main.readingHome::before {
   scroll-snap-align: start;
 }
 @media (max-width: 699px) {
-  main.readingHome + nav:not(:has(:focus-visible)) {
+  main.readingHome:not([inert]) + nav:not(:has(:focus-visible)) {
     transform: translateY(calc(110% + env(safe-area-inset-bottom) + 10px));
     opacity: 0;
     pointer-events: none;
