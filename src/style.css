@@ -707,9 +707,16 @@ video {
 .tools [aria-pressed="true"] svg {
   fill: currentColor;
 }
-.mini .dock {
+/* Keep the player on its own viewport layer as the watch page becomes a feed. */
+.mini {
   position: fixed;
+  inset: 0;
   z-index: 5;
+  pointer-events: none;
+}
+.mini .dock {
+  position: absolute;
+  pointer-events: auto;
   box-shadow: 0 3px 20px #0005;
   border-radius: 14px;
   background: #000;

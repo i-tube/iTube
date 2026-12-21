@@ -2397,6 +2397,10 @@ for (const share of [false, true])
 test("stale prepared streams expire before selection", async ({ page }) => {
   const ids = lookups(page);
   await page.clock.install();
+  // Exercise the prepared stream TTL independently of a playing preview.
+  await page.addInitScript(() =>
+    localStorage.setItem("itube:previews", "false"),
+  );
   await fixture(page, "Off", false, "", false);
   await page.clock.fastForward(1400);
   await expect.poll(() => ids.length).toBe(1);
@@ -3978,4 +3982,40 @@ test("comment preview centers the avatar beside two clamped lines", async ({
     expect(text.height).toBe(34);
     expect((await card.boundingBox())!.height).toBeLessThanOrEqual(84);
   }
+});
+
+test("pulling down while navigation is translated keeps the mini-player on screen and tappable", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const video = await page.locator("video").elementHandle();
+  await page.addStyleTag({ content: "nav { transform: translateY(120%); }" });
+  await page.mouse.move(160, 138);
+  await page.mouse.down();
+  await page.mouse.move(160, 395, { steps: 8 });
+  await page.mouse.up();
+  const mini = page.locator(".mini .dock");
+  await expect(mini).toBeVisible();
+  await expect(mini).toHaveCSS("transform", "none");
+  for (const height of [844, 620, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await expect
+      .poll(() =>
+        mini.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const nav = document.querySelector("nav")!;
+          return (
+            r.top >= 0 &&
+            r.bottom <= innerHeight - nav.offsetHeight &&
+            el.contains(
+              document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+            )
+          );
+        }),
+      )
+      .toBe(true);
+  }
+  await mini.locator(".expand").click();
+  await expect(page.locator(".watch video")).toBeVisible();
+  expect(await video!.evaluate((v) => v.isConnected)).toBe(true);
 });

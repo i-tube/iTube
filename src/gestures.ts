@@ -128,9 +128,18 @@ export function useGestures(
       const safe = getComputedStyle(document.body);
       const left = 8 + (parseFloat(safe.paddingLeft) || 0);
       const right = innerWidth - 8 - (parseFloat(safe.paddingRight) || 0);
+      // The Home bar can be translated offscreen during scroll restoration.
+      // Reserve its resting footprint independently of the animation.
+      const bar = document.querySelector("nav");
+      const height = Math.min(
+        innerHeight,
+        window.visualViewport?.height || innerHeight,
+      );
       const nav =
-        document.querySelector("nav")?.getBoundingClientRect().top ??
-        innerHeight - 65;
+        height -
+        (bar
+          ? bar.offsetHeight + (parseFloat(getComputedStyle(bar).bottom) || 0)
+          : 65);
       const top = Math.max(
         8,
         parseFloat(
@@ -594,6 +603,8 @@ export function useGestures(
     root.addEventListener("pointerup", end, opts);
     root.addEventListener("pointercancel", end, opts);
     window.addEventListener("resize", reset, opts);
+    window.visualViewport?.addEventListener("resize", reset, opts);
+    window.addEventListener("pageshow", reset, opts);
     return () => {
       video.classList.remove("zoomFill");
       signal.abort();
