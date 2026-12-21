@@ -423,6 +423,9 @@ async function fixture(
             },
           ],
           commentsEntryPointRenderer: {
+            authorThumbnail: {
+              thumbnails: [{ url: "https://yt3.ggpht.com/preview", width: 88 }],
+            },
             contentText: preview ? { simpleText: preview } : undefined,
             commentCount: {
               simpleText: "2K",
@@ -3958,4 +3961,21 @@ test("image-only community posts choose the largest trusted image per slide", as
     "src",
     "https://yt3.googleusercontent.com/large",
   );
+});
+
+test("comment preview centers the avatar beside two clamped lines", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "Long comment preview ".repeat(20));
+  const card = page.locator(".commentCard");
+  await expect(card.locator(".excerpt img")).toBeVisible();
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    const avatar = (await card.locator(".excerpt img").boundingBox())!;
+    const text = (await card.locator(".excerpt > span").boundingBox())!;
+    expect(text.x - avatar.x - avatar.width).toBeCloseTo(8);
+    expect(avatar.y + avatar.height / 2).toBeCloseTo(text.y + text.height / 2);
+    expect(text.height).toBe(34);
+    expect((await card.boundingBox())!.height).toBeLessThanOrEqual(84);
+  }
 });

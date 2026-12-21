@@ -1634,7 +1634,7 @@ export function Player({
                       {details.commentAvatar && (
                         <img src={details.commentAvatar} alt="" />
                       )}
-                      {details.comment}
+                      <span dir="auto">{details.comment}</span>
                     </span>
                   )}
                 </button>

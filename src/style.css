@@ -1875,19 +1875,21 @@ body:has(.reel) nav button[aria-current] {
   margin-top: 10px;
   background: light-dark(#f2f2f2, #1b1b1b);
   border-radius: 14px;
-  padding: 8px 12px;
+  padding: 10px 12px 12px;
+  margin-inline: -2px;
   text-align: left;
 }
 .commentCard .preview {
-  min-height: 26px;
+  line-height: 18px;
   font-size: 14px;
 }
-.commentCard .preview span:not(.excerpt) {
+.commentCard .preview > span:not(.excerpt) {
   color: var(--dim);
   font-size: 13px;
   font-weight: 400;
 }
 .prompt {
+  margin-top: 8px;
   width: 100%;
   padding: 0;
   gap: 12px;
@@ -1907,9 +1909,17 @@ body:has(.reel) nav button[aria-current] {
   font-size: 13px;
 }
 .excerpt {
-  font-weight: 400;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
   margin-top: 8px;
+  font-weight: 400;
   font-size: 13px;
+  line-height: 17px;
+}
+.excerpt > span {
+  min-width: 0;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1917,11 +1927,11 @@ body:has(.reel) nav button[aria-current] {
   overflow-wrap: anywhere;
 }
 .excerpt img {
-  width: 25px;
-  height: 25px;
+  flex: none;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  float: left;
-  margin-right: 10px;
+  object-fit: cover;
 }
 .discussion footer > div {
   display: flex;
