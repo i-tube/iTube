@@ -1,3 +1,4 @@
+import codes from "./error-codes.json" with { type: "json" };
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { pipeline } from "node:stream/promises";
@@ -101,14 +102,83 @@ const allowed = new Map([
   ["/api/stats/watchtime", "GET"],
 ]);
 const tv = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version";
-async function relay(req, res) {
-  if (
+function invalidRequest(req) {
+  return (
     req.method !== "POST" ||
     req.headers["x-itube"] !== "1" ||
     req.headers["content-type"] !== "application/json" ||
     !["same-origin", undefined].includes(req.headers["sec-fetch-site"])
+  );
+}
+// A per-process ceiling also bounds log volume across ingress clients.
+let windowStart = 0,
+  accepted = 0;
+const base = ["consent", "version", "code", "standalone", "online", "hidden"];
+const playback = [
+  "engine",
+  "resuming",
+  "paused",
+  "seeking",
+  "ready",
+  "network",
+  "mediaError",
+];
+function validReport(data) {
+  if (
+    !data ||
+    data.consent !== true ||
+    typeof data.version !== "string" ||
+    !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(data.version) ||
+    typeof data.code !== "string" ||
+    !Object.hasOwn(codes, data.code)
   )
-    return res.writeHead(403).end();
+    return false;
+  const media = Object.hasOwn(data, "engine");
+  const keys = media ? [...base, ...playback] : base;
+  if (
+    Object.keys(data).length !== keys.length ||
+    !keys.every((k) => Object.hasOwn(data, k))
+  )
+    return false;
+  const flags = media
+    ? ["standalone", "online", "hidden", "resuming", "paused", "seeking"]
+    : ["standalone", "online", "hidden"];
+  if (!flags.every((k) => typeof data[k] === "boolean")) return false;
+  const bounded = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+  return (
+    !media ||
+    (["hls", "native", "audio"].includes(data.engine) &&
+      bounded(data.ready, 4) &&
+      bounded(data.network, 3) &&
+      bounded(data.mediaError, 4))
+  );
+}
+async function diagnostics(req, res) {
+  if (invalidRequest(req)) return res.writeHead(403).end();
+  const chunks = [];
+  let size = 0;
+  for await (const part of req) {
+    size += part.length;
+    if (size > 1024) return res.writeHead(413).end();
+    chunks.push(part);
+  }
+  let data;
+  try {
+    data = JSON.parse(Buffer.concat(chunks).toString());
+  } catch {
+    return res.writeHead(400).end();
+  }
+  if (!validReport(data)) return res.writeHead(400).end();
+  if (Date.now() - windowStart >= 60000) {
+    windowStart = Date.now();
+    accepted = 0;
+  }
+  if (accepted++ >= 60) return res.writeHead(429).end();
+  console.log(JSON.stringify({ event: "itube.client_error", ...data }));
+  res.writeHead(204).end();
+}
+async function relay(req, res) {
+  if (invalidRequest(req)) return res.writeHead(403).end();
   const chunks = [];
   let size = 0;
   for await (const part of req) {
@@ -217,6 +287,7 @@ createServer(async (req, res) => {
   );
   try {
     const path = req.url.split("?", 1)[0];
+    if (req.url === "/diagnostics") return await diagnostics(req, res);
     if (path === "/relay" && req.url === path) return await relay(req, res);
     if (path === "/") res.setHeader("X-iTube-Version", version);
     const file = files.get(path === "/" ? "/index.html" : path);

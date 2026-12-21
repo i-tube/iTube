@@ -1,3 +1,4 @@
+import { reportError, reportingEnabled, setReporting } from "./diagnostics";
 import { clearLogos } from "./logos";
 import { clearThumbnails } from "./thumbnails";
 import { useUpdates } from "./updates";
@@ -247,7 +248,10 @@ function Feed({
       cache.set(key, next);
       set(next);
     } catch {
-      if (seq === current.current) fail(true);
+      if (seq === current.current) {
+        reportError("feed");
+        fail(true);
+      }
     } finally {
       if (seq === current.current) {
         loading.current = false;
@@ -442,6 +446,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [menu, options] = useState<Video>();
   const [settings, configure] = useState(false);
   const updates = useUpdates();
+  const [reporting, showReporting] = useState(reportingEnabled);
   const [saved, bookmarks] = useState(() => read<Video[]>("saved", []));
   const [mode, prefer] = useState<SkipMode>(() => read("skip", "Auto"));
   const [branding, brand] = useState<Branding>(() =>
@@ -937,6 +942,28 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               and DeArrow look up community data using a short hash prefix.
               Disable both to stop these requests.
             </small>
+            <label className="row">
+              Share error reports
+              <input
+                type="checkbox"
+                role="switch"
+                checked={reporting}
+                onChange={(e) => {
+                  try {
+                    setReporting(e.target.checked);
+                    showReporting(reportingEnabled());
+                  } catch {
+                    notify("Couldn’t save this preference.");
+                  }
+                }}
+              />
+            </label>
+            <small>
+              Optional on this device. Send error codes, iTube version, app
+              mode, connection and playback state to this server’s logs. No
+              video IDs, links, messages or credentials. Turn off anytime to
+              stop future reports.
+            </small>
             <button
               onClick={() => {
                 if (
@@ -958,6 +985,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                     )
                     .forEach((k) => localStorage.removeItem(k));
                   clearSnapshots();
+                  showReporting(false);
                   clearLogos();
                   clearThumbnails();
                   cache.clear();

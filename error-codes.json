@@ -1,0 +1,16 @@
+{
+  "runtime": "Uncaught script error",
+  "promise": "Unhandled promise rejection",
+  "session": "Session restore or login failed",
+  "feed": "Feed request failed",
+  "details": "Video metadata unavailable",
+  "comments": "Comment request failed",
+  "action": "Account update failed",
+  "history": "Progress sync failed",
+  "resolve": "Stream lookup failed",
+  "play": "Playback start failed",
+  "media": "Media element error",
+  "hls": "Fatal HLS error",
+  "timeout": "Playback watchdog expired",
+  "frozen": "Playback stopped progressing after resume"
+}

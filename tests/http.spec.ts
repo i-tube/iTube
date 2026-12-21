@@ -89,3 +89,63 @@ test("iPhone startup assets match their declared size and orientation", async ({
     expect([data.readUInt32BE(16), data.readUInt32BE(20)]).toEqual([w, h]);
   }
 });
+
+test("diagnostics accepts only consented, bounded, structured reports", async ({
+  request,
+}) => {
+  const data = {
+    consent: true,
+    version: "0.0.0",
+    code: "media",
+    standalone: false,
+    hidden: false,
+    online: true,
+    engine: "native",
+    paused: false,
+    resuming: true,
+    seeking: false,
+    network: 2,
+    ready: 1,
+    mediaError: 3,
+  };
+  const headers = { "X-iTube": "1" };
+  const valid = await request.post("/diagnostics", { headers, data });
+  expect(valid.status()).toBe(204);
+  expect(valid.headers()["cache-control"]).toContain("no-store");
+  for (const extra of [
+    { consent: false },
+    { code: "invalid" },
+    { code: "constructor" },
+    { url: "unexpected" },
+    { mediaError: 5 },
+    { ready: -1 },
+    { standalone: 1 },
+    { version: "0.0.0\nextra" },
+  ]) {
+    expect(
+      (
+        await request.post("/diagnostics", {
+          headers,
+          data: { ...data, ...extra },
+        })
+      ).status(),
+    ).toBe(400);
+  }
+  expect((await request.post("/diagnostics", { data })).status()).toBe(403);
+  expect(
+    (
+      await request.post("/diagnostics", {
+        headers: { ...headers, "sec-fetch-site": "cross-site" },
+        data,
+      })
+    ).status(),
+  ).toBe(403);
+  expect(
+    (
+      await request.post("/diagnostics", {
+        headers,
+        data: { ...data, extra: "x".repeat(1100) },
+      })
+    ).status(),
+  ).toBe(413);
+});

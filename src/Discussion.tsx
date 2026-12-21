@@ -1,3 +1,4 @@
+import { reportError } from "./diagnostics";
 import { useSheetGesture } from "./sheetGesture";
 import { useProfile } from "./account";
 import {
@@ -207,7 +208,10 @@ function Thread({
         more(next === page.token ? "" : page.token);
       })
       .catch(() => {
-        if (active) fail(true);
+        if (active) {
+          reportError("comments");
+          fail(true);
+        }
       })
       .finally(() => {
         if (active) busy(false);
@@ -287,6 +291,7 @@ function Composer({
       edit("");
       tell("Comment sent to YouTube.");
     } catch {
+      reportError("action");
       tell("Couldn’t confirm posting. Check YouTube before retrying.");
     } finally {
       wait(false);
@@ -358,7 +363,10 @@ export function Discussion({
         if (active) set(d);
       })
       .catch(() => {
-        if (active) fail(true);
+        if (active) {
+          reportError("comments");
+          fail(true);
+        }
       });
     return () => {
       active = false;

@@ -53,6 +53,18 @@ Under [SponsorBlock](https://sponsor.ajay.app/), expand **Categories & highlight
 
 Both community APIs receive a four-character SHA-256 prefix of the video ID and the requesting IP. Matching happens locally without sending Google credentials. Disable both to stop these requests.
 
+## Returning to playback
+
+When the app returns to the foreground, iTube checks whether playback advances. A failed or frozen stream gets one fresh lookup. For on-demand video the player tries to restore the position. A paused video stays paused. If the browser requires a gesture, tap Play.
+
+## Optional error reports
+
+**Settings → Share error reports** is off by default. This device preference survives reopening and resets on sign-out or clearing local data. Turning it off stops future reports. There is no offline queue or backfill.
+
+After opt-in, the browser sends predefined [error codes](error-codes.json), app version, standalone mode, online status and page visibility to same-origin `POST /diagnostics`. Media errors can also include playback engine, resume status, paused and seeking flags, media error code and browser readiness and network states. Reports omit raw exceptions, stacks, links, video and account identifiers, credentials and playback positions. Requests omit cookies and referrers. As with other requests, the transport and reverse proxy can still see connection metadata such as IP addresses.
+
+The server accepts JSON up to 1 KiB with `X-iTube: 1` and explicit consent. It writes accepted reports to standard output as `itube.client_error` events. Log retention is controlled by the operator. Clients throttle identical codes for 30 seconds. Each server process accepts up to 60 reports per minute. Reports are unauthenticated, so treat them as untrusted observations.
+
 ## Hosting
 
 Build the Dockerfile and serve its port 8080 behind HTTPS. For local development use Node 24, `npm ci` and `npm run dev` on localhost:8080. The relay has no built-in access control. On a public deployment, anyone can use the permitted YouTube endpoints through your IP address. Rate-limit requests at the ingress and use a trusted TLS provider. Never log request bodies or cache relay traffic. The server sees tokens in transit. It stores no user state.

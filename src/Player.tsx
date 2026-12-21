@@ -1,3 +1,4 @@
+import { reportError } from "./diagnostics";
 import { version } from "../package.json";
 import { imageStats } from "./imageStats";
 import { cachedLogo, rememberTitle } from "./logos";
@@ -132,7 +133,12 @@ export function Player({
   const [choice, choose] = useState("auto");
   const [height, resolution] = useState(0);
   const playRequest = useRef(0);
-  const retryAt = useRef<number | undefined>(undefined);
+  const retryAt = useRef<{ time: number; paused: boolean } | undefined>(
+    undefined,
+  );
+  const recoveries = useRef(0);
+  const sleepDeadline = useRef(sleep);
+  sleepDeadline.current = sleep;
   const switched = useRef<{ time: number; paused: boolean } | null>(null);
   const media = listening ? sound : screen;
   usePreload(screen, item.short ? nextShort?.id : undefined);
@@ -274,7 +280,9 @@ export function Player({
           set(data);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) reportError("details");
+      });
     return () => {
       active = false;
     };
@@ -282,7 +290,8 @@ export function Player({
   useEffect(() => {
     const video = media.current!;
     const resume = switched.current;
-    const restoreTime = retryAt.current;
+    const retryState = retryAt.current;
+    const restoreTime = retryState?.time;
     retryAt.current = undefined;
     qualityMenu(undefined);
     resolution(0);
@@ -301,10 +310,18 @@ export function Player({
       registered = false;
     let watchdog = 0,
       foregroundCheck = 0;
+    let suspended = false,
+      failed = false,
+      resuming = false,
+      refreshing = false;
+    let savedTime = 0,
+      wasPaused = false;
     function guard() {
       clearTimeout(watchdog);
+      if (suspended || document.hidden) return;
       watchdog = window.setTimeout(() => {
-        if (alive && !document.hidden && (!started || !video.paused)) broken();
+        if (alive && !document.hidden && (!started || !video.paused))
+          broken("timeout");
       }, 30000);
     }
     guard();
@@ -366,15 +383,41 @@ export function Player({
           if (alive) historyStatus("Progress sent to YouTube");
         })
         .catch(() => {
-          if (alive) historyStatus("Could not send progress");
+          if (alive) {
+            reportError("history");
+            historyStatus("Could not send progress");
+          }
         })
         .finally(() => {
           sending = false;
         });
     }
-    function broken() {
+    // A suspended media element may lose both its source and currentTime.
+    // Replace the stream once per return, keeping deliberate pauses intact.
+    function recover() {
+      if (!alive || refreshing || suspended || document.hidden || video.ended)
+        return;
+      refreshing = true;
+      clearTimeout(watchdog);
+      clearTimeout(foregroundCheck);
+      recoveries.current++;
+      retryAt.current = {
+        time: video.currentTime || savedTime,
+        paused:
+          wasPaused ||
+          (sleepDeadline.current > 0 && Date.now() >= sleepDeadline.current),
+      };
+      again((n) => n + 1);
+    }
+    function broken(
+      code: "media" | "timeout" | "hls" | "play" | "resolve" = "media",
+    ) {
       clearTimeout(watchdog);
       if (alive) {
+        reportError(code, video, resuming || suspended, engine);
+        failed = true;
+        if (suspended || document.hidden) return;
+        if (resuming) return recover();
         say("");
         fail("This stream couldn’t play. Retry or open in Safari.");
         pause(true);
@@ -383,7 +426,11 @@ export function Player({
     on("resize", () => resolution(screen.current?.videoHeight || 0));
     on("loadedmetadata", () => {
       resolution(screen.current?.videoHeight || 0);
-      if (restoreTime !== undefined && Number.isFinite(video.duration)) {
+      if (
+        !item.live &&
+        restoreTime !== undefined &&
+        Number.isFinite(video.duration)
+      ) {
         video.currentTime = Math.min(restoreTime, video.duration);
         snapshot();
         return;
@@ -406,6 +453,7 @@ export function Player({
       snapshot();
     });
     on("playing", () => {
+      failed = false;
       clearTimeout(watchdog);
       say("");
       fail("");
@@ -423,6 +471,10 @@ export function Player({
     });
     on("pause", () => {
       clearTimeout(watchdog);
+      if (!document.hidden && !suspended && !video.error) {
+        wasPaused = true;
+        clearTimeout(foregroundCheck);
+      }
       pause(true);
       say("");
       savePosition(true);
@@ -431,53 +483,97 @@ export function Player({
       pause(true);
       savePosition(true);
     });
-    on("error", broken);
+    on("error", () => broken("media"));
     on("timeupdate", () => {
+      if ((suspended || resuming) && video.currentTime > 0)
+        savedTime = video.currentTime;
       const dt = video.currentTime - last;
       last = video.currentTime;
       if (started && !video.seeking && dt > 0 && dt < 3) {
+        if (resuming && !suspended && !video.paused) {
+          resuming = false;
+          clearTimeout(foregroundCheck);
+          clearTimeout(watchdog);
+          say("");
+        }
         watched += dt;
         savePosition();
       }
     });
+    function background() {
+      if (suspended) return;
+      suspended = true;
+      resuming = false;
+      clearTimeout(watchdog);
+      clearTimeout(foregroundCheck);
+      wasPaused =
+        video.paused && (started || !!resume?.paused || !!retryState?.paused);
+      savedTime = video.currentTime || last || restoreTime || resume?.time || 0;
+      savePosition(true);
+    }
+    function probe() {
+      clearTimeout(foregroundCheck);
+      const before = video.currentTime;
+      foregroundCheck = window.setTimeout(() => {
+        if (
+          !alive ||
+          document.hidden ||
+          suspended ||
+          video.ended ||
+          (video.paused && started)
+        )
+          return;
+        if (video.currentTime !== before) {
+          if (!video.seeking && video.readyState >= 3) {
+            clearTimeout(watchdog);
+            say("");
+          }
+          resuming = false;
+          return;
+        }
+        if (!video.seeking) {
+          reportError("frozen", video, true, engine);
+          recover();
+        } else guard();
+      }, 4000);
+    }
+    function foreground() {
+      if (!suspended || document.hidden) return;
+      suspended = false;
+      if (video.ended) return;
+      resuming = true;
+      if (failed || video.error) return recover();
+      pause(video.paused);
+      if (video.paused && (started || resume?.paused || retryState?.paused)) {
+        say("Play");
+        return;
+      }
+      if (video.readyState < 3 || !started) {
+        say("loading");
+        guard();
+      }
+      probe();
+    }
+    on("play", () => {
+      if (!resuming || suspended || document.hidden) return;
+      wasPaused = false;
+      probe();
+    });
+    const options = { signal: controller.signal };
     document.addEventListener(
       "visibilitychange",
-      () => {
-        clearTimeout(foregroundCheck);
-        if (document.hidden) savePosition(true);
-        else if (item.short) {
-          pause(video.paused);
-          if (video.paused) {
-            clearTimeout(watchdog);
-            say("Play");
-          } else {
-            if (video.readyState < 3) {
-              guard();
-              say("loading");
-            }
-            // WebKit can leave paused=false on a suspended, frozen element.
-            const before = video.currentTime;
-            if (started)
-              foregroundCheck = window.setTimeout(() => {
-                if (
-                  alive &&
-                  !document.hidden &&
-                  !video.paused &&
-                  !video.seeking &&
-                  video.currentTime === before
-                )
-                  reloadStream();
-              }, 4000);
-          }
-        }
-      },
-      { signal: controller.signal },
+      () => (document.hidden ? background() : foreground()),
+      options,
     );
+    window.addEventListener("pagehide", background, options);
+    window.addEventListener("pageshow", foreground, options);
+    if (document.hidden) background();
     const timer = setInterval(() => {
       if (!video.paused && !document.hidden) snapshot();
     }, 3000);
     async function start() {
-      const stream = resume && source ? source : await streamFor(id);
+      const stream =
+        resume && source ? source : await streamFor(id, !!retryState);
       const { url, language, audioURL } = stream;
       if (!alive) return;
       rememberSource(stream);
@@ -497,7 +593,7 @@ export function Player({
       } else {
         const { default: Hls } = await import("hls.js");
         if (!alive) return;
-        if (!Hls.isSupported()) return broken();
+        if (!Hls.isSupported()) return broken("hls");
         engine = "hls.js";
         hls = new Hls({ backBufferLength: 30 });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -507,13 +603,13 @@ export function Player({
           if (alive && hls) tracks.hls(hls);
         });
         hls.on(Hls.Events.ERROR, (_, data) => {
-          if (data.fatal) broken();
+          if (data.fatal) broken("hls");
         });
         hls.attachMedia(video);
         hls.loadSource(url);
       }
       video.playbackRate = speed;
-      if (resume?.paused) {
+      if (resume?.paused || retryState?.paused) {
         clearTimeout(watchdog);
         say("Play");
         pause(true);
@@ -526,10 +622,10 @@ export function Player({
         if (["NotAllowedError", "AbortError"].includes((e as Error).name)) {
           clearTimeout(watchdog);
           say("Play");
-        } else broken();
+        } else broken("play");
       }
     }
-    void start().catch(broken);
+    void start().catch(() => broken("resolve"));
     return () => {
       savePosition(true);
       alive = false;
@@ -687,7 +783,7 @@ export function Player({
   }, [paused, mini]);
   function reloadStream() {
     const el = media.current!;
-    retryAt.current = el.currentTime;
+    retryAt.current = { time: el.currentTime, paused: false };
     again((n) => n + 1);
   }
   function toggle() {
@@ -754,6 +850,7 @@ export function Player({
         set({ ...details, rating: clear ? "INDIFFERENT" : action });
       }
     } catch {
+      reportError("action");
       notify("YouTube couldn’t update your account.");
     } finally {
       wait(false);
@@ -1524,6 +1621,8 @@ export function Player({
                 {stats.engine} · Direct from Google
                 <br />
                 {stats.buffer}s buffered · {stats.stalls} waits
+                <br />
+                {recoveries.current} automatic stream recoveries
                 <br />
                 {stats.dropped} of {stats.frames} frames dropped
               </p>
