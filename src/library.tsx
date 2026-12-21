@@ -1,3 +1,4 @@
+import { prepareSelection } from "./playback";
 import { Thumbnail } from "./thumbnails";
 export { Thumbnail };
 import { useSheetGesture } from "./sheetGesture";
@@ -172,6 +173,17 @@ export function Card({ video: v }: { video: Video }) {
     <article ref={card}>
       <button
         className="card"
+        data-prepare={v.id}
+        onPointerUp={(e) => {
+          if (e.isPrimary && e.pointerType === "touch") prepareSelection(v.id);
+        }}
+        onPointerDown={(e) => {
+          if (e.isPrimary && e.button === 0 && e.pointerType !== "touch")
+            prepareSelection(v.id);
+        }}
+        onFocus={(e) => {
+          if (e.currentTarget.matches(":focus-visible")) prepareSelection(v.id);
+        }}
         onClick={() => play(!v.avatar && logo ? { ...v, avatar: logo } : v)}
       >
         <div className="thumb">

@@ -149,3 +149,36 @@ test("diagnostics accepts only consented, bounded, structured reports", async ({
     ).status(),
   ).toBe(413);
 });
+
+test("performance reports enforce rounding, consent and allowed fields", async ({
+  request,
+}) => {
+  const send = (extra: object) =>
+    request.post("/diagnostics", {
+      headers: { "X-iTube": "1" },
+      data: {
+        consent: true,
+        version: "0.0.0",
+        code: "performance",
+        prepared: true,
+        timing: "frame",
+        startMs: 300,
+        apiMs: 100,
+        stalls: 1,
+        waitMs: 900,
+        stallsPerMinute: null,
+        ...extra,
+      },
+    });
+  expect((await send({})).status()).toBe(204);
+  for (const extra of [
+    { consent: false },
+    { id: "x" },
+    { waitMs: 1 },
+    { apiMs: -100 },
+    { stalls: 1000 },
+    { startMs: 600100 },
+    { timing: "unexpected" },
+  ])
+    expect((await send(extra)).status()).toBe(400);
+});

@@ -123,6 +123,32 @@ const playback = [
   "network",
   "mediaError",
 ];
+function validPerformance(data) {
+  const keys = [
+    "consent",
+    "version",
+    "code",
+    "prepared",
+    "timing",
+    "startMs",
+    "apiMs",
+    "stalls",
+    "waitMs",
+    "stallsPerMinute",
+  ];
+  const count = (n) => Number.isInteger(n) && n >= 0 && n <= 999;
+  return (
+    Object.keys(data).length === keys.length &&
+    keys.every((k) => Object.hasOwn(data, k)) &&
+    typeof data.prepared === "boolean" &&
+    ["playing", "frame"].includes(data.timing) &&
+    [data.startMs, data.apiMs, data.waitMs].every(
+      (n) => Number.isInteger(n) && n >= 0 && n <= 600000 && n % 100 === 0,
+    ) &&
+    count(data.stalls) &&
+    (data.stallsPerMinute === null || count(data.stallsPerMinute))
+  );
+}
 function validReport(data) {
   if (
     !data ||
@@ -130,9 +156,10 @@ function validReport(data) {
     typeof data.version !== "string" ||
     !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(data.version) ||
     typeof data.code !== "string" ||
-    !Object.hasOwn(codes, data.code)
+    (data.code !== "performance" && !Object.hasOwn(codes, data.code))
   )
     return false;
+  if (data.code === "performance") return validPerformance(data);
   const media = Object.hasOwn(data, "engine");
   const keys = media ? [...base, ...playback] : base;
   if (
@@ -174,7 +201,15 @@ async function diagnostics(req, res) {
     accepted = 0;
   }
   if (accepted++ >= 60) return res.writeHead(429).end();
-  console.log(JSON.stringify({ event: "itube.client_error", ...data }));
+  console.log(
+    JSON.stringify({
+      event:
+        data.code === "performance"
+          ? "itube.performance"
+          : "itube.client_error",
+      ...data,
+    }),
+  );
   res.writeHead(204).end();
 }
 async function relay(req, res) {

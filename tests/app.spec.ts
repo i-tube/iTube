@@ -1265,6 +1265,7 @@ test.describe("phone navigation", () => {
     await expect(title).toHaveText("12345678901");
     await swipe(480, 165);
     await expect(title).toHaveText("zyxwvutsrqp");
+    expect(clients.filter((c) => c === "VISIONOS")).toHaveLength(1);
     await page.waitForTimeout(3550);
     await expect(back).toHaveCSS("pointer-events", "auto");
     await expect(page.locator(".reel .playerTop")).toHaveCSS("opacity", "1");
@@ -2110,4 +2111,166 @@ test("resume checks leave healthy and paused streams alone and refresh frozen pl
   await page.clock.fastForward(5000);
   await page.getByLabel("Playback settings").dispatchEvent("click");
   await expect(page.getByText(/1 automatic stream recoveries/)).toBeAttached();
+});
+
+function lookups(page: import("@playwright/test").Page) {
+  const ids: string[] = [];
+  page.on("request", (r) => {
+    if (!r.url().endsWith("/relay")) return;
+    const { url, body } = r.postDataJSON();
+    if (!url.includes("/player")) return;
+    const req = JSON.parse(body);
+    if (req.context.client.clientName === "VISIONOS") ids.push(req.videoId);
+  });
+  return ids;
+}
+
+test("a settled feed prepares one stream and playback reuses it", async ({
+  page,
+}) => {
+  const ids = lookups(page);
+  await fixture(page, "Off", false, "", false);
+  await expect.poll(() => ids.length).toBe(1);
+  await page.locator('[data-prepare="' + ids[0] + '"]').click();
+  await expect(page.locator("video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+  await page.getByLabel("Playback settings").dispatchEvent("click");
+  await expect(page.getByText(/Stream lookup.*prepared/)).toBeAttached();
+  expect(ids).toHaveLength(1);
+});
+
+test("data saving prevents speculation without blocking playback", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "connection", {
+      value: Object.assign(new EventTarget(), { saveData: true }),
+    }),
+  );
+  const ids = lookups(page);
+  await page.clock.install();
+  await fixture(page, "Off", false, "", false);
+  await page.clock.fastForward(2500);
+  expect(ids).toHaveLength(0);
+  await page.getByText("Ocean sunset").click();
+  await expect(page.locator("video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+  expect(ids).toHaveLength(1);
+});
+
+for (const mode of ["stall", "offline", "expired"])
+  test("position survives recovery · " + mode + "", async ({ page }) => {
+    await page.clock.install();
+    const ids = lookups(page);
+    const { tick } = await fixture(page, "Off");
+    await tick(64);
+    const video = page.locator("video");
+    const online = (value: boolean) =>
+      page.evaluate((value) => {
+        Object.defineProperty(navigator, "onLine", {
+          value,
+          configurable: true,
+        });
+        dispatchEvent(new Event(value ? "online" : "offline"));
+      }, value);
+    if (mode === "stall") {
+      await video.dispatchEvent("waiting");
+      await page.clock.fastForward(8100);
+    } else if (mode === "expired") {
+      await video.evaluate((v) => {
+        Object.defineProperty(v, "error", {
+          value: { code: 2 },
+          configurable: true,
+        });
+        v.dispatchEvent(new Event("error"));
+        delete (v as any).error;
+      });
+    } else {
+      await online(false);
+      await video.dispatchEvent("error");
+      await expect(page.locator(".failure")).toContainText("offline");
+      expect(ids).toHaveLength(1);
+      await online(true);
+    }
+    await expect.poll(() => ids.length).toBe(2);
+    await expect
+      .poll(async () => {
+        await video.evaluate((v: HTMLVideoElement) => {
+          v.currentTime = 0;
+          v.dispatchEvent(new Event("loadedmetadata"));
+        });
+        return video.getAttribute("data-time");
+      })
+      .toBe("64");
+    await video.dispatchEvent("waiting");
+    await page.clock.fastForward(8100);
+    await expect(page.locator(".failure")).toBeVisible();
+    expect(ids).toHaveLength(2);
+  });
+
+for (const share of [false, true])
+  test(
+    "performance sharing is independent of error reports · " + share,
+    async ({ page }) => {
+      const reports: any[] = [];
+      await page.route("**/diagnostics", (r) => {
+        reports.push(r.request().postDataJSON());
+        return r.fulfill({ status: 204 });
+      });
+      await fixture(page, "Off", false, "", false);
+      await page.getByLabel("Settings").click();
+      const toggle = page.getByRole("switch", {
+        name: "Share playback performance",
+      });
+      await expect(toggle).not.toBeChecked();
+      await (
+        share
+          ? toggle
+          : page.getByRole("switch", { name: "Share error reports" })
+      ).check();
+      await page.getByLabel("Close", { exact: true }).click();
+      await page.getByText("Ocean sunset").click();
+      const video = page.locator("video");
+      await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+      await video.dispatchEvent("waiting");
+      await video.dispatchEvent("waiting");
+      await video.dispatchEvent("playing");
+      await page.getByLabel("Minimize").click();
+      await page.getByLabel("Close player").click();
+      await expect(video).toHaveCount(0);
+      if (share) {
+        await expect.poll(() => reports.length).toBe(1);
+        expect(reports[0]).toEqual({
+          consent: true,
+          version: expect.any(String),
+          code: "performance",
+          prepared: expect.any(Boolean),
+          timing: "playing",
+          startMs: expect.any(Number),
+          apiMs: expect.any(Number),
+          stalls: 1,
+          waitMs: expect.any(Number),
+          stallsPerMinute: null,
+        });
+      } else expect(reports).toEqual([]);
+    },
+  );
+
+test("stale prepared streams expire before selection", async ({ page }) => {
+  const ids = lookups(page);
+  await page.clock.install();
+  await fixture(page, "Off", false, "", false);
+  await page.clock.fastForward(1400);
+  await expect.poll(() => ids.length).toBe(1);
+  await page.clock.fastForward(91000);
+  await page.locator('[data-prepare="' + ids[0] + '"]').click();
+  await expect(page.locator("video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+  expect(ids).toEqual([ids[0], ids[0]]);
 });

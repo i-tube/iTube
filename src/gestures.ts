@@ -275,10 +275,15 @@ export function useGestures(
         place({ ...origin, x: origin.x + dx, y: origin.y + dy, edge: 0 }, true);
       else {
         if (callbacks.current.stepShort) {
-          stage.style.transform =
-            callbacks.current.firstShort && dy > 0
-              ? ""
-              : "translateY(" + dy * 0.68 + "px)";
+          const offset = callbacks.current.firstShort && dy > 0 ? 0 : dy * 0.68;
+          const preview = root.querySelector<HTMLElement>(
+            dy < 0 ? ".swipePreview.ahead" : ".swipePreview.behind",
+          );
+          if (preview && !preview.style.backgroundImage)
+            preview.style.backgroundImage =
+              'url("' + preview.dataset.poster + '")';
+          root.style.setProperty("--swipe-y", offset + "px");
+          stage.style.transform = offset ? "translateY(" + offset + "px)" : "";
           return;
         }
         const scale = 1 - Math.min(0.42, (Math.max(0, dy) / innerHeight) * 0.8);
@@ -369,6 +374,7 @@ export function useGestures(
         } else reset();
       } else {
         const from = stage.getBoundingClientRect();
+        root.style.removeProperty("--swipe-y");
         stage.style.removeProperty("transform");
         stage.style.removeProperty("border-radius");
         if (!ignore && dragging && e.type !== "pointercancel") {
@@ -428,6 +434,7 @@ export function useGestures(
       snap?.cancel();
       release();
       clearTimeout(tap);
+      root.style.removeProperty("--swipe-y");
       stage.style.removeProperty("transform");
       stage.style.removeProperty("border-radius");
     };

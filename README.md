@@ -29,7 +29,8 @@ Rotate a phone while watching a regular video for landscape controls. Tap the ti
 
 - Open the gear and tap **Listen in background** when an original or unlabelled direct AAC/MP4 track is available. The player switches to audio at the current position. Use **Return to video** to switch back. Lock-screen play, pause, seeking and next track depend on Media Session support. iOS can suspend playback or require another tap between tracks.
 - Tap **Picture in Picture** in the video controls where supported. [Home Screen web apps may lack PiP](https://bugs.webkit.org/show_bug.cgi?id=303885) even on devices where Safari offers it. Open the site in Safari if needed. The in-app mini-player works independently.
-- Choose **Play next** or **Add to queue** from a video menu. Open the queue to move, remove or clear entries. Queued videos take precedence over autoplay. Shorts stay in their own swipe sequence. While playing a Short in the foreground, iTube prepares one upcoming stream anonymously and requests metadata on native HLS browsers. This is skipped when the browser signals Save-Data.
+- Choose **Play next** or **Add to queue** from a video menu. Open the queue to move, remove or clear entries. Queued videos take precedence over autoplay. Shorts stay in their own swipe sequence.
+- **Settings → Prepare playback** is on by default and uses extra data. After the feed settles, iTube prepares one likely video with an anonymous stream lookup. During Shorts playback it prepares the previous and next clips, including poster images and native HLS metadata where supported. Near the end of a shelf, it can fetch more personalized Shorts using the signed-in session. Preparation does not write watch history. It skips hidden pages, offline mode and browser-reported Save-Data or 2G connections. Up to five stream lookups stay in memory for at most 90 seconds and are discarded on detected network changes.
 - Search suggests completions after two characters and a short pause. Partial queries go through the relay to YouTube without OAuth credentials. Submit normally if suggestions are unavailable.
 - The service worker caches public startup files. On launch, iTube requests fresh HTML with a cached fallback for slow connections. Updates activate without reloading open players. When iTube opens or resumes, it checks for a newer release. Tap **Reload for iTube** on the feed or dismiss it and use **Settings → Check for updates** later. The version appears in both Settings and Playback diagnostics. Updates preserve local data and sign-in. When upgrading from an older cache-first release, one additional relaunch may be needed. With persistent sign-in, the first 16 Home items (up to 24 hours) and queue are stored locally encrypted with the login key and cleared on logout. The preview appears while reconnecting. Fresh feeds and playback require a network connection.
 
@@ -56,6 +57,14 @@ Both community APIs receive a four-character SHA-256 prefix of the video ID and 
 ## Returning to playback
 
 When the app returns to the foreground, iTube checks whether playback advances. A failed or frozen stream gets one fresh lookup. For on-demand video the player tries to restore the position. A paused video stays paused. If the browser requires a gesture, tap Play.
+
+A playback wait of eight seconds, a startup timeout of 30 seconds or a transient media failure can trigger a fresh stream lookup. A second failure requires manual retry until 20 seconds of healthy playback. When offline, the player waits for reconnection. A network change checks for progress before interrupting an active stream.
+
+## Playback diagnostics
+
+The player gear shows time from selection to the first video frame (or the playing event when frame timing is unavailable), stream lookup and video details latency, and buffering count, duration and frequency. The lookup duration includes session setup and may precede selection for prepared streams. Frequency appears after ten seconds of playback.
+
+**Settings → Share playback performance** is off by default and independent of error reports. When enabled before opening a video and still enabled on leaving, the client can send one summary per 30 seconds to `POST /diagnostics`. This includes the app version, preparation flag, timing method, startup and stream lookup times, wait count, total wait time and rounded frequency. Times are rounded to 100 ms. The server logs these as `itube.performance` with the same consent and request limits as error reports. No video or account identifiers are included.
 
 ## Optional error reports
 
