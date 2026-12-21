@@ -2247,13 +2247,15 @@ body:has(.cinema) {
 .watch.reel .track {
   --played: white;
   --center: 1.5px;
+  --rail-height: 3px;
+  --marker-scale: 0;
   height: 24px;
   transform: none;
   align-items: end;
 }
 .watch.reel .rail {
-  height: 3px;
-  bottom: calc(var(--center) - 1.5px);
+  height: var(--rail-height);
+  bottom: calc(var(--center) - var(--rail-height) / 2);
   background: #ffffff45;
   transition:
     height 120ms,
@@ -2266,8 +2268,8 @@ body:has(.cinema) {
   width: 14px;
   height: 14px;
   bottom: calc(var(--center) - 7px);
-  transform: translateX(-50%) scale(0);
-  opacity: 0;
+  transform: translateX(-50%) scale(var(--marker-scale));
+  opacity: var(--marker-scale);
   transition:
     transform 120ms,
     opacity 120ms,
@@ -2277,14 +2279,8 @@ body:has(.cinema) {
 .watch.reel:has(.tapFlash) .track {
   --played: var(--red);
   --center: 8px;
-  & .rail {
-    height: 5px;
-    bottom: calc(var(--center) - 2.5px);
-  }
-  & > span {
-    transform: translateX(-50%) scale(1);
-    opacity: 1;
-  }
+  --rail-height: 5px;
+  --marker-scale: 1;
 }
 .reel .transport {
   pointer-events: none;
