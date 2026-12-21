@@ -1,3 +1,5 @@
+import { fromCard } from "./motion";
+import { Skeletons } from "./Skeletons";
 import { loadLogo, shortTitles } from "./logos";
 import { useContext, useEffect, useState, useRef } from "react";
 import { Context, Thumbnail } from "./library";
@@ -75,7 +77,10 @@ function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
         aria-label={
           clip.title === "Short" ? "Play Short " + (index + 1) : clip.title
         }
-        onClick={() => play(clip, queue)}
+        onClick={(e) => {
+          fromCard(v.id, e.currentTarget);
+          play(clip, queue);
+        }}
       >
         <Thumbnail id={v.id} short />
         {clip.title !== "Short" && <strong>{clip.title}</strong>}
@@ -154,11 +159,14 @@ export function Shorts({
             {error ? "Retry Shorts" : more ? "Loading…" : "More Shorts"}
           </button>
         ) : (
-          !clips.length && (
-            <p role="status">
-              {page ? "No Shorts available." : "Loading Shorts…"}
-            </p>
-          )
+          !clips.length &&
+          (page ? (
+            <p role="status">No Shorts available.</p>
+          ) : (
+            <div className="shortGrid">
+              <Skeletons shorts count={4} />
+            </div>
+          ))
         ))}
     </section>
   );

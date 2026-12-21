@@ -215,14 +215,15 @@ async function fixture(
   openVideo = true,
 ) {
   await page.addInitScript((mode) => {
-    sessionStorage.setItem(
-      "itube-session",
-      JSON.stringify({
-        access_token: "test",
-        refresh_token: "dummy",
-        expiry_date: "2099-01-01",
-      }),
-    );
+    if (!sessionStorage.getItem("test-relaunch"))
+      sessionStorage.setItem(
+        "itube-session",
+        JSON.stringify({
+          access_token: "test",
+          refresh_token: "dummy",
+          expiry_date: "2099-01-01",
+        }),
+      );
     localStorage.setItem("itube:skip", JSON.stringify(mode));
     localStorage.setItem("itube:rules", JSON.stringify({ intro: "Off" }));
     const m = HTMLMediaElement.prototype;
@@ -1246,8 +1247,28 @@ test.describe("phone navigation", () => {
     ).toHaveCount(0);
     await swipe(165, 480);
     await expect(title).toHaveText("abcdefghijk");
+    await page.evaluate(() =>
+      new MutationObserver((records, obs) => {
+        if (
+          records.some((r) =>
+            Array.from(r.addedNodes).some(
+              (el) =>
+                el instanceof HTMLElement &&
+                el.classList.contains("pagingShort"),
+            ),
+          )
+        ) {
+          (window as any).paged = true;
+          obs.disconnect();
+        }
+      }).observe(document.body, { childList: true }),
+    );
     await swipe(480, 165);
     await expect(title).toHaveText("12345678901");
+    await expect
+      .poll(() => page.evaluate(() => (window as any).paged))
+      .toBe(true);
+    await expect(page.locator(".pagingShort")).toHaveCount(0);
     await page.getByLabel("Playback settings").click();
     await expect(page.getByLabel("Audio track")).toHaveValue("1");
     await page.getByLabel("Close", { exact: true }).click();
@@ -2273,4 +2294,207 @@ test("stale prepared streams expire before selection", async ({ page }) => {
     /googlevideo/,
   );
   expect(ids).toEqual([ids[0], ids[0]]);
+});
+
+test("relaunch restores encrypted cards, scroll, filter and back stack", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 575 });
+  const { stats } = await fixture(page, "Off", false, "", false);
+  await page.getByRole("button", { name: "Unwatched" }).click();
+  await page.evaluate(() => window.scrollTo(0, 170));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(170);
+  await page.getByLabel("Search", { exact: true }).dispatchEvent("click");
+  await expect(page.getByLabel("Search YouTube")).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem("test-relaunch", "yes"));
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        ["feeds", "visits"].every(
+          (s) => !!localStorage.getItem("itube:snapshot:" + s),
+        ),
+      ),
+    )
+    .toBe(true);
+  await page.waitForTimeout(300);
+  const stored = await page.evaluate(() =>
+    localStorage.getItem("itube:snapshot:feeds"),
+  );
+  expect(stored).not.toContain("Ocean sunset");
+  const count = stats.feed;
+  await page.goto("about:blank");
+  await page.goto("/");
+  await expect(page.getByLabel("Search YouTube")).toBeVisible();
+  await page.getByLabel("Back", { exact: true }).click();
+  await expect(page.locator("article")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Unwatched" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(170);
+  expect(stats.feed).toBe(count);
+});
+
+for (const reduced of [true, false])
+  test(
+    "card transitions and ambient playback respect motion preferences · " +
+      reduced,
+    async ({ page }) => {
+      await page.emulateMedia({
+        reducedMotion: reduced ? "reduce" : "no-preference",
+      });
+      await fixture(page, "Off", false, "", false);
+      await page.route("https://i.ytimg.com/**", (r) =>
+        r.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect fill="red" width="640" height="360"/></svg>',
+        }),
+      );
+      await page.reload();
+      await expect(page.locator("article .thumb img").first()).toBeVisible();
+      await page.evaluate(() => {
+        const proto = HTMLMediaElement.prototype;
+        Object.defineProperty(proto, "readyState", { get: () => 4 });
+        Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", {
+          get: () => 640,
+        });
+        CanvasRenderingContext2D.prototype.drawImage = function () {
+          this.fillRect(0, 0, 1, 1);
+        };
+        const w = window as any;
+        w.moves = 0;
+        new MutationObserver((list) => {
+          for (const r of list)
+            for (const el of r.addedNodes)
+              if (
+                el instanceof HTMLElement &&
+                el.classList.contains("movingPoster")
+              )
+                w.moves++;
+        }).observe(document.body, { childList: true });
+      });
+      await page.getByText("Ocean sunset").click();
+      const canvas = page.locator(".ambient canvas");
+      await expect(canvas).toBeAttached();
+      if (!reduced) await expect(canvas).toHaveAttribute("data-active", "true");
+      else await expect(canvas).not.toHaveAttribute("data-active", "true");
+      await expect
+        .poll(() => page.evaluate(() => (window as any).moves))
+        .toBe(reduced ? 0 : 1);
+      await page.getByLabel("Playback settings").click();
+      await page.getByRole("switch", { name: "Ambient mode" }).uncheck();
+      await expect(canvas).toHaveCount(0);
+      await page.getByLabel("Close", { exact: true }).click();
+      await page.getByLabel("Minimize").click();
+      await page.getByLabel("Close player").click();
+      await expect
+        .poll(() => page.evaluate(() => (window as any).moves))
+        .toBe(reduced ? 0 : 2);
+    },
+  );
+
+test("edge navigation previews the destination, cancels and commits once", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.getByLabel("Search", { exact: true }).click();
+  const main = page.locator("main");
+  async function send(name: string, x = 0) {
+    await main.evaluate(
+      (target, [name, x]: [string, number]) => {
+        const event = new Event(name, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "touches", {
+          value: x ? [{ clientX: x, clientY: 270 }] : [],
+        });
+        target.dispatchEvent(event);
+      },
+      [name, x] as [string, number],
+    );
+  }
+  await send("touchstart", 12);
+  await send("touchmove", 174);
+  await expect(page.locator(".backPreview")).toContainText("Home");
+  await expect(main).toHaveCSS("translate", "162px");
+  await send("touchcancel");
+  await expect(page.locator(".backPreview")).toHaveCount(0);
+  await expect(page.getByLabel("Search YouTube")).toBeVisible();
+  await send("touchstart", 15);
+  await send("touchmove", 270);
+  await send("touchend");
+  await expect(page.getByText("Ocean sunset")).toBeVisible();
+  await expect(page.locator(".backPreview")).toHaveCount(0);
+  await expect(main).toHaveCSS("translate", "none");
+});
+
+test("loading skeletons match the feed while its first page is pending", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/relay", async (r) => {
+    if (r.request().postDataJSON().url.includes("/browse")) await wait;
+    return r.fallback();
+  });
+  await page.getByRole("button", { name: "Subscriptions" }).click();
+  try {
+    await expect(page.locator(".placeholderCard")).toHaveCount(3);
+    await expect(page.locator(".placeholderCaption i").first()).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.locator(".placeholderCard")).toHaveCount(0);
+});
+
+test("touch swipe from the watch edge keeps the same video in the mini-player", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const player = await page.locator("video").elementHandle();
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  for (const [type, x] of [
+    ["touchStart", 14],
+    ["touchMove", 63],
+    ["touchMove", 245],
+    ["touchEnd", 0],
+  ] as const) {
+    await touch.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: x ? [{ x, y: 280 }] : [],
+    });
+  }
+  await expect(page.locator(".mini video")).toHaveCount(1);
+  expect(await player!.evaluate((v) => v.isConnected)).toBe(true);
+  await expect(page.locator(".backPreview")).toHaveCount(0);
+});
+
+test("saved queue survives cold launch, unreadable feed data falls back to the network", async ({
+  page,
+}) => {
+  const { stats } = await fixture(page, "Off", false, "", false);
+  await page
+    .locator("article")
+    .filter({ hasText: "Lake" })
+    .getByLabel("Video options")
+    .click();
+  await page.getByText("Add to queue").click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("itube:snapshot:queue")),
+    )
+    .toBeTruthy();
+  await page.evaluate(() => {
+    sessionStorage.setItem("test-relaunch", "yes");
+    localStorage.setItem("itube:snapshot:feeds", "invalid!");
+  });
+  const count = stats.feed;
+  await page.goto("about:blank");
+  await page.goto("/");
+  await expect(page.locator("article")).toHaveCount(2);
+  expect(stats.feed).toBeGreaterThan(count);
+  await page.getByLabel("Queue", { exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Lake");
 });

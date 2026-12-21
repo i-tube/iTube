@@ -1,3 +1,4 @@
+import { pageShort, spring } from "./motion";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 type Media = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
@@ -73,6 +74,17 @@ export function useGestures(
     const opts = { signal: signal.signal };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let snap: Animation | undefined;
+    let lastMove = 0,
+      velocity = 0;
+    const stopMotion = () => {
+      document
+        .querySelectorAll("body > .pagingShort,body > .movingPoster")
+        .forEach((el) => el.remove());
+      root
+        .getAnimations({ subtree: true })
+        .filter((a) => a.id === "rebound")
+        .forEach((a) => a.cancel());
+    };
     function bounds() {
       const safe = getComputedStyle(document.body);
       const left = 8 + (parseFloat(safe.paddingLeft) || 0);
@@ -219,8 +231,10 @@ export function useGestures(
         }
         return;
       }
+      stopMotion();
       start = point;
-      downAt = performance.now();
+      lastMove = downAt = performance.now();
+      velocity = 0;
       dragging = false;
       ignore = false;
       delta = 0;
@@ -270,12 +284,18 @@ export function useGestures(
         tap = 0;
       }
       dragging = true;
+      const now = performance.now();
+      velocity = (dy - delta) / Math.max(8, now - lastMove);
+      lastMove = now;
       delta = dy;
       if (mini)
         place({ ...origin, x: origin.x + dx, y: origin.y + dy, edge: 0 }, true);
       else {
         if (callbacks.current.stepShort) {
-          const offset = callbacks.current.firstShort && dy > 0 ? 0 : dy * 0.68;
+          const offset =
+            reduced || (callbacks.current.firstShort && dy > 0)
+              ? 0
+              : clamp(dy, -root.clientHeight, root.clientHeight);
           const preview = root.querySelector<HTMLElement>(
             dy < 0 ? ".swipePreview.ahead" : ".swipePreview.behind",
           );
@@ -286,6 +306,7 @@ export function useGestures(
           stage.style.transform = offset ? "translateY(" + offset + "px)" : "";
           return;
         }
+        if (reduced) return;
         const scale = 1 - Math.min(0.42, (Math.max(0, dy) / innerHeight) * 0.8);
         stage.style.transform =
           "translateY(" + Math.max(-45, dy * 0.82) + "px) scale(" + scale + ")";
@@ -374,14 +395,28 @@ export function useGestures(
         } else reset();
       } else {
         const from = stage.getBoundingClientRect();
+        const transform = stage.style.transform;
+        const offset =
+          parseFloat(root.style.getPropertyValue("--swipe-y")) || 0;
+        const speed = performance.now() - lastMove > 100 ? 0 : velocity;
+        let committed = false;
         root.style.removeProperty("--swipe-y");
         stage.style.removeProperty("transform");
         stage.style.removeProperty("border-radius");
         if (!ignore && dragging && e.type !== "pointercancel") {
           if (callbacks.current.stepShort) {
-            if (Math.abs(delta) > 50)
+            if (
+              Math.abs(delta) > 50 ||
+              (Math.abs(delta) > 26 && speed * Math.sign(delta) > 0.7)
+            ) {
+              if (offset && video instanceof HTMLVideoElement) {
+                pageShort(root, video, offset, Math.abs(speed));
+                committed = true;
+              }
               callbacks.current.stepShort(delta < 0 ? 1 : -1);
-          } else if (delta > 65 || (delta > 30 && delta / elapsed > 0.55)) {
+            }
+          } else if (delta > 65 || (delta > 30 && speed > 0.55)) {
+            committed = true;
             transition.current = from;
             callbacks.current.minimize();
           } else if (delta < -55) {
@@ -389,6 +424,19 @@ export function useGestures(
             else if (video instanceof HTMLVideoElement)
               fullscreen(video, callbacks.current.notify);
           }
+        }
+        if (!reduced && !committed && transform) {
+          const timing = { id: "rebound", duration: 265, easing: spring };
+          stage.animate([{ transform }, { transform: "none" }], timing);
+          if (offset)
+            root
+              .querySelectorAll(".swipePreview")
+              .forEach((el) =>
+                el.animate(
+                  [{ translate: "0 " + offset + "px" }, { translate: "none" }],
+                  timing,
+                ),
+              );
         }
       }
       pinch = 0;
@@ -420,7 +468,7 @@ export function useGestures(
             },
             { transformOrigin: "top left", transform: "none" },
           ],
-          { duration: 240, easing: "ease-out" },
+          { duration: 265, easing: spring },
         );
     }
     root.addEventListener("pointerdown", down, opts);
@@ -439,5 +487,10 @@ export function useGestures(
       stage.style.removeProperty("border-radius");
     };
   }, [mini, media]);
-  return { dock, edge, fast };
+  function collapse() {
+    transition.current =
+      dock.current?.querySelector(".stage")?.getBoundingClientRect() ?? null;
+    callbacks.current.minimize();
+  }
+  return { dock, edge, fast, collapse };
 }

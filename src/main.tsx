@@ -178,7 +178,13 @@ function Root() {
         )}
       </>
     );
-  if (busy && !code && !snapshot("home").length) return null;
+  if (
+    busy &&
+    !code &&
+    (!snapshot("home").length ||
+      snapshot("visits").some((v) => v.y > 0 || v.route.tab !== "Home"))
+  )
+    return null;
   if (busy && !code && snapshot("home").length)
     return (
       <main className="restoring" aria-busy="true">

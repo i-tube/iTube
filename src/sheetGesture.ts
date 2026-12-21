@@ -1,3 +1,4 @@
+import { spring } from "./motion";
 import { useEffect, useRef, type RefObject } from "react";
 
 // A downward drag belongs to the sheet only when it starts on the header
@@ -18,6 +19,8 @@ export function useSheetGesture(
       started = 0,
       active = false,
       closing = false;
+    let velocity = 0,
+      lastMove = 0;
     let animation: Animation | undefined,
       composerAnimation: Animation | undefined;
     let footer: HTMLElement | null = null,
@@ -44,16 +47,20 @@ export function useSheetGesture(
       if (!active) return;
       active = false;
       const elapsed = Math.max(1, performance.now() - started);
+      const speed =
+        performance.now() - lastMove > 100
+          ? 0
+          : Math.min(3, velocity || distance / elapsed);
       closing =
         !cancel &&
         (distance >= Math.min(96, dialog.offsetHeight * 0.35) ||
-          (distance >= 40 && distance / elapsed > 0.65));
+          (distance >= 40 && speed > 0.65));
       const to = closing ? Math.max(distance, travel + 2) : 0;
-      const velocity = distance / elapsed;
+
       const duration = closing
         ? Math.max(
             230,
-            Math.min(350, 235 + (to - distance) * 0.22 - velocity * 16),
+            Math.min(350, 235 + (to - distance) * 0.22 - speed * 16),
           )
         : 290;
       dialog.style.removeProperty("transform");
@@ -66,9 +73,7 @@ export function useSheetGesture(
       }
       const timing: KeyframeAnimationOptions = {
         duration,
-        easing: closing
-          ? "cubic-bezier(.24,.56,.45,1)"
-          : "cubic-bezier(.22,1,.36,1)",
+        easing: closing ? "cubic-bezier(.24,.56,.45,1)" : spring,
         fill: closing ? "forwards" : "none",
       };
       animation = dialog.animate([frame(distance), frame(to)], timing);
@@ -105,7 +110,8 @@ export function useSheetGesture(
         )
           return;
         start = e.touches[0];
-        started = performance.now();
+        lastMove = started = performance.now();
+        velocity = 0;
         distance = 0;
       },
       { signal, passive: true },
@@ -132,6 +138,9 @@ export function useSheetGesture(
           : 0;
       }
       if (e.cancelable) e.preventDefault();
+      const now = performance.now();
+      velocity = (dy - distance) / Math.max(8, now - lastMove);
+      lastMove = now;
       distance = Math.max(0, dy);
       if (!reduced) {
         Object.assign(dialog.style, frame(distance));
@@ -162,7 +171,8 @@ export function useSheetGesture(
           return;
         target.setPointerCapture(e.pointerId);
         start = e;
-        started = performance.now();
+        lastMove = started = performance.now();
+        velocity = 0;
         distance = 0;
       },
       { signal },

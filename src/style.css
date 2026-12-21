@@ -2405,3 +2405,144 @@ body:has(.cinema) {
     animation: none;
   }
 }
+
+.placeholderCard .skeleton {
+  margin: 0;
+  border-radius: 12px;
+}
+.placeholderCard.portrait .skeleton {
+  aspect-ratio: 2/3;
+}
+.placeholderCaption {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 8px 12px;
+  padding: 15px;
+}
+.placeholderCaption > * {
+  background: linear-gradient(
+    100deg,
+    var(--soft) 25%,
+    var(--hair) 40%,
+    var(--soft) 55%
+  );
+  background-size: 300%;
+  border-radius: 8px;
+  animation: shimmer 1.5s linear infinite;
+}
+.placeholderCaption i {
+  grid-row: span 2;
+  height: 36px;
+  border-radius: 50%;
+}
+.placeholderCaption b {
+  width: 87%;
+  height: 14px;
+}
+.placeholderCaption span {
+  width: 52%;
+  height: 11px;
+}
+
+.movingPoster {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  transform-origin: top left;
+  background: var(--soft) center / cover no-repeat;
+}
+.backPreview {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--bg);
+}
+.backPreview > strong {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: calc(var(--safe) + 15px) 16px 15px;
+  background: var(--bg);
+  font-size: 21px;
+  z-index: 1;
+}
+.backPreview .movingPoster {
+  position: absolute;
+  z-index: auto;
+}
+.backPreview b {
+  position: absolute;
+  inset: calc(100% + 9px) 14px auto;
+  max-height: 2.5em;
+  overflow: hidden;
+}
+.slidingBack {
+  position: relative;
+  z-index: 21;
+  background: var(--bg);
+  min-height: 100dvh;
+  box-shadow: -8px 0 32px #0004;
+}
+
+.watch .details {
+  position: relative;
+  isolation: isolate;
+}
+.ambient {
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(100%, 275px);
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: center/0;
+  mask-image: linear-gradient(black, transparent);
+  opacity: 0.19;
+}
+.ambient canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.ambient::before,
+.ambient canvas {
+  content: "";
+  position: absolute;
+  inset: 0;
+  filter: blur(32px) saturate(1.6);
+  transform: scale(1.22);
+}
+.ambient::before {
+  background: inherit;
+  background-size: cover;
+}
+@media (prefers-color-scheme: dark) {
+  .ambient {
+    opacity: 0.33;
+  }
+}
+.pagingShort {
+  position: fixed;
+  z-index: 12;
+  pointer-events: none;
+  overflow: hidden;
+}
+.pagingShort .movingPoster {
+  position: absolute;
+}
+.pagingShort canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media (min-aspect-ratio: 3/4) {
+  .pagingShort canvas {
+    object-fit: contain;
+    background: black;
+  }
+  .pagingShort .movingPoster {
+    background-size: contain;
+    background-color: black;
+  }
+}
