@@ -2,6 +2,7 @@ import { Thumbnail } from "./thumbnails";
 export { Thumbnail };
 import { useSheetGesture } from "./sheetGesture";
 import { Discussion } from "./Discussion";
+import { imageStats } from "./imageStats";
 import { cachedLogo, loadLogo, type Logo } from "./logos";
 import {
   createContext,
@@ -137,6 +138,11 @@ export function Card({ video: v }: { video: Video }) {
   const alt = useBranding(v.id, originals.has(v.id) ? "Off" : branding, card);
 
   const [logo, showLogo] = useState(() => cachedLogo(v));
+  useEffect(() => {
+    if (v.avatar) return;
+    if (logo) imageStats.avatarHits++;
+    else imageStats.avatarMisses++;
+  }, [v.id]);
   useEffect(() => {
     if (logo || v.avatar) return;
     let visible = false,

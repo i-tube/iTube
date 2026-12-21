@@ -61,7 +61,7 @@ The production build precompresses text files with Brotli and gzip. Hashed bundl
 
 iTube keeps the YouTube grant on this device across launches. A non-exportable Web Crypto key and the encrypted grant live in IndexedDB. Code running on the app origin can still use the key. If durable storage is unavailable, the app warns you and uses tab storage. Clearing website data, storage eviction or Google revocation can require another sign-in. Settings → Sign out clears the local grant without revoking it at Google.
 
-Visible cards without a logo use an anonymous YouTube owner lookup through the relay. The browser caches logo URLs by channel for seven days. Initials remain a fallback.
+Cards, Shorts and the player reuse creator images from feeds and watch details. A visible card missing an image uses an anonymous owner lookup through the relay. Public logo URLs are cached locally for up to seven days by channel, or by video for collaborations and unidentified uploaders. Display names alone never establish identity. Thumbnail choices are remembered in memory for 30 minutes, separately for videos and Shorts. Playback diagnostics show local cache hits, misses and shared requests. The browser manages image downloads independently.
 
 Recent searches, saved videos, resume positions and preferences use local storage, shared across accounts in this browser profile. Clear local data in Settings before sharing a device. YouTube.js uses unofficial APIs that can change. Direct playback requires a compatible Google CDN response and a working network. Safari uses native HLS. Other browsers can use hls.js only when the CDN allows cross-origin requests. There is no media relay fallback.
 

@@ -67,7 +67,7 @@ function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
       observer.disconnect();
     };
   }, [v, title]);
-  const clip = title ? { ...v, title } : v;
+  const clip = v.title === "Short" && title ? { ...v, title } : v;
   return (
     <div ref={ref} className="clip">
       <button

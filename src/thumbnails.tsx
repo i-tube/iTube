@@ -1,9 +1,32 @@
-import { useState } from "react";
+import { imageStats } from "./imageStats";
+import { useState, useEffect } from "react";
 import { Play } from "lucide-react";
+// Keep only the winning public URL for each aspect ratio. Recheck later
+// because YouTube may publish higher quality variants after an upload.
+const choices = new Map<string, { url: string; until: number }>();
+function key(id: string, short: boolean) {
+  return (short ? "short:" : "video:") + id;
+}
+export function clearThumbnails() {
+  choices.clear();
+}
+function preferred(id: string, short: boolean) {
+  const k = key(id, short);
+  const hit = choices.get(k);
+  if (hit && hit.until > Date.now()) return hit.url;
+  choices.delete(k);
+}
+export function rememberThumbnail(id: string, short: boolean, url: string) {
+  if (!url.startsWith("https://i.ytimg.com/")) return;
+  const k = key(id, short);
+  if (preferred(id, short) === url) return;
+  if (choices.size >= 500) choices.delete(choices.keys().next().value!);
+  choices.set(k, { url, until: Date.now() + 30 * 60000 });
+}
 export function thumbnails(id: string, short = false) {
   const base = "https://i.ytimg.com/vi/" + id + "/";
   const hd = [base + "hq720.jpg", base + "maxresdefault.jpg"];
-  return [
+  const urls = [
     ...(short
       ? [
           "https://i.ytimg.com/vi_webp/" + id + "/oardefault.webp",
@@ -16,6 +39,8 @@ export function thumbnails(id: string, short = false) {
     base + "hqdefault.jpg",
     base + "mqdefault.jpg",
   ];
+  const first = preferred(id, short);
+  return first ? [first, ...urls.filter((url) => url !== first)] : urls;
 }
 
 // Missing i.ytimg.com variants can decode successfully as a tiny placeholder.
@@ -31,10 +56,35 @@ export function Thumbnail({
   short?: boolean;
   alternative?: string;
 }) {
+  return (
+    <ThumbnailImage
+      key={key(id, short)}
+      short={short}
+      id={id}
+      alternative={alternative}
+    />
+  );
+}
+function ThumbnailImage({
+  id,
+  short,
+  alternative,
+}: {
+  id: string;
+  short: boolean;
+  alternative?: string;
+}) {
+  // Freeze the fallback sequence for this mount so a parallel load cannot
+  // shift its index while an image is decoding.
+  const [urls] = useState(() => thumbnails(id, short));
+  useEffect(() => {
+    if (preferred(id, short)) imageStats.thumbnailHits++;
+    else imageStats.thumbnailMisses++;
+  }, [id, short]);
   const [quality, set] = useState(0);
   const [failed, bad] = useState(false);
   const image = !failed && alternative;
-  const src = image || thumbnails(id, short)[quality];
+  const src = image || urls[quality];
   function next() {
     if (image) bad(true);
     else set((q) => q + 1);
@@ -49,6 +99,7 @@ export function Thumbnail({
       onError={next}
       onLoad={(e) => {
         if (placeholder(e.currentTarget)) next();
+        else if (!image) rememberThumbnail(id, short, src);
       }}
     />
   ) : (
