@@ -248,7 +248,7 @@ export function useFeedPreparation(enabled: boolean) {
           ?.closest("article")
           ?.querySelector<HTMLButtonElement>("[data-prepare]");
         if (card?.dataset.prepare) prepareSelection(card.dataset.prepare, true);
-      }, 1200);
+      }, 550);
     }
     // Slow or freshly refreshed feeds can populate after the initial timer.
     const resize = new ResizeObserver(schedule);
@@ -307,12 +307,12 @@ export function usePreload(
     const current = video.current!;
     let timer = 0,
       generation = 0;
-    let dispose: (() => void) | undefined;
+    const releases = new Map<string, () => void>();
     function stop() {
       generation++;
       clearTimeout(timer);
-      dispose?.();
-      dispose = undefined;
+      for (const dispose of releases.values()) dispose();
+      releases.clear();
     }
     function schedule() {
       stop();
@@ -326,10 +326,10 @@ export function usePreload(
           image.src = thumbnails(id, true)[0];
           void streamFor(id)
             .then(async (stream) => {
-              // Only the forward clip may consume media bytes.
+              // Bound media preparation to one clip on either side.
               const valid = () =>
                 run === generation && allowMedia() && !current.paused;
-              if (id !== next || !valid()) return;
+              if (!valid()) return;
               const el = document.createElement("video");
               el.muted = true;
               el.playsInline = true;
@@ -354,7 +354,10 @@ export function usePreload(
                   backBufferLength: 0,
                 }));
                 const fail = (_: unknown, data: { fatal: boolean }) => {
-                  if (data.fatal && !slot.claimed) stop();
+                  if (data.fatal && !slot.claimed && valid()) {
+                    releases.get(id)?.();
+                    releases.delete(id);
+                  }
                 };
                 hls.on(Hls.Events.ERROR, fail);
                 slot.onTake = () => hls.off(Hls.Events.ERROR, fail);
@@ -365,18 +368,18 @@ export function usePreload(
                 hls.attachMedia(el);
                 hls.loadSource(stream.url);
               }
-              dispose = offer(id, slot);
+              releases.set(id, offer(id, slot));
             })
             .catch(() => {});
         }
-      }, 350);
+      }, 220);
     }
     const controller = new AbortController();
     const options = { signal: controller.signal };
     current.addEventListener(
       "playing",
       () => {
-        if (!dispose) schedule();
+        if (!releases.size) schedule();
       },
       options,
     );

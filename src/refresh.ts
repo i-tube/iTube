@@ -87,3 +87,30 @@ export async function freshRecommendations(
     layout: [...fresh, ...layout],
   };
 }
+
+// Keep YouTube's relative order within each group. Only replace ordinary
+// video slots so sections, live streams and playlist positions survive.
+export function balanceHome(
+  next: Page,
+  previous: Page | undefined,
+  progress: (v: Page["items"][number]) => number,
+) {
+  if (!next.layout) return;
+  const seen = new Set(previous?.items.slice(0, 120).map((v) => v.id));
+  const scores = new Map(
+    next.items
+      .filter((v) => !v.short && !v.live)
+      .map((v) => [v.id, progress(v) >= 90 ? 2 : seen.has(v.id) ? 1 : 0]),
+  );
+  const regular = (row: NonNullable<Page["layout"]>[number]) =>
+    row.kind === "video" && scores.has(row.id);
+  const ranked = next.layout
+    .filter(regular)
+    .sort((a, b) =>
+      a.kind === "video" && b.kind === "video"
+        ? scores.get(a.id)! - scores.get(b.id)!
+        : 0,
+    );
+  let i = 0;
+  next.layout = next.layout.map((row) => (regular(row) ? ranked[i++] : row));
+}

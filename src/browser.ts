@@ -316,7 +316,69 @@ export const feeds = {
   Liked: "VLLL",
   "Watch later": "VLWL",
 };
+
+export const sections = [
+  "Featured",
+  "Videos",
+  "Shorts",
+  "Live",
+  "Playlists",
+] as const;
+type ChannelInfo = {
+  name: string;
+  picture?: string;
+  banner?: string;
+  description: string;
+  subscribers: string;
+  params: Record<string, string>;
+};
+function channelInfo(data: any, id: string): ChannelInfo {
+  const metadata = data.metadata?.channelMetadataRenderer;
+  const header =
+    data.header?.c4TabbedHeaderRenderer ||
+    data.header?.pageHeaderRenderer ||
+    data.header?.tvChannelHeaderRenderer ||
+    data.header;
+  const params: Record<string, string> = {};
+  const tabs = field(data.contents, "tabs");
+  if (Array.isArray(tabs))
+    for (const item of tabs) {
+      const tab = item.tabRenderer || item.expandableTabRenderer;
+      const endpoint = tab?.endpoint?.browseEndpoint;
+      const key = String(tab?.tabIdentifier || tab?.title || "").toLowerCase();
+      const title = String(tab?.title || "").toLowerCase();
+      const section =
+        sections.find(
+          (s) => s.toLowerCase() === key || s.toLowerCase() === title,
+        ) || (["streams", "livestreams"].includes(key) ? "Live" : undefined);
+      if (
+        section &&
+        endpoint?.browseId === id &&
+        typeof endpoint.params === "string" &&
+        endpoint.params.length < 2000
+      )
+        params[section] = endpoint.params;
+    }
+  const banner = field(header, "banner");
+  return {
+    name:
+      label(header?.title) ||
+      (typeof metadata?.title === "string" ? metadata.title : ""),
+    picture:
+      avatar(metadata?.avatar) ||
+      avatar(header?.avatar) ||
+      avatar(field(header, "avatarViewModel")),
+    banner: avatar(banner?.imageBannerViewModel?.image || banner),
+    subscribers: label(field(header, "subscriberCountText")),
+    description:
+      typeof metadata?.description === "string"
+        ? metadata.description.slice(0, 600)
+        : "",
+    params,
+  };
+}
 export type Page = {
+  channelInfo?: ChannelInfo;
   authenticated?: boolean;
   extras?: number;
   layout?: HomeRow[];
@@ -368,6 +430,7 @@ export async function browse(
   client: "TV" | "MWEB" | "WEB" = "TV",
 ): Promise<Page> {
   const search = tab === "Search";
+  const channel = tab === "Channel";
   const tags = searchTypes.get(selection);
   const params = tags?.length
     ? encodeURIComponent(btoa(String.fromCharCode(18, 2, ...tags)))
@@ -398,7 +461,10 @@ export async function browse(
       ? { continuation: token }
       : search
         ? { query: arg, params }
-        : { browseId }),
+        : {
+            browseId,
+            ...(channel && selection !== "All" ? { params: selection } : {}),
+          }),
   });
   if (
     !yt.session.logged_in ||
@@ -407,7 +473,10 @@ export async function browse(
   )
     throw Error();
   const context = r.data.responseContext;
-  const links = search || tab === "Playlists" ? destinations(r.data) : [];
+  const links =
+    search || tab === "Playlists" || channel
+      ? destinations(r.data).filter((l) => !channel || l.tab === "Playlist")
+      : [];
   const layout: HomeRow[] | undefined = tab === "Home" ? [] : undefined;
   const items =
     tab === "Playlists" ||
@@ -416,6 +485,7 @@ export async function browse(
       : videos(r.data, layout);
   return {
     items,
+    channelInfo: channel && !token ? channelInfo(r.data, arg) : undefined,
     layout,
     client,
     fetchedAt: Date.now(),
