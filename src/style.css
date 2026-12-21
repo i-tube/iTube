@@ -3037,3 +3037,121 @@ main.readingHome::before {
     display: none;
   }
 }
+
+/* Keep portrait artwork uncropped when a two-column shelf ends in one clip. */
+.clipOpen small {
+  display: none;
+}
+@media (max-width: 699px) {
+  .shortShelf :is(.shortRow, .shortGrid) > .clip:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+    .clipOpen {
+      display: grid;
+      grid-template-columns: min(30%, 112px) 1fr;
+      grid-template-rows: 1fr 1fr;
+      column-gap: 14px;
+      padding: 10px 44px 10px 12px;
+      aspect-ratio: auto;
+      text-align: left;
+      background: transparent;
+      &::after {
+        display: none;
+      }
+      img,
+      svg {
+        position: static;
+        grid-row: 1/3;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 2/3;
+        border-radius: 9px;
+      }
+      strong,
+      small {
+        position: static;
+        grid-column: 2;
+        min-width: 0;
+        padding: 0;
+        color: inherit;
+        overflow-wrap: anywhere;
+        text-shadow: none;
+      }
+      strong {
+        align-self: end;
+        -webkit-line-clamp: 3;
+        font-size: 16px;
+      }
+      small {
+        display: block;
+        align-self: start;
+        margin-top: 5px;
+        opacity: 0.72;
+      }
+      small:only-of-type:nth-child(2) {
+        grid-row: 1/3;
+        align-self: center;
+      }
+    }
+    .clipMenu {
+      color: inherit;
+      text-shadow: none;
+    }
+  }
+}
+
+.mixShelf {
+  grid-column: 1/-1;
+  min-width: 0;
+  background: light-dark(#f6f6f7, #222);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.mixShelf h2 {
+  margin: 14px 16px 8px;
+  font-size: 22px;
+}
+.mixStrip {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 16px;
+  padding: 8px 16px 16px;
+  scrollbar-width: thin;
+}
+.mixStrip button {
+  display: block;
+  flex: 0 0 min(68%, 290px);
+  min-width: 0;
+  padding: 0;
+  text-align: start;
+  align-self: flex-start;
+  scroll-snap-align: start;
+}
+.mixStrip .thumb {
+  width: 100%;
+  border-radius: 12px;
+  box-shadow:
+    0 -7px 0 -3px var(--dim),
+    0 -14px 0 -7px var(--hair);
+  margin: 2px 0 9px;
+}
+.mixStrip b {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mixStrip strong,
+.mixStrip small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.mixStrip small {
+  color: var(--dim);
+  -webkit-line-clamp: 1;
+  margin-top: 3px;
+}

@@ -71,7 +71,8 @@ export async function freshRecommendations(
   const fresh = layout.flatMap((row): typeof layout => {
     if (row.kind === "video") return seen.has(row.id) ? [] : [row];
     if (row.kind === "shorts")
-      return [{ ...row, ids: row.ids.filter((id) => !seen.has(id)) }];
+      // Promote a shelf as one unit. mergeRows removes its later copy.
+      return row.ids.some((id) => !seen.has(id)) ? [row] : [];
     return previous.layout?.some((r) => r.kind === row.kind && r.id === row.id)
       ? []
       : [row];

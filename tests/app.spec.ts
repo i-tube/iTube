@@ -3622,3 +3622,179 @@ test("autoplay prepares one stream near the end and respects the preload limit",
   await expect.poll(() => ids.length).toBe(2);
   expect(ids[1]).not.toBe(ids[0]);
 });
+
+test("refresh keeps a single new Short with its original shelf", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  let count = 0;
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("/browse"))
+      return r.fallback();
+    const refreshed = !!count++;
+    const video = (name: string) => ({
+      videoRenderer: {
+        title: { simpleText: name },
+        videoId: name.padEnd(11, "0"),
+      },
+    });
+    return r.fulfill({
+      json: {
+        contents: [
+          ...["A", "B", "C", "D", "E"].map(video),
+          {
+            reelShelfRenderer: {
+              items: [1, 2, 3, refreshed ? 5 : 4].map((i) => ({
+                reelItemRenderer: {
+                  videoId: ("short" + i).padEnd(11, "0"),
+                  headline: { simpleText: "Clip " + i },
+                },
+              })),
+            },
+          },
+          ...(refreshed ? [video("F")] : []),
+        ],
+      },
+    });
+  });
+  const refresh = page.getByLabel("Refresh", { exact: true });
+  await refresh.click();
+  await expect(page.getByLabel("Clip 4")).toBeAttached();
+  await refresh.click();
+  await expect(page.getByLabel("Clip 5")).toBeAttached();
+  await expect(page.locator(".shortShelf")).toHaveCount(1);
+  await expect(page.locator(".shortShelf strong")).toHaveText([
+    "Clip 1",
+    "Clip 2",
+    "Clip 3",
+    "Clip 5",
+  ]);
+});
+
+test("lone Short uses a full-width card and keeps its playback and menu actions", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) =>
+    r.request().postDataJSON().url.includes("/browse")
+      ? r.fulfill({
+          json: {
+            contents: [
+              {
+                reelItemRenderer: {
+                  videoId: "12345678901",
+                  headline: { simpleText: "Solo Short" },
+                },
+              },
+            ],
+          },
+        })
+      : r.fallback(),
+  );
+  await page.getByLabel("Refresh", { exact: true }).click();
+  const clip = page.getByLabel("Solo Short", { exact: true });
+  await expect(clip).toBeVisible();
+  expect((await clip.boundingBox())!.width).toBe(
+    (await page.locator(".shortRow").boundingBox())!.width,
+  );
+  await expect(clip.locator("small")).toBeVisible();
+  await page.getByLabel("Short options").click();
+  await expect(page.locator("dialog[open]")).toBeVisible();
+  await page.getByLabel("Close", { exact: true }).click();
+  await clip.click();
+  await expect(page.locator(".reel video")).toBeAttached();
+});
+
+test("individual Shorts share a shelf without duplicates", async ({ page }) => {
+  await fixture(page, "Off", false, "", false);
+  const clip = (i: number) => ({
+    reelItemRenderer: {
+      videoId: ("short" + i).padEnd(11, "0"),
+      headline: { simpleText: "Clip " + i },
+    },
+  });
+  await page.route("**/relay", (r) =>
+    r.request().postDataJSON().url.includes("/browse")
+      ? r.fulfill({ json: { contents: [clip(1), clip(1), clip(2)] } })
+      : r.fallback(),
+  );
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.locator(".shortShelf strong")).toHaveText([
+    "Clip 1",
+    "Clip 2",
+  ]);
+  await expect(page.locator(".shortShelf")).toHaveCount(1);
+  await expect(page.locator(".clipOpen small").first()).toBeHidden();
+});
+
+test("consecutive mixes scroll horizontally and open their own playlists", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const mix = (name: string) => ({
+    radioRenderer: {
+      playlistId: "RD" + name.padEnd(11, "0"),
+      title: { simpleText: "Mix " + name },
+      videoId: name.padEnd(11, "0"),
+    },
+  });
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (url.includes("/browse"))
+      return r.fulfill({
+        json: {
+          contents: [
+            mix("A"),
+            mix("B"),
+            mix("C"),
+            mix("D"),
+            {
+              videoRenderer: {
+                title: { simpleText: "Between" },
+                videoId: "abcdefghijk",
+              },
+            },
+            mix("E"),
+          ],
+        },
+      });
+    if (
+      url.includes("/next") &&
+      JSON.parse(body).playlistId === "RDD0000000000"
+    )
+      return r.fulfill({
+        json: {
+          playlistPanelRenderer: {
+            contents: [
+              {
+                playlistPanelVideoRenderer: {
+                  videoId: "12345678901",
+                  title: { simpleText: "Fourth playlist track" },
+                },
+              },
+            ],
+          },
+        },
+      });
+    return r.fallback();
+  });
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.locator(".mixStrip strong")).toHaveText([
+    "Mix A",
+    "Mix B",
+    "Mix C",
+    "Mix D",
+  ]);
+  await expect(page.locator(".homeCollection")).toHaveCount(1);
+  await expect(page.locator(".homeCollection")).toContainText("Mix E");
+  expect(
+    await page
+      .locator(".mixStrip")
+      .evaluate((el) => el.scrollWidth > el.clientWidth),
+  ).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    390,
+  );
+  await page.getByText("Mix D", { exact: true }).click();
+  await expect(page.getByText("Fourth playlist track")).toBeVisible();
+});
