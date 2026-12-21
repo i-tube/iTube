@@ -163,7 +163,10 @@ export function Player({
   const [details, set] = useState<Details>();
   const [feedLogo] = useState(() => cachedLogo(item));
   const [sheet, show] = useState("");
-  const profile = useProfile(user, !!details?.comments && !mini && !item.short);
+  const profile = useProfile(
+    user,
+    !!details?.comments && !details.comment && !mini && !item.short,
+  );
   const [compose, writing] = useState(false);
   useEffect(() => {
     if (mini) show("");
@@ -1259,17 +1262,25 @@ export function Player({
               {!wide && actions}
             </div>
             {(details?.comments || details?.comment) && (
-              <div className="previews">
-                <div className="commentCard">
-                  <button
-                    className="preview"
-                    onClick={() => {
-                      writing(false);
-                      show("Comments");
-                    }}
-                  >
-                    <strong>Comments</strong> <span>{details.count}</span>
-                  </button>
+              <div className="commentCard">
+                <button
+                  className="preview"
+                  onClick={() => {
+                    writing(false);
+                    show("Comments");
+                  }}
+                >
+                  <strong>Comments</strong> <span>{details.count}</span>
+                  {details.comment && (
+                    <span className="excerpt">
+                      {details.commentAvatar && (
+                        <img src={details.commentAvatar} alt="" />
+                      )}
+                      {details.comment}
+                    </span>
+                  )}
+                </button>
+                {!details.comment && (
                   <button
                     className="prompt"
                     onClick={() => {
@@ -1279,23 +1290,6 @@ export function Player({
                   >
                     <Avatar name={profile?.name || "You"} url={profile?.url} />
                     <span>Comment…</span>
-                  </button>
-                </div>
-                {details.comment && (
-                  <button
-                    className="commentCard excerpt"
-                    onClick={() => {
-                      writing(false);
-                      show("Comments");
-                    }}
-                  >
-                    <strong>Comments</strong> <span>{details.count}</span>
-                    <div>
-                      {details.commentAvatar && (
-                        <img src={details.commentAvatar} alt="" />
-                      )}
-                      {details.comment}
-                    </div>
                   </button>
                 )}
               </div>

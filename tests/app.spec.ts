@@ -207,7 +207,12 @@ for (const mode of ["clipboard blocked", "popup blocked", "normal"]) {
 }
 
 import type { Page } from "@playwright/test";
-async function fixture(page: Page, mode: string, advanced = false) {
+async function fixture(
+  page: Page,
+  mode: string,
+  advanced = false,
+  preview = "Intro 0:34",
+) {
   await page.addInitScript((mode) => {
     sessionStorage.setItem(
       "itube-session",
@@ -401,7 +406,7 @@ async function fixture(page: Page, mode: string, advanced = false) {
             },
           ],
           commentsEntryPointRenderer: {
-            contentText: { simpleText: "Intro 0:34" },
+            contentText: preview ? { simpleText: preview } : undefined,
             commentCount: {
               simpleText: "2K",
               accessibility: { accessibilityData: { label: "2,110 comments" } },
@@ -1266,7 +1271,10 @@ test("discussion stays below the player with pinned controls, reply previews, so
   page,
 }) => {
   await fixture(page, "Off");
-  await page.locator(".preview").click();
+  await expect(page.locator(".commentCard")).toHaveCount(1);
+  await expect(page.locator(".commentCard")).toContainText("Intro 0:34");
+  await expect(page.locator(".prompt")).toHaveCount(0);
+  await page.locator(".excerpt").click();
   const panel = page.getByRole("dialog", { name: "Comments" });
   await expect(panel.getByText("Pinned by creator")).toBeVisible();
   const dock = await page.locator(".dock").boundingBox();
@@ -1305,7 +1313,8 @@ test("discussion stays below the player with pinned controls, reply previews, so
 test("comment card opens a focused draft and sends only on explicit Post", async ({
   page,
 }) => {
-  const { stats } = await fixture(page, "Off");
+  const { stats } = await fixture(page, "Off", false, "");
+  await expect(page.locator(".commentCard")).toHaveCount(1);
   await expect(page.locator(".preview")).toContainText("2,110");
   await page.getByText("Comment…", { exact: true }).click();
   const input = page.getByRole("textbox", { name: "Comment" });
@@ -1803,3 +1812,49 @@ test("collaboration avatars stay separate from the uploader and other collaborat
     "https://yt3.ggpht.com/2-0",
   );
 });
+
+for (const feedback of ["vibrate", "switch"]) {
+  test(
+    "chapter drag feedback in both directions via " + feedback,
+    async ({ page }) => {
+      const { tick } = await fixture(page, "Off");
+      await page.evaluate((mode) => {
+        const record = () => {
+          document.body.dataset.ticks = String(
+            Number(document.body.dataset.ticks || 0) + 1,
+          );
+          return true;
+        };
+        Object.defineProperty(navigator, "vibrate", {
+          value: mode === "vibrate" ? record : undefined,
+        });
+        if (mode === "switch") {
+          Object.defineProperty(HTMLInputElement.prototype, "switch", {
+            value: false,
+            configurable: true,
+          });
+          document.addEventListener("change", (e) => {
+            if ((e.target as Element).matches("input[switch]")) record();
+          });
+        }
+      }, feedback);
+      await tick(80);
+      await expect(page.locator(".rail .divider")).toHaveCount(2);
+      const r = (await page.getByLabel("Seek", { exact: true }).boundingBox())!;
+      const move = (pct: number) =>
+        page.mouse.move(r.x + r.width * pct, r.y + r.height / 2);
+      await move(0.2);
+      await page.mouse.down();
+      await move(0.3);
+      await expect(page.locator("body")).not.toHaveAttribute("data-ticks", /./);
+      await move(0.4);
+      await move(0.45);
+      await expect(page.locator("body")).toHaveAttribute("data-ticks", "1");
+      await page.waitForTimeout(90);
+      await move(0.33);
+      await page.mouse.up();
+      await expect(page.locator("body")).toHaveAttribute("data-ticks", "2");
+      await expect(page.locator("input[switch]")).toHaveCount(0);
+    },
+  );
+}

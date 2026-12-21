@@ -123,6 +123,33 @@ function Frame({
     </div>
   );
 }
+// WebKit exposes switch feedback on iPhone without navigator.vibrate.
+// Keep this synchronous with the pointer gesture. Feedback is optional.
+function chapterTick() {
+  try {
+    if (typeof navigator.vibrate === "function") {
+      navigator.vibrate(8);
+      return;
+    }
+    const input = document.createElement("input");
+    if (!("switch" in input)) return;
+    input.type = "checkbox";
+    input.setAttribute("switch", "");
+    input.tabIndex = -1;
+    const label = document.createElement("label");
+    label.hidden = true;
+    label.append(input);
+    document.body.append(label);
+    try {
+      label.click();
+    } finally {
+      label.remove();
+    }
+  } catch {
+    /* Unsupported feedback must never interrupt a seek. */
+  }
+}
+
 export function Timeline({
   short,
   board,
@@ -142,6 +169,7 @@ export function Timeline({
   const drag = useRef<{
     x: number;
     y: number;
+    lastTick: number;
     time: number;
     id: number;
   } | null>(null);
@@ -175,11 +203,21 @@ export function Timeline({
     const delta =
       ((e.clientX - from.x) * length) /
       e.currentTarget.getBoundingClientRect().width;
+    const previous = from.time;
     from.time = Math.max(
       0,
       Math.min(length, from.time + delta * (fine ? 0.1 : 1)),
     );
     from.x = e.clientX;
+    if (
+      e.timeStamp - from.lastTick >= 70 &&
+      chapters.some(
+        (c) => c.time > 0 && previous < c.time !== from.time < c.time,
+      )
+    ) {
+      from.lastTick = e.timeStamp;
+      chapterTick();
+    }
     show({ time: from.time, fine });
   }
   const highlight = marks.highlight;
@@ -236,6 +274,7 @@ export function Timeline({
             );
             drag.current = {
               id: e.pointerId,
+              lastTick: -Infinity,
               x: e.clientX,
               y: e.clientY,
               time,
