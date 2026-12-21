@@ -1610,12 +1610,14 @@ body:has(.reel) nav button[aria-current] {
   height: 52px;
   font-size: 20px;
 }
-.discussionHead > div {
+.commentSort {
   display: flex;
   gap: 8px;
-  padding: 3px 4px 0;
+  margin: 0 -13px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--hair);
 }
-.discussionHead > div button {
+.commentSort button {
   font-size: 14px;
   font-weight: 600;
   background: var(--soft);
@@ -1623,7 +1625,7 @@ body:has(.reel) nav button[aria-current] {
   min-height: 33px;
   padding: 0 14px;
 }
-.discussionHead [aria-pressed="true"] {
+.commentSort [aria-pressed="true"] {
   background: var(--fg);
   color: var(--bg);
 }

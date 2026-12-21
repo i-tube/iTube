@@ -1243,6 +1243,10 @@ test("discussion stays below the player with pinned controls, reply previews, so
   expect([await header.boundingBox(), await footer.boundingBox()]).toEqual(
     before,
   );
+  await expect(panel.getByText("Newest")).not.toBeInViewport();
+  await expect(panel.getByText("Top", { exact: true })).not.toBeInViewport();
+  await panel.locator(".commentList").evaluate((n) => (n.scrollTop = 0));
+  await expect(panel.getByText("Newest")).toBeInViewport();
   await panel.getByText("Newest").click();
   await expect(panel.getByText("New comment")).toBeVisible();
   await expect(panel.getByText("Pinned by creator")).toHaveCount(0);

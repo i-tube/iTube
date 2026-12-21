@@ -437,8 +437,10 @@ export function Discussion({
             YouTube to reply or rate a comment.
           </small>
         )}
+      </div>
+      <div className="commentList" key={sort}>
         {data && data.sorts.length > 1 && (
-          <div>
+          <div className="commentSort">
             {data.sorts.map((s, i) => (
               <button
                 key={i}
@@ -450,8 +452,6 @@ export function Discussion({
             ))}
           </div>
         )}
-      </div>
-      <div className="commentList" key={sort}>
         {token ? (
           <Thread token={token} props={props} />
         ) : (
