@@ -231,7 +231,28 @@ export function prepareSelection(id: string, settled = false) {
   if (!canPrepare() || cached(id) || !/^[-\w]{11}$/.test(id)) return;
   if (settled && Date.now() < nextFeedRequest) return;
   nextFeedRequest = Date.now() + 6000;
-  request(id);
+  void request(id)
+    .stream.then(({ url }) => {
+      if (!allowMedia()) return;
+      const origin = new URL(url);
+      if (
+        origin.protocol !== "https:" ||
+        !origin.hostname.endsWith(".googlevideo.com")
+      )
+        return;
+      const prior = document.querySelector<HTMLLinkElement>(
+        "link[data-itube-cdn]",
+      );
+      if (prior?.href === origin.origin + "/") return;
+      prior?.remove();
+      const hint = document.createElement("link");
+      hint.rel = "preconnect";
+      hint.href = origin.origin;
+      hint.dataset.itubeCdn = "";
+      document.head.append(hint);
+      setTimeout(() => hint.remove(), 15000);
+    })
+    .catch(() => {});
 }
 // Wait for scrolling to settle. Only prepare the one card near the center,
 // without sending history or requesting any media from the CDN.
@@ -248,7 +269,7 @@ export function useFeedPreparation(enabled: boolean) {
           ?.closest("article")
           ?.querySelector<HTMLButtonElement>("[data-prepare]");
         if (card?.dataset.prepare) prepareSelection(card.dataset.prepare, true);
-      }, 550);
+      }, 350);
     }
     // Slow or freshly refreshed feeds can populate after the initial timer.
     const resize = new ResizeObserver(schedule);
@@ -308,7 +329,9 @@ export function usePreload(
     let timer = 0,
       generation = 0;
     const releases = new Map<string, () => void>();
+    let scheduled = false;
     function stop() {
+      scheduled = false;
       generation++;
       clearTimeout(timer);
       for (const dispose of releases.values()) dispose();
@@ -317,6 +340,7 @@ export function usePreload(
     function schedule() {
       stop();
       if (!canPrepare() || current.paused) return;
+      scheduled = true;
       const run = generation;
       timer = window.setTimeout(() => {
         if (!canPrepare() || current.paused) return;
@@ -372,14 +396,14 @@ export function usePreload(
             })
             .catch(() => {});
         }
-      }, 220);
+      }, 110);
     }
     const controller = new AbortController();
     const options = { signal: controller.signal };
     current.addEventListener(
       "playing",
       () => {
-        if (!releases.size) schedule();
+        if (!scheduled) schedule();
       },
       options,
     );

@@ -26,16 +26,40 @@ type Props = {
 };
 type Row = Awaited<ReturnType<typeof comments>>["items"][number];
 
-function Body({ body, media }: { body: string; media: Props["media"] }) {
+export function Body({
+  body,
+  media,
+  afterSeek,
+}: {
+  body: string;
+  media: Props["media"];
+  afterSeek?: () => void;
+}) {
   return (
     <p>
       {body
-        .split(/(https?:\/\/[^\s<>]+|\b(?:\d{1,2}:)?\d{1,3}:[0-5]\d\b)/gi)
+        .split(
+          /(https?:\/\/[^\s<>]+|(?<![\w@])@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)*|\b(?:\d{1,2}:)?\d{1,3}:[0-5]\d\b)/giu,
+        )
         .map((part, i) => {
           if (i % 2 === 0) return part;
           if (/^https?:/i.test(part))
             return (
               <a key={i} href={part} target="_blank" rel="noreferrer">
+                {part}
+              </a>
+            );
+          if (part.startsWith("@"))
+            return (
+              <a
+                key={i}
+                href={
+                  "https://www.youtube.com/@" +
+                  encodeURIComponent(part.slice(1))
+                }
+                target="_blank"
+                rel="noreferrer"
+              >
                 {part}
               </a>
             );
@@ -49,7 +73,10 @@ function Body({ body, media }: { body: string; media: Props["media"] }) {
               key={i}
               onClick={() => {
                 const v = media.current;
-                if (v && seconds <= v.duration) v.currentTime = seconds;
+                if (v && seconds <= v.duration) {
+                  v.currentTime = seconds;
+                  afterSeek?.();
+                }
               }}
             >
               {part}

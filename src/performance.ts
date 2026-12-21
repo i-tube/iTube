@@ -53,6 +53,7 @@ export class PlaybackMetrics {
   private done = false;
   mountMs?: number;
   recoveries = 0;
+  failures = 0;
   mounted() {
     this.mountMs ??= Math.max(
       0,
@@ -111,7 +112,11 @@ export class PlaybackMetrics {
     )
       return;
     lastReport = performance.now();
+    const { hits, images } = imageCounts(this.baseline);
     const body = {
+      failures: Math.min(999, this.failures),
+      imageHitPercent: images ? Math.round((100 * hits) / images) : null,
+      reused: !!this.reused,
       consent: true,
       version,
       code: "performance",
@@ -148,6 +153,7 @@ function empty() {
     plays: 0,
     mount: 0,
     mounts: 0,
+    failures: 0,
     recoveries: 0,
     shorts: 0,
     shortStart: 0,
@@ -170,6 +176,7 @@ export function releases(): ReturnType<typeof empty>[] {
       .map((r: any) => ({
         mount: 0,
         mounts: 0,
+        failures: 0,
         recoveries: 0,
         shorts: 0,
         shortStart: 0,
@@ -195,6 +202,7 @@ function record(m: PlaybackMetrics, base: typeof imageStats) {
     row.mount += m.mountMs;
     row.mounts++;
   }
+  row.failures += m.failures;
   row.recoveries += m.recoveries;
   if (m.short) {
     row.shorts++;
@@ -208,18 +216,9 @@ function record(m: PlaybackMetrics, base: typeof imageStats) {
   row.stalls += m.stalls;
   row.wait += Math.round(m.waitMs);
   row.seconds += m.played;
-  const hits =
-    imageStats.avatarHits +
-    imageStats.thumbnailHits -
-    base.avatarHits -
-    base.thumbnailHits;
+  const { hits, images } = imageCounts(base);
   row.hits += hits;
-  row.images +=
-    hits +
-    imageStats.avatarMisses +
-    imageStats.thumbnailMisses -
-    base.avatarMisses -
-    base.thumbnailMisses;
+  row.images += images;
   try {
     localStorage.setItem(
       key,
@@ -228,4 +227,20 @@ function record(m: PlaybackMetrics, base: typeof imageStats) {
       ),
     );
   } catch {}
+}
+
+function imageCounts(base: typeof imageStats) {
+  const hits =
+    imageStats.avatarHits +
+    imageStats.thumbnailHits -
+    base.avatarHits -
+    base.thumbnailHits;
+
+  const images =
+    hits +
+    imageStats.avatarMisses +
+    imageStats.thumbnailMisses -
+    base.avatarMisses -
+    base.thumbnailMisses;
+  return { hits, images };
 }

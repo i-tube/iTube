@@ -171,7 +171,12 @@ test("performance reports enforce rounding, consent and allowed fields", async (
       },
     });
   expect((await send({})).status()).toBe(204);
+  const extended = { reused: true, failures: 1, imageHitPercent: 82 };
+  expect((await send(extended)).status()).toBe(204);
   for (const extra of [
+    { ...extended, failures: -1 },
+    { ...extended, imageHitPercent: 101 },
+    { ...extended, reused: "yes" },
     { consent: false },
     { id: "x" },
     { waitMs: 1 },

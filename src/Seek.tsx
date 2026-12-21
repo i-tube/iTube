@@ -222,7 +222,7 @@ export function Timeline({
   function move(e: React.PointerEvent<HTMLInputElement>) {
     const from = drag.current;
     if (!from || from.id !== e.pointerId) return;
-    const fine = from.y - e.clientY > 38;
+    const fine = from.y - e.clientY > (preview?.fine ? 22 : 38);
     const delta =
       ((e.clientX - from.x) * length) /
       e.currentTarget.getBoundingClientRect().width;
@@ -235,7 +235,7 @@ export function Timeline({
       ),
     );
     from.time = fine
-      ? from.raw
+      ? Math.min(length,Math.round(from.raw*10)/10)
       : snap(from.raw, e.currentTarget.getBoundingClientRect().width);
     from.x = e.clientX;
     if (
@@ -271,7 +271,7 @@ export function Timeline({
         >
           {strip ? (
             <div className="storyStrip">
-              {[-1, 0, 1].map((n) => (
+              {[-2, -1, 0, 1, 2].map((n) => (
                 <div key={n}>
                   {display + n * spacing >= 0 &&
                     display + n * spacing <= length && (
@@ -286,6 +286,9 @@ export function Timeline({
             </div>
           ) : (
             board && <Frame board={board} time={display} length={length} />
+          )}
+          {!preview.fine && board && !short && (
+            <small>Pull up for precise seeking</small>
           )}
           <strong>
             {clock(display)}

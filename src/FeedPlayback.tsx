@@ -3,7 +3,12 @@ import { Pause, Play, Volume2, VolumeX, Captions } from "lucide-react";
 import { offer } from "./handoff";
 import { clock } from "./chapters";
 import { audioController } from "./audio";
-import { canLoadAhead, connection, streamFor } from "./playback";
+import {
+  canLoadAhead,
+  connection,
+  streamFor,
+  prepareSelection,
+} from "./playback";
 import { qualityOptions } from "./quality";
 import { reportError } from "./diagnostics";
 import type { Video, Page, Client } from "./browser";
@@ -53,10 +58,12 @@ export function usePreviewTarget(
     }
     const controller = new AbortController();
     const opts = { signal: controller.signal, passive: true };
-    let timer = 0,
+    let lookup = 0,
+      timer = 0,
       frame = 0;
     let active: HTMLElement | undefined;
     function stop() {
+      clearTimeout(lookup);
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       frame = 0;
@@ -71,24 +78,31 @@ export function usePreviewTarget(
         !document.querySelector("dialog[open],input[name=q]:focus")
       );
     }
-    function choose() {
+    function choose(prepareOnly = false) {
       if (!allowed()) return stop();
       const bounds = viewport();
       let closest = Infinity;
-      active = undefined;
+      let candidate: HTMLElement | undefined;
       for (const el of document.querySelectorAll<HTMLElement>(
         "main .thumb[data-preview]",
       )) {
         const distance = score(el, bounds);
         if (distance < closest) {
           closest = distance;
-          active = el;
+          candidate = el;
           if (scrollY <= 0) break;
         }
       }
+      if (prepareOnly) {
+        if (candidate?.dataset.preview)
+          prepareSelection(candidate.dataset.preview, true);
+        return;
+      }
+      active = candidate;
       select(active?.dataset.preview);
     }
     function schedule() {
+      clearTimeout(lookup);
       clearTimeout(timer);
       if (!allowed()) return stop();
       if (!frame && active)
@@ -102,7 +116,10 @@ export function usePreviewTarget(
             select(undefined);
           }
         });
-      timer = window.setTimeout(choose, 540);
+      // Resolve the same card the preview will use, without starting media
+      // until the scroll has settled. A tap can join this request.
+      lookup = window.setTimeout(() => choose(true), 230);
+      timer = window.setTimeout(() => choose(), 540);
     }
     const resize = new ResizeObserver(schedule);
     resize.observe(document.body);
@@ -138,6 +155,7 @@ export function usePreviewTarget(
     search?.addEventListener("blur", schedule, opts);
     schedule();
     return () => {
+      clearTimeout(lookup);
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       controller.abort();

@@ -84,6 +84,7 @@ import {
   browse,
   feedback,
   searchTypes,
+  toggleFilter,
   cancelFeed,
   type Client,
   type Page,
@@ -562,6 +563,20 @@ function Feed({
               >
                 <ArrowUpLeft />
               </button>
+              <button
+                aria-label={"Remove search " + t}
+                onClick={() => {
+                  const next = terms.filter((x) => x !== t);
+                  recent(next);
+                  store("search", next);
+                  store(
+                    "searchPreviews",
+                    previews.filter(([q]) => q !== t),
+                  );
+                }}
+              >
+                ×
+              </button>
             </div>
           );
         })}
@@ -630,6 +645,8 @@ function Feed({
             {info?.banner && (
               <img
                 className="channelBanner"
+                key={info.banner}
+                onError={(e) => (e.currentTarget.hidden = true)}
                 alt=""
                 src={info.banner}
                 referrerPolicy="no-referrer"
@@ -644,6 +661,7 @@ function Feed({
               />
               <div>
                 <h1>{info?.name || route.title}</h1>
+                {info?.handle && <small>{info.handle} </small>}
                 {info?.subscribers && <small>{info.subscribers}</small>}
               </div>
             </div>
@@ -719,9 +737,9 @@ function Feed({
           {[...searchTypes.keys()].map((x) => (
             <button
               key={x}
-              aria-pressed={(route.selection || "All") === x}
+              aria-pressed={(route.selection || "All").split("|").includes(x)}
               onClick={() =>
-                open("Search", arg, "Search", x === "All" ? undefined : x)
+                open("Search", arg, "Search", toggleFilter(route.selection, x))
               }
             >
               {x}
@@ -768,6 +786,15 @@ function Feed({
           ))}
         </div>
       )}
+      {channel &&
+        section === "Featured" &&
+        info?.featured &&
+        list.some((v) => v.id === info.featured) && (
+          <section className="channelTrailer">
+            <h2>Featured video</h2>
+            <Card video={list.find((v) => v.id === info.featured)!} />
+          </section>
+        )}
       <div className="grid" aria-busy={busy}>
         {onlyShorts && (
           <Shorts
@@ -790,13 +817,18 @@ function Feed({
             preview={preview}
           />
         ) : (
-          list.map((v) => (
-            <Card
-              key={v.id}
-              video={v}
-              preview={preview === v.id && !v.live && !v.short}
-            />
-          ))
+          list
+            .filter(
+              (v) =>
+                !channel || section !== "Featured" || v.id !== info?.featured,
+            )
+            .map((v) => (
+              <Card
+                key={v.id}
+                video={v}
+                preview={preview === v.id && !v.live && !v.short}
+              />
+            ))
         )}
         {busy && !items.length && <Skeletons />}
       </div>
@@ -1045,7 +1077,10 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     null,
   );
   function nextBatch(current: Page) {
-    if (batchRequest.current?.page === current)
+    if (
+      batchRequest.current?.page.items === current.items &&
+      batchRequest.current.page.token === current.token
+    )
       return batchRequest.current.result;
     // Start the first Short immediately. Let the queue effect load its continuation.
     const result = sequence(
@@ -1053,14 +1088,23 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       current.token ? current : undefined,
       current.items.length ? 2 : 1,
     ).finally(() => {
-      if (batchRequest.current?.page === current) batchRequest.current = null;
+      if (
+        batchRequest.current?.page.items === current.items &&
+        batchRequest.current.page.token === current.token
+      )
+        batchRequest.current = null;
     });
     batchRequest.current = { page: current, result };
     return result;
   }
   useEffect(() => {
     const current = queue.current;
-    if (!prepare || !full || shortIndex < 0 || current.items[shortIndex + 1])
+    if (
+      !prepare ||
+      !full ||
+      shortIndex < 0 ||
+      current.items[shortIndex + (current.token ? 2 : 1)]
+    )
       return;
     const timer = setTimeout(() => {
       if (!canPrepare() || pendingShort.current === current) return;
@@ -1082,7 +1126,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
           watch((v) => (v?.id === current.items[shortIndex].id ? { ...v } : v));
         })
         .catch(() => {});
-    }, 900);
+    }, 450);
     return () => clearTimeout(timer);
   }, [prepare, full, video?.id, shortIndex]);
   async function stepShort(direction: number) {
@@ -1682,6 +1726,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                     </dd>
                     <dt>Frames dropped</dt>
                     <dd>{r.frames ? r.dropped + " / " + r.frames : "—"}</dd>
+                    <dt>Request or stream failures</dt>
+                    <dd>{r.failures}</dd>
                     <dt>Image cache hits</dt>
                     <dd>
                       {r.images
@@ -1709,9 +1755,10 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               />
             </label>
             <small>
-              Optional. Send rounded startup, stream lookup and buffering
-              measurements to this server’s logs when leaving a video. No video
-              or account identifiers.
+              Optional. Send rounded startup and buffering timings, stream
+              lookup, reuse, failure counts and image cache hit rate to this
+              server’s logs when leaving a video. No video or account
+              identifiers.
             </small>
             <label className="row">
               Share error reports

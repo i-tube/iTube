@@ -27,7 +27,7 @@ function captureFrame(video: HTMLVideoElement, width: number) {
     frame.height = Math.max(
       1,
       Math.min(
-        600,
+        860,
         Math.round((frame.width * video.videoHeight) / video.videoWidth),
       ),
     );
@@ -354,7 +354,7 @@ export function revealShort(preview: HTMLElement) {
     preview.style.backgroundImage = 'url("' + preview.dataset.poster + '")';
   if (preview.firstChild) return;
   const video = readyShort(preview.dataset.clip!);
-  const frame = video && captureFrame(video, 320);
+  const frame = video && captureFrame(video, 480);
   if (frame) preview.append(frame);
 }
 export function pageShort(
@@ -377,7 +377,7 @@ export function pageShort(
     video.poster,
     new DOMRect(0, 0, bounds.width, bounds.height),
   );
-  const frame = captureFrame(video, 240);
+  const frame = captureFrame(video, 480);
   if (frame) outgoing.append(frame);
   layer.append(outgoing);
   const target = next ? -bounds.height : bounds.height;

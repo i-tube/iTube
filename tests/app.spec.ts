@@ -459,6 +459,12 @@ async function fixture(
     if (url.includes("/next"))
       return r.fulfill({
         json: {
+          expandableVideoDescriptionBodyRenderer: {
+            descriptionBodyText: {
+              simpleText:
+                "Jump to 1:15 with @BlueChannel\nhttps://example.org/story",
+            },
+          },
           likeButtonRenderer: { likeStatus: "LIKE" },
           sortFilterSubMenuRenderer: {
             subMenuItems: ["Top", "Newest"].map((title) => ({
@@ -1456,6 +1462,9 @@ test.describe("phone navigation", () => {
       "src",
       /abcdefghijk/,
     );
+    await page.getByLabel("Search YouTube").fill("o");
+    await expect(page.locator(".suggestions strong")).toHaveText("ocean");
+    await page.getByLabel("Search YouTube").fill("");
     await page.getByLabel("Edit ocean").click();
     await expect(page.getByLabel("Search YouTube")).toHaveValue("ocean");
     await page.getByRole("button", { name: "You", exact: true }).click();
@@ -1663,7 +1672,7 @@ test("dragging previews frames, fine seeks and commits once on release", async (
   );
   await page.mouse.move(r.x + r.width * 0.75, y - 55);
   await expect(page.locator(".scrub")).toContainText("1:45 · Fine");
-  await expect(page.locator(".storyStrip img")).toHaveCount(3);
+  await expect(page.locator(".storyStrip img")).toHaveCount(5);
   await expect(page.locator("video")).toHaveJSProperty("currentTime", 10);
   await page.mouse.up();
   await expect(page.locator("video")).toHaveJSProperty("currentTime", 105);
@@ -2483,10 +2492,17 @@ for (const share of [false, true])
       expect(JSON.stringify(local)).not.toContain("abcdefghijk");
       if (share) {
         await expect.poll(() => reports.length).toBe(1);
+        expect(
+          reports[0].imageHitPercent === null ||
+            Number.isInteger(reports[0].imageHitPercent),
+        ).toBe(true);
         expect(reports[0]).toEqual({
           consent: true,
           version: expect.any(String),
           code: "performance",
+          failures: 0,
+          reused: false,
+          imageHitPercent: reports[0].imageHitPercent,
           prepared: expect.any(Boolean),
           timing: "playing",
           startMs: expect.any(Number),
@@ -2760,6 +2776,7 @@ test("feed playback waits for one visible card, mutes each new preview and suspe
   const clip = page.locator(".feedPlayback video");
   await page.clock.fastForward(400);
   await expect(clip).toHaveCount(0);
+  await expect.poll(() => ids).toEqual(["abcdefghijk"]);
   await page.clock.fastForward(850);
   await expect(clip).toHaveAttribute("data-stream", /googlevideo/);
   expect(ids).toEqual(["abcdefghijk"]);
@@ -3496,6 +3513,9 @@ test("editing a recent search immediately requests suggestions", async ({
     });
   });
   await page.getByLabel("Search", { exact: true }).click();
+  await page.getByLabel("Search YouTube").fill("o");
+  await expect(page.locator(".suggestions strong")).toHaveText("ocean");
+  await page.getByLabel("Search YouTube").fill("");
   await page.getByLabel("Edit ocean").click();
   await expect(page.getByText("ocean waves", { exact: true })).toBeVisible();
 });
@@ -4240,10 +4260,17 @@ test("channel header, featured feed, remote tab and local sections", async ({
           },
         },
         metadata: {
-          channelMetadataRenderer: { description: "Channel information" },
+          channelMetadataRenderer: {
+            vanityChannelUrl: "https://www.youtube.com/@blue",
+            description: "Channel information",
+          },
         },
         contents: {
           tabs: [tab("Videos")],
+          channelVideoPlayerRenderer: {
+            videoId: "abcdefghijk",
+            title: title("Featured upload"),
+          },
           feed: [
             {
               videoRenderer: {
@@ -4279,6 +4306,10 @@ test("channel header, featured feed, remote tab and local sections", async ({
   await page.getByLabel("Search YouTube").fill("Blue");
   await page.getByLabel("Search YouTube").press("Enter");
   await page.getByRole("button", { name: /Blue Channel/ }).click();
+  await expect(page.locator(".channelHero")).toContainText("@blue");
+  await expect(page.locator(".channelTrailer")).toContainText(
+    "Featured upload",
+  );
   await expect(page.locator(".channelHero")).toContainText("10K subscribers");
   await expect(page.locator(".channelBanner")).toHaveAttribute(
     "src",
@@ -4464,4 +4495,52 @@ test("landscape drawer scrolls horizontally, filters, and closes on rotation", a
   await expect(page.locator(".videoDrawer")).toHaveCount(0);
   await expect(page.locator(".watch .details")).toBeVisible();
   await expect(page.locator(".suggestionsGrid article")).toHaveCount(6);
+});
+test("interactive description links, chapter rail and timestamp seeking", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Off");
+  await tick(1);
+  await page.locator(".details .title").click();
+  const sheet = page.locator(".copy");
+  await expect(sheet.getByText("@BlueChannel")).toHaveAttribute(
+    "href",
+    "https://www.youtube.com/@BlueChannel",
+  );
+  await expect(sheet.getByText("https://example.org/story")).toHaveAttribute(
+    "rel",
+    "noreferrer",
+  );
+  await expect(sheet.locator(".chapterRail button").first()).toBeVisible();
+  await sheet.locator(".stamp").click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator("video")).toHaveJSProperty("currentTime", 75);
+});
+test("combined search filters replace their own group and searches can be removed individually", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  let fields: number[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (!url.includes("/search")) return r.fallback();
+    const { params } = JSON.parse(body);
+    fields = [...Buffer.from(decodeURIComponent(params || ""), "base64")];
+    return r.fulfill({ json: { contents: [] } });
+  });
+  await page.getByLabel("Search", { exact: true }).click();
+  const box = page.getByLabel("Search YouTube");
+  await box.fill("Blue");
+  await box.press("Enter");
+  const chips = page.locator(".searchTypes");
+  for (const x of ["Videos", "Today", "This week", "Subtitles"])
+    await chips.getByText(x, { exact: true }).click();
+  await expect.poll(() => fields).toEqual([18, 6, 16, 1, 8, 3, 40, 1]);
+  await expect(chips.locator("[aria-pressed=true]")).toHaveCount(3);
+  await chips.getByText("All", { exact: true }).click();
+  await expect(chips.locator("[aria-pressed=true]")).toHaveText("All");
+  await page.getByRole("navigation").getByText("Home", { exact: true }).click();
+  await page.getByLabel("Search", { exact: true }).click();
+  await page.getByLabel("Remove search Blue").click();
+  await expect(page.getByText("Blue", { exact: true })).toHaveCount(0);
 });

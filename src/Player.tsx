@@ -30,7 +30,7 @@ import {
   ListVideo,
 } from "lucide-react";
 import { useProfile } from "./account";
-import { Discussion } from "./Discussion";
+import { Body, Discussion } from "./Discussion";
 import { audioController, type AudioMenu } from "./audio";
 import { fullscreen, useGestures } from "./gestures";
 import {
@@ -354,7 +354,10 @@ export function Player({
         }
       })
       .catch(() => {
-        if (active) reportError("details");
+        if (active) {
+          metrics.failures++;
+          reportError("details");
+        }
       });
     return () => {
       active = false;
@@ -500,6 +503,11 @@ export function Player({
     ) {
       clearTimeout(watchdog);
       if (alive) {
+        if (
+          ["resolve", "hls", "timeout"].includes(code) ||
+          video.error?.code === 2
+        )
+          metrics.failures++;
         reportError(code, video, resuming || suspended, engine);
         failed = true;
         if (suspended || document.hidden) return;
@@ -1231,7 +1239,7 @@ export function Player({
             (clip, i) =>
               clip && (
                 <div
-                  key={i}
+                  key={clip.id + ":" + i}
                   aria-hidden="true"
                   className={"swipePreview " + (i ? "ahead" : "behind")}
                   data-clip={clip.id}
@@ -1640,7 +1648,13 @@ export function Player({
                   {details.comment && (
                     <span className="excerpt">
                       {details.commentAvatar && (
-                        <img src={details.commentAvatar} alt="" />
+                        <img
+                          key={details.commentAvatar}
+                          src={details.commentAvatar}
+                          referrerPolicy="no-referrer"
+                          alt=""
+                          onError={(e) => (e.currentTarget.hidden = true)}
+                        />
                       )}
                       <span dir="auto">{details.comment}</span>
                     </span>
@@ -1711,22 +1725,46 @@ export function Player({
           ) : sheet === "Description" ? (
             <section className="copy">
               <h2>{v.title}</h2>
-              {branding !== "Off" && (
-                <>
-                  <div className="original">
-                    <Thumbnail id={id} short={item.short} />
-                    <div>
-                      <small>Original</small>
-                      {details?.title || item.title}
+              {branding !== "Off" &&
+                (alt.title || alt.image || originals.has(id)) && (
+                  <>
+                    <div className="original">
+                      <Thumbnail id={id} short={item.short} />
+                      <div>
+                        <small>Original</small>
+                        {details?.title || item.title}
+                      </div>
                     </div>
+                    <button onClick={() => flip(id)}>
+                      {originals.has(id) ? "Use DeArrow" : "Show original"}
+                    </button>
+                  </>
+                )}
+              <p>{details?.stats || v.stats}</p>
+              {!!details?.chapters.length && (
+                <>
+                  <h3>Chapters</h3>
+                  <div className="chapterRail">
+                    {details.chapters.map((c) => (
+                      <button
+                        key={c.time}
+                        onClick={() => {
+                          media.current!.currentTime = c.time;
+                          show("");
+                        }}
+                      >
+                        <time>{clock(c.time)}</time>
+                        <strong>{c.title}</strong>
+                      </button>
+                    ))}
                   </div>
-                  <button onClick={() => flip(id)}>
-                    {originals.has(id) ? "Use DeArrow" : "Show original"}
-                  </button>
                 </>
               )}
-              <p>{details?.stats || v.stats}</p>
-              <p>{details?.description || "No description available."}</p>
+              <Body
+                body={details?.description || "No description available."}
+                media={media}
+                afterSeek={() => show("")}
+              />
             </section>
           ) : (
             <div className="list">
@@ -1895,6 +1933,8 @@ export function Player({
                     <br />
                   </>
                 )}
+                Request or stream failures · {metrics.failures}
+                <br />
                 Video details · {metrics.detailsMs ?? "—"} ms
                 <br />
                 {stats.buffer}s buffered · {metrics.stalls} waits ·{" "}

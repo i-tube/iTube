@@ -179,6 +179,9 @@ export function videos(data: unknown, layout?: HomeRow[]) {
       }
       if (node.backstagePostRenderer || node.postRenderer) return;
     }
+    if (node.channelVideoPlayerRenderer) {
+      visit({ videoRenderer: node.channelVideoPlayerRenderer });
+    }
     const v =
       node.shortsLockupViewModel ||
       node.reelItemRenderer ||
@@ -224,7 +227,7 @@ export function videos(data: unknown, layout?: HomeRow[]) {
       field(v, "reelWatchEndpoint")
     );
     const title =
-      label(meta.title) ||
+      (typeof meta.title === "string" ? meta.title : label(meta.title)) ||
       label(v.headline) ||
       label(v.title) ||
       label(v.overlayMetadata?.primaryText) ||
@@ -325,6 +328,8 @@ export const sections = [
   "Playlists",
 ] as const;
 type ChannelInfo = {
+  featured?: string;
+  handle?: string;
   name: string;
   picture?: string;
   banner?: string;
@@ -359,8 +364,14 @@ function channelInfo(data: any, id: string): ChannelInfo {
       )
         params[section] = endpoint.params;
     }
+  const trailer = field(data.contents, "channelVideoPlayerRenderer");
+  const handle = String(metadata?.vanityChannelUrl || "").match(
+    /\/(@[^/?#]+)/,
+  )?.[1];
   const banner = field(header, "banner");
   return {
+    featured: trailer?.videoId,
+    handle,
     name:
       label(header?.title) ||
       (typeof metadata?.title === "string" ? metadata.title : ""),
@@ -431,9 +442,11 @@ export async function browse(
 ): Promise<Page> {
   const search = tab === "Search";
   const channel = tab === "Channel";
-  const tags = searchTypes.get(selection);
+  const tags = search
+    ? selection.split("|").flatMap((x) => searchTypes.get(x) ?? [])
+    : [];
   const params = tags?.length
-    ? encodeURIComponent(btoa(String.fromCharCode(18, 2, ...tags)))
+    ? encodeURIComponent(btoa(String.fromCharCode(18, tags.length, ...tags)))
     : undefined;
   const browseId =
     tab === "Playlists"
@@ -515,6 +528,11 @@ export async function watch(yt: Client, id: string) {
   const likes = field(data, "likeButtonRenderer");
   const entry = field(data, "commentsEntryPointRenderer");
   const desc = field(data, "expandableVideoDescriptionBodyRenderer");
+  const description =
+    label(desc?.descriptionBodyText) ||
+    label(v?.description) ||
+    field(data, "attributedDescription")?.content ||
+    "";
   const sorts: { title: string; token: string }[] = [];
   for (const item of field(data, "sortFilterSubMenuRenderer")?.subMenuItems ||
     []) {
@@ -555,8 +573,8 @@ export async function watch(yt: Client, id: string) {
     stats: [label(field(v?.viewCount, "viewCount")), label(v?.dateText)]
       .filter(Boolean)
       .join(" · "),
-    description: label(desc?.descriptionBodyText),
-    chapters: chapters(data, id, label(desc?.descriptionBodyText)),
+    description,
+    chapters: chapters(data, id, description),
     comment: label(entry?.contentText),
     commentAvatar: avatar(entry?.authorThumbnail),
     count:
@@ -727,9 +745,29 @@ export const searchTypes = new Map<string, number[]>([
   ["This week", [8, 3]],
   ["This month", [8, 4]],
   ["Live", [64, 1]],
+  ["Under 4 min", [24, 1]],
+  ["4–20 min", [24, 3]],
   ["Over 20 min", [24, 2]],
   ["Subtitles", [40, 1]],
 ]);
+// One value per filter field. Channel and playlist searches stand alone.
+export function toggleFilter(current: string | undefined, choice: string) {
+  if (choice === "All") return;
+  const exclusive = ["Channels", "Playlists"];
+  if (exclusive.includes(choice))
+    return current === choice ? undefined : choice;
+  const selected = (current || "").split("|");
+  const keep = [...searchTypes.keys()].filter(
+    (k) =>
+      k !== "All" &&
+      !exclusive.includes(k) &&
+      (k === choice
+        ? !selected.includes(k)
+        : selected.includes(k) &&
+          searchTypes.get(k)![0] !== searchTypes.get(choice)![0]),
+  );
+  return keep.join("|") || undefined;
+}
 type Destination = {
   id: string;
   tab: "Channel" | "Playlist";
