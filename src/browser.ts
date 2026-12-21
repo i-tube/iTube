@@ -73,26 +73,105 @@ function field(node: any, key: string): any {
     if (value !== undefined) return value;
   }
 }
-export function videos(data: unknown) {
+export type HomeRow =
+  | { kind: "video"; id: string }
+  | { kind: "shorts"; ids: string[] }
+  | {
+      kind: "post";
+      id: string;
+      by: string;
+      text: string;
+      picture?: string;
+      age: string;
+    }
+  | {
+      kind: "playlist" | "mix";
+      id: string;
+      title: string;
+      cover?: string;
+      by: string;
+    };
+
+// Keep render order separate from the video index. Never persist raw commands.
+function extraRow(n: any): HomeRow | undefined {
+  const post = n.backstagePostRenderer || n.postRenderer;
+  if (post) {
+    const text = label(post.contentText) || label(post.content);
+    if (text && /^[\w-]{5,160}$/.test(post.postId || ""))
+      return {
+        kind: "post",
+        id: post.postId,
+        by: label(post.authorText),
+        picture: avatar(post.authorThumbnail),
+        text,
+        age: label(post.publishedTimeText),
+      };
+    return;
+  }
+  const lock = n.lockupViewModel || n.tileRenderer;
+  const collection =
+    n.radioRenderer ||
+    n.playlistRenderer ||
+    n.gridPlaylistRenderer ||
+    n.compactPlaylistRenderer ||
+    n.compactRadioRenderer ||
+    (/PLAYLIST|RADIO|MIX/.test(lock?.contentType || lock?.style || "")
+      ? lock
+      : undefined);
+  if (!collection) return;
+  const id =
+    collection.playlistId ||
+    collection.contentId ||
+    field(collection, "playlistId");
+  const title =
+    label(collection.title) || label(field(collection.metadata, "title"));
+  if (typeof id !== "string" || !/^[-\w]{2,100}$/.test(id) || !title) return;
+  const cover =
+    field(collection, "videoId") || field(collection, "firstVideoId");
+  return {
+    kind:
+      id.startsWith("RD") || n.radioRenderer || n.compactRadioRenderer
+        ? "mix"
+        : "playlist",
+    id,
+    title,
+    cover: /^[\w-]{11}$/.test(cover || "") ? cover : undefined,
+    by: label(collection.shortBylineText) || label(collection.longBylineText),
+  };
+}
+
+export function videos(data: unknown, layout?: HomeRow[]) {
   const out = new Map<string, Video>();
-  function visit(node: any, inShortShelf = false) {
+  function visit(node: any, inShortShelf = false, group?: string[]) {
     if (
       !node ||
       typeof node !== "object" ||
       node.adSlotRenderer ||
       node.promotedVideoRenderer ||
       node.adPlacementRenderer ||
-      node.promotedSparklesWebRenderer
+      node.promotedSparklesWebRenderer ||
+      node.inFeedAdLayoutRenderer ||
+      node.displayAdRenderer
     )
       return;
+    if (layout) {
+      const extra = extraRow(node);
+      if (extra) {
+        layout.push(extra);
+        return;
+      }
+      if (node.backstagePostRenderer || node.postRenderer) return;
+    }
     const v =
       node.shortsLockupViewModel ||
       node.reelItemRenderer ||
       node.tileRenderer ||
       node.videoRenderer ||
+      node.videoWithContextRenderer ||
       node.gridVideoRenderer ||
       node.compactVideoRenderer ||
       node.lockupViewModel ||
+      node.playlistPanelVideoRenderer ||
       node.playlistVideoRenderer;
     if (!v) {
       const shorts =
@@ -101,7 +180,12 @@ export function videos(data: unknown) {
         node.shelfRenderer?.tvhtml5ShelfRendererType ===
           "TVHTML5_SHELF_RENDERER_TYPE_SHORTS" ||
         node.shelfRenderer?.shelfType === "TVHTML5_SHELF_RENDERER_TYPE_SHORTS";
-      Object.values(node).forEach((child) => visit(child, shorts));
+      const shelf =
+        node.reelShelfRenderer || node.richShelfRenderer || node.shelfRenderer;
+      const section = layout && shelf && !group ? [] : group;
+      const forced = shorts || /SHORTS/.test(shelf?.icon?.iconType || "");
+      Object.values(node).forEach((child) => visit(child, forced, section));
+
       return;
     }
     const id =
@@ -125,11 +209,27 @@ export function videos(data: unknown) {
     const title =
       label(meta.title) ||
       label(v.headline) ||
+      label(v.title) ||
       label(v.overlayMetadata?.primaryText) ||
       (short ? "Short" : "");
-    if (!/^[\w-]{11}$/.test(id) || !title || out.has(id)) return;
+    if (
+      typeof id !== "string" ||
+      !/^[\w-]{11}$/.test(id) ||
+      !title ||
+      out.has(id)
+    )
+      return;
+    if (layout) {
+      if (short) {
+        if (group) {
+          if (!group.length) layout.push({ kind: "shorts", ids: group });
+          group.push(id);
+        } else layout.push({ kind: "shorts", ids: [id] });
+      } else layout.push({ kind: "video", id });
+    }
     const by =
       label(v.shortBylineText) ||
+      label(v.longBylineText) ||
       label(v.ownerText) ||
       label(field(meta.lines?.[0], "text")) ||
       label(field(meta.metadata, "text"));
@@ -202,6 +302,8 @@ export const feeds = {
 export type Page = {
   authenticated?: boolean;
   extras?: number;
+  layout?: HomeRow[];
+  fetchedAt?: number;
   client?: "TV" | "MWEB";
   items: Video[];
   token: string;
@@ -222,12 +324,20 @@ function continuation(data: any): string {
   }
   // Prefer a page continuation over a token for a nested horizontal shelf.
   const section =
+    field(data, "richGridRenderer") ||
+    field(data, "appendContinuationItemsAction") ||
     field(data, "sectionListContinuation") ||
     field(data, "sectionListRenderer");
   const pageToken = section?.continuations?.find(
     (c: any) => c.nextContinuationData,
   )?.nextContinuationData?.continuation;
   if (pageToken) return pageToken;
+  const entries = section?.contents || section?.continuationItems;
+  if (Array.isArray(entries)) {
+    const tail = entries.find((x) => x.continuationItemRenderer);
+    const command = field(tail, "continuationCommand");
+    if (typeof command?.token === "string") return command.token;
+  }
   visit(data);
   return token;
 }
@@ -252,6 +362,17 @@ export async function browse(
         : tab === "Channel"
           ? arg
           : feeds[tab as keyof typeof feeds];
+  if (tab === "Mix") {
+    const { data } = await yt.actions.execute("/next", {
+      client: "TV",
+      playlistId: arg,
+    });
+    const panel =
+      field(data, "playlistPanelRenderer") ||
+      (field(data, "playlistPanelVideoRenderer") && field(data, "playlist"));
+    if (data.error || !panel) throw Error();
+    return { items: videos(panel), token: "" };
+  }
   if (!search && !browseId) throw Error();
   const r = await yt.actions.execute(search ? "/search" : "/browse", {
     client,
@@ -269,21 +390,20 @@ export async function browse(
     throw Error();
   const context = r.data.responseContext;
   const links = search || tab === "Playlists" ? destinations(r.data) : [];
-  function extras(n: any): number {
-    if (!n || typeof n !== "object" || n.adSlotRenderer) return 0;
-    if (
-      n.backstagePostRenderer ||
-      n.postRenderer ||
-      n.playlistRenderer ||
-      n.radioRenderer ||
-      n.lockupViewModel?.contentType?.includes("PLAYLIST")
-    )
-      return 1;
-    return Object.values(n).reduce<number>((sum, c) => sum + extras(c), 0);
-  }
+  const layout: HomeRow[] | undefined = tab === "Home" ? [] : undefined;
+  const items =
+    tab === "Playlists" ||
+    (search && ["Channels", "Playlists"].includes(selection))
+      ? []
+      : videos(r.data, layout);
   return {
+    items,
+    layout,
     client,
-    extras: tab === "Home" ? extras(r.data) : undefined,
+    fetchedAt: Date.now(),
+    extras: layout?.filter(
+      (row) => row.kind !== "video" && row.kind !== "shorts",
+    ).length,
     authenticated:
       context?.mainAppWebResponseContext?.loggedOut === false ||
       context?.serviceTrackingParams?.some((group: any) =>
@@ -291,11 +411,6 @@ export async function browse(
           (p: any) => p.key === "logged_in" && p.value === "1",
         ),
       ),
-    items:
-      tab === "Playlists" ||
-      (search && ["Channels", "Playlists"].includes(selection))
-        ? []
-        : videos(r.data),
     links,
     topics: tab === "Home" ? topics(r.data) : [],
     token: continuation(r.data),

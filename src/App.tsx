@@ -1,4 +1,5 @@
-import { CompareFeeds } from "./CompareFeeds";
+import { HomeRows, mergeRows, useHomeHeader } from "./HomeRows";
+import { CompareFeeds, refreshHome } from "./CompareFeeds";
 import { Save } from "./Save";
 import { usePreviewTarget } from "./FeedPlayback";
 import {
@@ -239,6 +240,7 @@ function Feed({
   const { tab, arg } = route,
     key = keyFor(route);
   const local = tab === "Saved";
+  useHomeHeader(tab === "Home");
   const [page, set] = useState(() => cache.get(key));
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
@@ -254,15 +256,32 @@ function Feed({
   const end = useRef<HTMLButtonElement>(null);
   const current = useRef(0);
   const loading = useRef(false);
+  const refreshingQuietly = useRef(false);
   const [visible, show] = useState(!document.hidden);
   const [terms, recent] = useState(() => read<string[]>("search", []));
   const searching = tab === "Search" && !arg;
   const remote = !local && !searching && tab !== "You";
-  async function load(prev?: Page) {
-    if (document.hidden || loading.current || !remote) return;
+  const [pendingHome, stage] = useState<Page>();
+  const home = tab === "Home" && !route.selection;
+  function commitHome(next: Page) {
+    stage(undefined);
+    if (cache.size >= 12 && !cache.has(key))
+      cache.delete(cache.keys().next().value!);
+    renew((n) => n + 1);
+    pause(false);
+    saveSnapshot("home", next.items.slice(0, 16));
+    cache.set(key, next);
+    saveFeeds();
+    set(next);
+  }
+  async function load(prev?: Page, background = false) {
+    if (document.hidden || !remote) return;
+    if (loading.current && (background || prev || !refreshingQuietly.current))
+      return;
+    refreshingQuietly.current = background;
     const seq = ++current.current;
     loading.current = true;
-    wait(true);
+    if (!background) wait(true);
     fail(false);
     same(false);
     try {
@@ -273,13 +292,17 @@ function Feed({
               ?.topics?.find(([name]) => name === route.selection)
           : undefined;
       if (tab === "Home" && route.selection && !topic) throw Error();
-      const next = await browse(
-        user,
-        tab,
-        arg,
-        prev?.token || topic?.[1],
-        route.selection,
-      );
+      const next =
+        home && page && !prev
+          ? await refreshHome(user, () => seq === current.current)
+          : await browse(
+              user,
+              tab,
+              arg,
+              prev?.token || topic?.[1],
+              route.selection,
+              prev?.client ?? (topic ? cache.get("Home/")?.client : undefined),
+            );
       if (prev) {
         next.links = [
           ...new Map(
@@ -292,38 +315,42 @@ function Feed({
         next.topics = prev.topics;
       }
       if (seq !== current.current) return;
-      if (!prev && tab === "Home" && !route.selection && page?.items.length) {
-        const seen = new Set(page.items.map((v) => v.id));
-        const fresh = (v: Video) => !seen.has(v.id);
-        // Keep Home responsive even if a repeated first page has a stale continuation.
+      if (next.layout) {
+        const previousRows =
+          prev?.layout ??
+          prev?.items.map((v) =>
+            v.short
+              ? { kind: "shorts" as const, ids: [v.id] }
+              : { kind: "video" as const, id: v.id },
+          );
+        next.layout = mergeRows([...(previousRows || []), ...next.layout]);
+        if (prev) next.fetchedAt = prev.fetchedAt ?? next.fetchedAt;
+      }
+      if (!prev && home) {
         if (
-          !next.items
-            .filter((v) => !v.short)
-            .slice(0, 5)
-            .some(fresh) &&
-          (page.token || next.token)
+          !next.layout?.length &&
+          (page?.items.length || page?.layout?.length)
+        )
+          throw Error();
+        const unchanged =
+          !!page && JSON.stringify(page.layout) === JSON.stringify(next.layout);
+        if (
+          background &&
+          (scrollY > 1 ||
+            document.querySelector("dialog[open],.feedPlayback.ready") ||
+            filter !== "All")
         ) {
-          const token = page.token || next.token;
-          const batch = await browse(user, tab, arg, token).catch(() => null);
-          if (seq !== current.current) return;
-          if (batch?.items.some(fresh)) {
-            next.items.push(...batch.items, ...page.items);
-            next.token = batch.token === token ? "" : batch.token;
-          }
-        }
-        if (!next.items.some(fresh)) {
-          delete page.shelf;
-          same(true);
-          renew((n) => n + 1);
+          if (!unchanged) stage(next);
           return;
         }
-        next.items = [
-          ...next.items.filter(fresh),
-          ...next.items.filter((v) => !fresh(v)),
-        ];
+        same(!background && unchanged);
+        commitHome(next);
+        return;
       }
       const unique = new Map(prev?.items.map((c) => [c.id, c]));
-      next.items.forEach((c) => unique.set(c.id, c));
+      next.items.forEach((c) => {
+        if (!unique.has(c.id)) unique.set(c.id, c);
+      });
       pause(
         unique.size === (prev?.items.length || 0) &&
           next.links?.length === (prev?.links?.length || 0),
@@ -345,15 +372,14 @@ function Feed({
           ),
         );
       }
-      if (tab === "Home" && !route.selection && !prev)
-        saveSnapshot("home", next.items.slice(0, 16));
+
       cache.set(key, next);
       saveFeeds();
       set(next);
     } catch {
       if (seq === current.current) {
         reportError("feed");
-        fail(true);
+        if (!background) fail(true);
       }
     } finally {
       if (seq === current.current) {
@@ -387,6 +413,31 @@ function Feed({
       document.removeEventListener("visibilitychange", visibility);
     };
   }, []);
+  const lastAttempt = useRef(0);
+  useEffect(() => {
+    if (!visible || !home || !page || pendingHome || busy || error) return;
+    const age = 15 * 60 * 1000;
+    function check() {
+      const now = Date.now();
+      if (
+        now - Math.max(page?.fetchedAt || 0, lastAttempt.current) < age ||
+        loading.current ||
+        document.hidden ||
+        !navigator.onLine ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      lastAttempt.current = now;
+      void load(undefined, true);
+    }
+    check();
+    const timer = setInterval(check, 60000);
+    window.addEventListener("online", check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", check);
+    };
+  }, [visible, home, page, pendingHome, busy, error, filter]);
   const previous = useRef(refresh);
   useEffect(() => {
     if (previous.current !== refresh) {
@@ -481,6 +532,8 @@ function Feed({
     (filter === "All" || filter === "Shorts");
   const clips = shelf ? items.filter((v) => v.short) : [];
   const onlyShorts = shelf && filter === "Shorts";
+  const structured =
+    tab === "Home" && filter === "All" ? page?.layout : undefined;
   const list = (shelf ? items.filter((v) => !v.short) : items).filter(
     (v) =>
       filter === "All" ||
@@ -544,6 +597,21 @@ function Feed({
           ))}
         </div>
       )}
+      {pendingHome && (
+        <button
+          className="newHome"
+          onClick={() => {
+            current.current++;
+            loading.current = false;
+            wait(false);
+            choose("All");
+            window.scrollTo(0, 0);
+            commitHome(pendingHome);
+          }}
+        >
+          ↑ New recommendations
+        </button>
+      )}
       {remote && <Pull busy={busy} refresh={() => load()} />}
       {unchanged && !onlyShorts && (
         <p role="status" className="feedNote">
@@ -569,7 +637,7 @@ function Feed({
         </div>
       )}
       <div className="grid">
-        {shelf && (
+        {onlyShorts && (
           <Shorts
             home={page!}
             key={generation}
@@ -578,18 +646,29 @@ function Feed({
             expanded={onlyShorts}
           />
         )}
-        {list.map((v) => (
-          <Card
-            key={v.id}
-            video={v}
-            preview={preview === v.id && !v.live && !v.short}
+        {structured && page ? (
+          <HomeRows
+            page={page}
+            items={items}
+            open={open}
+            visible={visible}
+            preview={preview}
           />
-        ))}
+        ) : (
+          list.map((v) => (
+            <Card
+              key={v.id}
+              video={v}
+              preview={preview === v.id && !v.live && !v.short}
+            />
+          ))
+        )}
         {busy && !items.length && <Skeletons />}
       </div>
       {!busy &&
         !error &&
         !page?.links?.length &&
+        !structured?.length &&
         !list.length &&
         !onlyShorts &&
         !clips.length && (
@@ -629,6 +708,9 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [video, watch] = useState<Video>();
   const selectedAt = useRef(0);
   const [prepare, setPrepare] = useState(() => read("prepare", true));
+  const [previewHistory, syncPreviews] = useState(() =>
+    read("previewHistory", false),
+  );
   const [previews, setPreviews] = useState(() => read("previews", prepare));
   const previewTime = useRef<number | undefined>(undefined);
   const [sleep, setSleep] = useState(0);
@@ -932,6 +1014,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       value={{
         user,
         play,
+        previewHistory,
         menu: options,
         channel,
         saved,
@@ -1335,7 +1418,24 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             </label>
             <small>
               Play muted videos on Home and in search results. Uses mobile data
-              and Wi-Fi. Previews don’t update your watch history.
+              and Wi-Fi.
+            </small>
+            <label className="row">
+              Preview watch history
+              <input
+                type="checkbox"
+                role="switch"
+                disabled={!previews}
+                checked={previewHistory}
+                onChange={(e) => {
+                  syncPreviews(e.target.checked);
+                  store("previewHistory", e.target.checked);
+                }}
+              />
+            </label>
+            <small>
+              When enabled, Home and Search previews watched for 10 seconds are
+              added to your YouTube history and can influence recommendations.
             </small>
             <label className="row">
               Prepare playback

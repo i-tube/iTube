@@ -14,12 +14,59 @@ function summary(p: Page | undefined) {
     p.token ? "more pages" : "no next page",
   ].join(" · ");
 }
-export async function compareHome(user: Client) {
+type Report = {
+  tv: string;
+  mobile: string;
+  overlap: string;
+  source: "TV" | "MWEB";
+};
+const decisions = new WeakMap<Client, Report>();
+function preferMobile(tv?: Page, mobile?: Page) {
+  if (!tv?.authenticated || !mobile?.authenticated || !mobile.token)
+    return false;
+  const count = (p: Page) => p.items.filter((v) => !v.short).length;
+  if (!count(tv) || count(mobile) < count(tv)) return false;
+  const features = (p: Page) => [
+    p.items.length - count(p),
+    p.topics?.length || 0,
+    p.extras || 0,
+  ];
+  const a = features(tv),
+    b = features(mobile);
+  return b.every((n, i) => n >= a[i]) && b.some((n, i) => n > a[i]);
+}
+
+// Compare once per active session on refresh. Never delay first paint or
+// send a continuation to a client other than the one which issued it.
+export async function refreshHome(user: Client, active: () => boolean) {
+  const prior = decisions.get(user);
+  if (prior?.source === "MWEB") {
+    const next = await browse(user, "Home", "", undefined, "All", "MWEB").catch(
+      () => undefined,
+    );
+    if (!active()) throw Error();
+    if (next?.authenticated && next.items.length && next.token) return next;
+    decisions.set(user, { ...prior, source: "TV" });
+  }
+  const tv = await browse(user, "Home", "");
+  if (!active()) throw Error();
+  if (prior || !tv.authenticated) return tv;
+  return (await assess(user, tv, active)).page || tv;
+}
+
+async function compareHome(user: Client) {
   if (!user.session.logged_in) throw Error();
   const tv = await browse(user, "Home", "", undefined, "All", "TV").catch(
     () => undefined,
   );
-  if (document.hidden || !user.session.logged_in) throw Error();
+  return (await assess(user, tv, () => true)).report;
+}
+async function assess(
+  user: Client,
+  tv: Page | undefined,
+  active: () => boolean,
+) {
+  if (!active() || document.hidden || !user.session.logged_in) throw Error();
   const mobile = await browse(user, "Home", "", undefined, "All", "MWEB").catch(
     () => undefined,
   );
@@ -31,7 +78,9 @@ export async function compareHome(user: Client) {
   const a = top(tv),
     b = top(mobile);
   const n = Math.min(a.length, b.length);
-  return {
+  if (!active() || document.hidden || !user.session.logged_in) throw Error();
+  const report: Report = {
+    source: preferMobile(tv, mobile) ? "MWEB" : "TV",
     tv: summary(tv),
     mobile: summary(mobile),
     overlap: n
@@ -43,10 +92,12 @@ export async function compareHome(user: Client) {
         " in the same position"
       : "No comparable results",
   };
+  decisions.set(user, report);
+  return { report, page: report.source === "MWEB" ? mobile : tv };
 }
 
 export function CompareFeeds({ user }: { user: Client }) {
-  const [report, set] = useState<Awaited<ReturnType<typeof compareHome>>>();
+  const [report, set] = useState<Report | undefined>(() => decisions.get(user));
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
   async function run() {
@@ -74,6 +125,9 @@ export function CompareFeeds({ user }: { user: Client }) {
           <strong>Mobile web</strong>
           <p>{report.mobile}</p>
           <p>{report.overlap}</p>
+          <strong>
+            Next Home refresh · {report.source === "MWEB" ? "Mobile web" : "TV"}
+          </strong>
         </section>
       )}
       {error && (

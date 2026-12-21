@@ -58,6 +58,7 @@ export function progress(v: Video) {
 }
 export const Context = createContext<{
   user: Client;
+  previewHistory: boolean;
   play: (v: Video, list?: Page, previewTime?: number) => void;
   menu: (v: Video) => void;
   channel: (v: Video) => void;
@@ -123,6 +124,7 @@ export function Card({
     branding,
     originals,
     user,
+    previewHistory,
     save,
     saved,
     notify,
@@ -222,7 +224,14 @@ export function Card({
           <strong>{alt.title || v.title}</strong>
         </div>
       </button>
-      {preview && <FeedPlayback item={v} media={media} progress={pct} />}
+      {preview && (
+        <FeedPlayback
+          historyUser={previewHistory ? user : undefined}
+          item={v}
+          media={media}
+          progress={pct}
+        />
+      )}
       <div className="meta">
         <button
           aria-label={"Channel " + v.by}

@@ -21,8 +21,8 @@ export function begin() {
     scrolls.set(keyFor(route), y);
     filters.set(keyFor(route), filter);
   }
-  for (const { key, items, more } of snapshot("feeds")) {
-    const page = { items, token: "" };
+  for (const { key, items, more, layout, fetchedAt } of snapshot("feeds")) {
+    const page = { items, token: "", layout, fetchedAt };
     if (more) restored.add(page);
     cache.set(key, page);
   }
@@ -67,6 +67,8 @@ export function saveFeeds() {
             {
               key,
               items: p.items.slice(0, 120),
+              layout: p.layout?.slice(0, 120),
+              fetchedAt: p.fetchedAt,
               more: !!p.token || restored.has(p) || p.items.length > 120,
             },
           ]

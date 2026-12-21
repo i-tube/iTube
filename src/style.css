@@ -1052,12 +1052,6 @@ html:has(.pull) {
   grid-column: 1/-1;
   min-width: 0;
 }
-.shortShelf:has(.shortRow) {
-  order: 1;
-}
-.shortShelf ~ article:not(:first-of-type) {
-  order: 2;
-}
 .shortShelf .clipOpen {
   position: relative;
   overflow: hidden;
@@ -1667,11 +1661,6 @@ body:has(.reel) nav button[aria-current] {
 }
 .reel .shortInfo .subscribe {
   flex: none;
-}
-@media (min-width: 700px) {
-  .shortShelf ~ article:not(:first-of-type) {
-    order: 0;
-  }
 }
 
 /* The watch player remains accessible above the discussion. */
@@ -2932,4 +2921,88 @@ dialog header strong[tabindex="-1"]:focus {
 }
 .feedComparison p:last-child {
   margin: 0;
+}
+main > .top,
+main > .chips {
+  transition: transform 180ms ease-out;
+}
+main.readingHome:not(:has(.top :focus-visible, .chips :focus-visible))
+  > :is(.top, .chips) {
+  transform: translateY(calc(-110px - var(--safe)));
+  pointer-events: none;
+}
+main.readingHome::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--safe);
+  background: var(--bg);
+  z-index: 4;
+}
+@media (prefers-reduced-motion: reduce) {
+  main > .top,
+  main > .chips {
+    transition: none;
+  }
+}
+.newHome {
+  position: fixed;
+  z-index: 4;
+  top: calc(116px + var(--safe));
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  box-shadow: 0 3px 14px #0004;
+  border-radius: 24px;
+  padding: 0 18px;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--fg);
+  color: var(--bg);
+}
+.readingHome .newHome {
+  top: calc(10px + var(--safe));
+}
+.homePost,
+.homeCollection {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--soft);
+  text-align: left;
+  overflow-wrap: anywhere;
+  align-self: start;
+}
+.homePost div,
+.homePost a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.homePost p {
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+.homePost a,
+.homePost button,
+.moreClips {
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 44px;
+}
+.moreClips {
+  width: 100%;
+}
+.homeCollection span {
+  flex: 1;
+}
+.homeCollection .thumb {
+  width: 34%;
+  flex: none;
+  border-radius: 10px;
+}
+.homePost small,
+.homeCollection small {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
 }

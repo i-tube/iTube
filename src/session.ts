@@ -106,6 +106,9 @@ window.addEventListener("pageshow", (e) => {
 export async function forget() {
   stopped = true;
   try {
+    localStorage.removeItem("itube:previewHistory");
+  } catch {}
+  try {
     await record(null);
   } catch {
     if (!sessionStorage.getItem(legacy)) {
@@ -125,7 +128,7 @@ export async function forget() {
 
 // A snapshot can only be opened with this installation's current grant key.
 // Never persist continuation tokens, URLs for media streams or relay responses.
-import type { Video } from "./browser";
+import type { Video, HomeRow } from "./browser";
 export type Route = {
   tab: string;
   arg: string;
@@ -137,7 +140,13 @@ type Data = {
   home: Video[];
   queue: Video[];
   visits: Visit[];
-  feeds: { key: string; items: Video[]; more: boolean }[];
+  feeds: {
+    key: string;
+    items: Video[];
+    more: boolean;
+    layout?: HomeRow[];
+    fetchedAt?: number;
+  }[];
 };
 type Slot = keyof Data;
 const slots = ["home", "queue", "visits", "feeds"] as const;
