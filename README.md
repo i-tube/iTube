@@ -15,7 +15,7 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 
 Swipe down from a menu header or the top of its list to dismiss it. This also works for comments.
 
-Flick the mini-player down or drag it past the bottom edge to close it. Drag slowly to move it, or swipe sideways to tuck it away without stopping playback.
+Flick the mini-player down or drag it past the bottom edge to close it. Drag it to snap to the nearest corner, or drag past a side edge to tuck it away without stopping playback.
 
 - Drag the timeline to preview a timestamp, chapter and storyboard frame when available. Move your finger up while dragging for ten times finer control. Release to seek.
 - Pinch out on a regular video to fill the player and pinch in to restore its original framing. Swipe up in phone landscape to see related videos.

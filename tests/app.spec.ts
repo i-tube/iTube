@@ -842,9 +842,42 @@ test.describe("mobile player gestures", () => {
     await expect.poll(width).toBeLessThan(w + 25);
     [x, y] = await center();
     await send("touchStart", [x, y]);
-    await send("touchMove", [x, y - 180]);
+    await send("touchMove", [x, 180]);
     await send("touchEnd");
-    await expect.poll(async () => (await center())[1]).toBeLessThan(y - 100);
+    await expect.poll(async () => (await center())[1]).toBeLessThan(65);
+    await page.waitForTimeout(280);
+    for (const [toX, toY, right, bottom] of [
+      [130, 180, false, false],
+      [125, 620, false, true],
+      [255, 640, true, true],
+      [265, 140, true, false],
+    ] as const) {
+      const [cx, cy] = await center();
+      await send("touchStart", [cx, cy]);
+      await send("touchMove", [toX, toY]);
+      await send("touchEnd");
+      await page.waitForTimeout(280);
+      const r = (await mini.boundingBox())!;
+      expect(Math.abs((right ? 390 - r.x - r.width : r.x) - 8)).toBeLessThan(1);
+      const nav = (await page.locator("nav").boundingBox())!;
+      expect(
+        Math.abs((bottom ? nav.y - r.y - r.height : r.y) - 8),
+      ).toBeLessThan(1);
+    }
+    await page.setViewportSize({ width: 430, height: 932 });
+    await expect
+      .poll(async () => {
+        const r = (await mini.boundingBox())!;
+        return Math.abs(430 - r.x - r.width - 8);
+      })
+      .toBeLessThan(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect
+      .poll(async () => {
+        const r = (await mini.boundingBox())!;
+        return Math.abs(390 - r.x - r.width - 8);
+      })
+      .toBeLessThan(1);
     [x, y] = await center();
     await send("touchStart", [x, y]);
     await send("touchMove", [389, y]);
@@ -852,6 +885,7 @@ test.describe("mobile player gestures", () => {
     await expect(page.getByLabel("Show player")).toBeVisible();
     await page.touchscreen.tap(378, y);
     await expect(page.getByLabel("Expand player")).toBeVisible();
+    await page.waitForTimeout(280);
     [x, y] = await center();
     await page.touchscreen.tap(x, y);
     await expect(page.locator(".watch")).toBeVisible();
