@@ -1,4 +1,5 @@
-import { recordRating, useRating } from "./ratings";
+import { reportError } from "./diagnostics";
+import { rateVideo, useRating } from "./ratings";
 import { FeedPlayback } from "./FeedPlayback";
 import { fromCard } from "./motion";
 import { anticipate } from "./lookahead";
@@ -138,13 +139,10 @@ export function Card({
   async function rate() {
     wait(true);
     try {
-      const r = await (liked
-        ? user.interact.removeRating(v.id)
-        : user.interact.like(v.id));
-      if (!r.success || r.data.error) throw Error();
-      recordRating(user, v.id, liked ? "INDIFFERENT" : "LIKE");
+      await rateVideo(user, v.id, liked ? "INDIFFERENT" : "LIKE");
       notify(liked ? "Like removed" : "Liked on YouTube");
     } catch {
+      reportError("action");
       notify("Couldn’t update your rating.");
     } finally {
       wait(false);

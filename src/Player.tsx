@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { recordRating, useRating } from "./ratings";
+import { rateVideo, recordRating, useRating } from "./ratings";
 import { Ambient } from "./Ambient";
 import { openingPoster, useOpening } from "./motion";
 import { PlaybackMetrics } from "./performance";
@@ -1141,18 +1141,15 @@ export function Player({
         if (!response.success || response.data.error) throw Error();
         set({ ...details, subscribed: !sub });
       } else {
-        const clear = rating === action;
-        const result = await (clear
-          ? user.interact.removeRating(id)
-          : action === "LIKE"
-            ? user.interact.like(id)
-            : user.interact.dislike(id));
-        if (!result.success || result.data.error) throw Error();
-        recordRating(user, id, clear ? "INDIFFERENT" : action);
+        await rateVideo(user, id, rating === action ? "INDIFFERENT" : action);
       }
     } catch {
       reportError("action");
-      notify("YouTube couldn’t update your account.");
+      notify(
+        action === "subscribe"
+          ? "YouTube couldn’t update your account."
+          : "Couldn’t update your rating.",
+      );
     } finally {
       wait(false);
     }

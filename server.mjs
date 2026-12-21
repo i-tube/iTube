@@ -83,6 +83,9 @@ function serve(req, res, file) {
 }
 const authenticated = new Set(
   [
+    "like/like",
+    "like/dislike",
+    "like/removelike",
     "comment/create_comment",
     "comment/create_comment_reply",
     "comment/perform_comment_action",
@@ -104,9 +107,6 @@ const allowed = new Map([
   ["/youtubei/v1/search", "POST"],
   ["/youtubei/v1/next", "POST"],
 
-  ["/youtubei/v1/like/like", "POST"],
-  ["/youtubei/v1/like/dislike", "POST"],
-  ["/youtubei/v1/like/removelike", "POST"],
   ["/youtubei/v1/subscription/subscribe", "POST"],
   ["/youtubei/v1/subscription/unsubscribe", "POST"],
   ["/api/stats/playback", "GET"],
@@ -252,7 +252,8 @@ async function relay(req, res) {
   } catch {
     return res.writeHead(400).end();
   }
-  const { method, headers = {}, body } = input;
+  const { method, headers = {} } = input;
+  let { body } = input;
   if (
     !headers ||
     typeof headers !== "object" ||
@@ -278,6 +279,21 @@ async function relay(req, res) {
     !/^Bearer \S+$/i.test(headers.authorization || "")
   )
     return res.writeHead(403).end();
+  if (u.pathname.startsWith("/youtubei/v1/like/")) {
+    let data;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      return res.writeHead(400).end();
+    }
+    // Installed clients through 1.15.2 send the video ID as a string.
+    const id =
+      typeof data?.target === "string" ? data.target : data?.target?.videoId;
+    if (typeof id !== "string" || !/^[-\w]{11}$/.test(id))
+      return res.writeHead(403).end();
+    data.target = { videoId: id };
+    body = JSON.stringify(data);
+  }
   if (u.pathname === "/youtubei/v1/browse/edit_playlist") {
     let data;
     try {

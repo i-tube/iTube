@@ -4684,3 +4684,52 @@ test.describe("audio handoff", () => {
       },
     );
 });
+test.describe("video ratings", () => {
+  test.use({ serviceWorkers: "block" });
+  test("send a structured video target from player and feed and preserve state on rejection", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    const writes: any[] = [];
+    await page.route("**/relay", (r) => {
+      const { url, headers, body } = r.request().postDataJSON();
+      if (!url.includes("/like/")) return r.fallback();
+      const req = JSON.parse(body);
+      writes.push({
+        op: new URL(url).pathname.split("/").pop(),
+        target: req.target,
+        client: req.context.client.clientName,
+        auth: headers.authorization === "Bearer test",
+      });
+      return writes.length === 5
+        ? r.fulfill({ status: 400, json: { error: { code: 400 } } })
+        : r.fulfill({ json: { actions: [{}] } });
+    });
+    const like = page.getByLabel("Like", { exact: true });
+    await expect(like).toHaveAttribute("aria-pressed", "true");
+    await like.click();
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+    await page.getByLabel("Dislike", { exact: true }).click();
+    await expect(page.getByLabel("Dislike", { exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await like.click();
+    await expect(like).toHaveAttribute("aria-pressed", "true");
+    await page.getByLabel("Minimize").click();
+    const feed = page.getByLabel("Like video").first();
+    await feed.click();
+    await expect(feed).toHaveAttribute("aria-pressed", "false");
+    await feed.click();
+    await expect(page.getByText("Couldn’t update your rating.")).toBeVisible();
+    await expect(feed).toHaveAttribute("aria-pressed", "false");
+    expect(writes).toEqual(
+      ["removelike", "dislike", "like", "removelike", "like"].map((op) => ({
+        op,
+        target: { videoId: "abcdefghijk" },
+        client: "TVHTML5",
+        auth: true,
+      })),
+    );
+  });
+});
