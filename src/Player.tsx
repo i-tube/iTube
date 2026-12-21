@@ -1,3 +1,4 @@
+import { cachedLogo } from "./logos";
 import { Recommendations } from "./Recommendations";
 import { thumbnails, placeholder } from "./thumbnails";
 import { qualityOptions } from "./quality";
@@ -160,6 +161,7 @@ export function Player({
     item.short ? stepShort : undefined,
   );
   const [details, set] = useState<Details>();
+  const [feedLogo] = useState(() => cachedLogo(item));
   const [sheet, show] = useState("");
   const profile = useProfile(user, !!details?.comments && !mini && !item.short);
   const [compose, writing] = useState(false);
@@ -229,7 +231,7 @@ export function Player({
   const v = {
     ...item,
     by: details?.by || item.by,
-    avatar: details?.avatar || item.avatar,
+    avatar: details?.avatar || item.avatar || feedLogo,
     channel: details?.channel || item.channel,
     title: alt.title || details?.title || item.title,
   };

@@ -2,7 +2,7 @@ import { Thumbnail } from "./thumbnails";
 export { Thumbnail };
 import { useSheetGesture } from "./sheetGesture";
 import { Discussion } from "./Discussion";
-import { cachedLogo, loadLogo } from "./logos";
+import { cachedLogo, loadLogo, type Logo } from "./logos";
 import {
   createContext,
   useContext,
@@ -68,8 +68,19 @@ export const Context = createContext<{
   mode: SkipMode;
   setMode: (mode: SkipMode) => void;
 }>(null!);
-export function Avatar({ name, url }: { name: string; url?: string }) {
+export function Avatar({ name, url }: { name: string; url?: Logo }) {
   const [broken, set] = useState<string>();
+  if (Array.isArray(url)) {
+    const extra = url.length > 4 ? url.length - 3 : 0;
+    return (
+      <span aria-hidden className="avatarStack" data-count={url.length}>
+        {url.slice(0, extra ? 3 : 4).map((src) => (
+          <Avatar key={src} name={name} url={src} />
+        ))}
+        {extra > 0 && <span className="avatar">+{extra}</span>}
+      </span>
+    );
+  }
   return (
     <span
       aria-hidden

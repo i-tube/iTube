@@ -1679,3 +1679,127 @@ test("regular videos show a spinner on stalls and clear it on playback", async (
   await expect(page.getByLabel("Loading video")).toHaveCount(0);
   await expect(page.locator(".transport")).toBeVisible();
 });
+
+test("collaboration avatars stay separate from the uploader and other collaborations", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      "itube-session",
+      JSON.stringify({
+        access_token: "test",
+        refresh_token: "dummy",
+        expiry_date: "2099-01-01",
+      }),
+    ),
+  );
+  await page.route("https://**/*", (r) =>
+    r.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88"/>',
+    }),
+  );
+  const ids = [2, 1, 3, 4, 6];
+  let requests = 0;
+  const stack = (n: number) => ({
+    avatarStackViewModel: {
+      avatars: Array.from({ length: n }, (_, i) => ({
+        avatarViewModel: {
+          image: { sources: [{ url: "https://yt3.ggpht.com/" + n + "-" + i }] },
+        },
+      })),
+    },
+  });
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    if (url.includes("/browse"))
+      return r.fulfill({
+        json: {
+          contents: ids.map((n) => ({
+            videoRenderer: {
+              title: { simpleText: "Video " + n },
+              videoId: String(n).repeat(11),
+              ownerText: {
+                runs: [
+                  {
+                    text:
+                      n === 1
+                        ? "Alpha"
+                        : n === 2
+                          ? "Alpha and Beta"
+                          : "Alpha and others",
+                    navigationEndpoint: {
+                      browseEndpoint: { browseId: "UCabcdefghijklmnopqrstuv" },
+                    },
+                  },
+                ],
+              },
+              ...(n === 4 ? { avatarStack: stack(n) } : {}),
+            },
+          })),
+        },
+      });
+    if (url.includes("/next")) {
+      requests++;
+      expect(new URL(url).searchParams.get("fields")).toContain("avatarStack");
+      const n = Number(JSON.parse(body).videoId[0]);
+      const owner =
+        n === 1
+          ? {
+              thumbnail: {
+                thumbnails: [{ url: "https://yt3.ggpht.com/solo" }],
+              },
+            }
+          : { avatarStack: stack(n) };
+      const results = {
+        contents: [
+          {
+            itemSectionRenderer: {
+              contents: [
+                {
+                  videoMetadataRenderer: {
+                    owner: { videoOwnerRenderer: owner },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      };
+      return r.fulfill({
+        json: {
+          contents: { singleColumnWatchNextResults: { results: { results } } },
+        },
+      });
+    }
+    return r.fulfill({ json: {} });
+  });
+  await page.goto("/");
+  for (let run = 0; run < 2; run++) {
+    for (const [index, n] of ids.entries()) {
+      const row = page.locator("article .meta").nth(index);
+      await row.scrollIntoViewIfNeeded();
+      await expect(row.locator(".avatar img")).toHaveCount(n > 4 ? 3 : n);
+      await expect(row.locator("img").first()).toHaveAttribute(
+        "src",
+        "https://yt3.ggpht.com/" + (n === 1 ? "solo" : n + "-0"),
+      );
+      if (n > 4)
+        await expect(row.getByText("+3", { exact: true })).toBeVisible();
+    }
+    expect(requests).toBe(4);
+    if (!run) await page.reload();
+  }
+  // Keep the watch metadata unavailable so it cannot hide a first-render regression.
+  await page.route("**/relay", (r) => r.abort());
+  await page.locator("article .card").first().click();
+  await expect(page.locator(".tools .author img")).toHaveCount(2);
+  await expect(page.locator(".tools .author img").first()).toHaveAttribute(
+    "src",
+    "https://yt3.ggpht.com/2-0",
+  );
+});
