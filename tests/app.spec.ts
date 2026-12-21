@@ -4630,3 +4630,57 @@ test.describe("Shorts return", () => {
       },
     );
 });
+test.describe("audio handoff", () => {
+  test.use({ serviceWorkers: "block" });
+  for (const stalled of ["seek", "startup"])
+    test(
+      "recovers a stuck audio " + stalled + " and keeps the video position",
+      async ({ page }) => {
+        await page.clock.install();
+        const reports: any[] = [];
+        await page.route("**/diagnostics", (r) => {
+          reports.push(r.request().postDataJSON());
+          return r.fulfill({ status: 204 });
+        });
+        const { tick } = await fixture(page, "Off");
+        await tick(82);
+        await page.evaluate((stalled) => {
+          localStorage.setItem("itube:reportErrors", "true");
+          const audio = document.querySelector("audio")!;
+          audio.play = async () => {
+            audio.dataset.attempt = String(
+              Number(audio.dataset.attempt || 0) + 1,
+            );
+            if (stalled === "seek") {
+              audio.dispatchEvent(new Event("loadedmetadata"));
+              audio.dispatchEvent(new Event("playing"));
+              audio.dispatchEvent(new Event("waiting"));
+              Object.defineProperty(audio, "seeking", {
+                get: () => true,
+                configurable: true,
+              });
+              audio.dispatchEvent(new Event("seeking"));
+            }
+            return new Promise<void>(() => {});
+          };
+        }, stalled);
+        await page.getByLabel("Playback settings").click();
+        await page.getByText("Listen in background").click();
+        const audio = page.locator("audio");
+        await expect(audio).toHaveAttribute("data-attempt", "1");
+        await page.clock.fastForward(11000);
+        await expect(audio).toHaveAttribute("data-attempt", "2");
+        await expect
+          .poll(() =>
+            reports.some((r) => r.code === "timeout" && r.engine === "audio"),
+          )
+          .toBe(true);
+        await page.clock.fastForward(11000);
+        await expect(page.locator(".mediaSpinner")).toHaveCount(0);
+        await expect(page.locator("video")).toBeVisible();
+        await page.locator("video").dispatchEvent("loadedmetadata");
+        await expect(page.locator("video")).toHaveJSProperty("currentTime", 82);
+        await expect(audio).toHaveAttribute("data-attempt", "2");
+      },
+    );
+});
