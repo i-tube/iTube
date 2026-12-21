@@ -111,101 +111,160 @@ test("browser loads authenticated TV feed and points video at CDN", async ({
   );
   expect(anonymous).toBe(true);
 });
-for (const mode of ["clipboard blocked", "popup blocked", "normal"]) {
-  test("activation keeps iTube open, " + mode, async ({ page }) => {
-    const blocked = mode === "clipboard blocked";
-    if (mode === "popup blocked")
-      await page.addInitScript(() => {
-        window.open = () => null;
-      });
-    let issued = 0,
-      approved = false;
-    await page.addInitScript((blocked) => {
-      Object.defineProperty(navigator, "clipboard", {
-        value: {
-          writeText: async (text: string) => {
-            if (blocked) throw Error();
-            sessionStorage.setItem("test-copy", text);
-          },
-        },
-      });
-    }, blocked);
-    await page.route("https://**/*", (r) => r.abort());
-    await page
-      .context()
-      .route("https://www.google.com/device", (r) =>
-        r.fulfill({ contentType: "text/html", body: "Approve" }),
-      );
-    await page.route("**/relay", (r) => {
-      const { url } = r.request().postDataJSON();
-      const path = new URL(url).pathname;
-      if (path === "/sw.js_data")
-        return r.fulfill({
-          body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+test.describe("device sign-in", () => {
+  // WebKit can route requests through the service worker before Playwright
+  // sees them. Keep device authorization entirely on the fixture relay.
+  test.use({ serviceWorkers: "block" });
+  for (const mode of [
+    "clipboard blocked",
+    "popup blocked",
+    "normal",
+    "replacement",
+    "resume",
+    "expired",
+  ]) {
+    test("activation keeps iTube open, " + mode, async ({ page }) => {
+      const blocked = mode === "clipboard blocked";
+      if (mode === "popup blocked")
+        await page.addInitScript(() => {
+          window.open = () => null;
         });
-      if (path === "/tv")
-        return r.fulfill({
-          body: '<script id="base-js" src="/s/_/kabuki/_/js/test"></script>',
-        });
-      if (path.startsWith("/s/"))
-        return r.fulfill({ body: 'clientId:"test",clientSecret:"fixture"' });
-      if (path.endsWith("/code")) {
-        issued++;
-        return r.fulfill({
-          json: {
-            user_code: "TEST-CODE",
-            device_code: "grant",
-            interval: 1,
-            expires_in: 300,
-            verification_url: "https://www.google.com/device",
+      const polls: string[] = [];
+      let issued = 0,
+        approved = false;
+      await page.addInitScript((blocked) => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async (text: string) => {
+              if (blocked) throw Error();
+              sessionStorage.setItem("test-copy", text);
+            },
           },
         });
-      }
-      if (path.endsWith("/token"))
-        return r.fulfill({
-          json: approved
-            ? {
-                access_token: "test",
-                refresh_token: "fixture",
-                expires_in: 600,
-              }
-            : { error: "authorization_pending" },
-        });
-      return r.fulfill({ json: { contents: [] } });
-    });
-    await page.goto("/");
-    await page.getByText("Sign in to YouTube").click();
+      }, blocked);
+      await page.route("https://**/*", (r) => r.abort());
+      await page
+        .context()
+        .route("https://www.google.com/device", (r) =>
+          r.fulfill({ contentType: "text/html", body: "Approve" }),
+        );
+      await page.route("**/relay", (r) => {
+        const { url } = r.request().postDataJSON();
+        const path = new URL(url).pathname;
+        if (path === "/sw.js_data")
+          return r.fulfill({
+            body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+          });
+        if (path === "/tv")
+          return r.fulfill({
+            body: '<script id="base-js" src="/s/_/kabuki/_/js/test"></script>',
+          });
+        if (path.startsWith("/s/"))
+          return r.fulfill({ body: 'clientId:"test",clientSecret:"fixture"' });
+        if (path.endsWith("/code")) {
+          issued++;
+          return r.fulfill({
+            json: {
+              user_code: issued === 1 ? "TEST-CODE" : "SECOND-CODE",
+              device_code: "grant" + issued,
+              interval: 1,
+              expires_in: 300,
+              verification_url: "https://www.google.com/device",
+            },
+          });
+        }
+        if (path.endsWith("/token")) {
+          const { code } = JSON.parse(r.request().postDataJSON().body);
+          polls.push(code);
+          if (mode === "expired" && code === "grant1")
+            return r.fulfill({ json: { error: "expired_token" } });
+          return r.fulfill({
+            json: approved
+              ? {
+                  access_token: "test",
+                  refresh_token: "fixture",
+                  expires_in: 600,
+                }
+              : { error: "authorization_pending" },
+          });
+        }
+        return r.fulfill({ json: { contents: [] } });
+      });
+      await page.goto("/");
+      await page.getByText("Sign in to YouTube").click();
 
-    const opened = page.context().waitForEvent("page", { timeout: 5000 });
-    await page.getByText("Copy code and open Google").click({ timeout: 3000 });
-    if (blocked) await page.getByText("Continue to Google").click();
-    if (mode === "popup blocked")
-      await page.getByText("Code copied · Open Google").click();
-    const google = await opened;
-    await expect(google).toHaveURL("https://www.google.com/device");
-    expect(await google.evaluate(() => window.opener === null)).toBe(true);
-    await expect(page).toHaveURL("/");
-    if (blocked) {
+      await expect(page.getByText("TEST-CODE")).toBeVisible();
+      const opened = page.context().waitForEvent("page", { timeout: 5000 });
+      await page
+        .getByText("Copy code and open Google")
+        .click({ timeout: 3000 });
+      if (blocked) await page.getByText("Continue to Google").click();
+      if (mode === "popup blocked")
+        await page.getByText("Code copied · Open Google").click();
+      const google = await opened;
+      await expect(google).toHaveURL("https://www.google.com/device");
+      expect(await google.evaluate(() => window.opener === null)).toBe(true);
+      await expect(page).toHaveURL("/");
       await google.close();
-      await page.reload();
-    }
-    approved = true;
-    await expect(
-      page.getByText("Subscriptions", { exact: true }),
-    ).toBeVisible();
-    if (!blocked) await google.close();
-    await expect(page).toHaveURL("/");
-    expect(issued).toBe(1);
-    expect(
-      await page.evaluate(() => sessionStorage.getItem("itube-activation")),
-    ).toBeNull();
-    if (!blocked)
+      await page.bringToFront();
+      if (blocked) {
+        await page.reload();
+      }
+      await expect(
+        page.getByText("Waiting for Google approval…"),
+      ).toBeVisible();
+      await expect(page.getByText("TEST-CODE")).toHaveCount(0);
+      await expect(page.locator("a[href*=google]")).toHaveCount(0);
+      const replace = mode === "replacement" || mode === "expired";
+      if (replace) {
+        if (mode === "expired")
+          await expect(page.getByText(/This code has expired/)).toBeVisible();
+        await page.getByRole("button", { name: "Get a new code" }).click();
+        await expect(page.getByText("SECOND-CODE")).toBeVisible();
+        polls.length = 0;
+        const second = page.context().waitForEvent("page");
+        await page.getByText("Copy code and open Google").click();
+        await (await second).close();
+      }
+      if (mode === "resume") {
+        await page.evaluate(() => {
+          Object.defineProperty(document, "hidden", {
+            value: true,
+            configurable: true,
+          });
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await page.waitForTimeout(1200);
+        expect(polls).toEqual([]);
+        await page.evaluate(() => {
+          Object.defineProperty(document, "hidden", {
+            value: false,
+            configurable: true,
+          });
+          document.dispatchEvent(new Event("visibilitychange"));
+          window.dispatchEvent(new Event("pageshow"));
+          window.dispatchEvent(new Event("focus"));
+        });
+        await expect.poll(() => polls.length).toBe(1);
+      }
+      approved = true;
+      await expect(
+        page.getByText("Subscriptions", { exact: true }),
+      ).toBeVisible();
+      await expect(page).toHaveURL("/");
+      expect(issued).toBe(replace ? 2 : 1);
+      if (replace) expect([...new Set(polls)]).toEqual(["grant2"]);
+      if (mode === "resume") expect(polls).toEqual(["grant1", "grant1"]);
       expect(
-        await page.evaluate(() => sessionStorage.getItem("test-copy")),
-      ).toBe("TEST-CODE");
-  });
-}
-
+        await page.evaluate(() => sessionStorage.getItem("itube-activation")),
+      ).toBeNull();
+      if (!blocked)
+        expect(
+          await page.evaluate(() => sessionStorage.getItem("test-copy")),
+        ).toBe(replace ? "SECOND-CODE" : "TEST-CODE");
+    });
+  }
+});
 import type { Page } from "@playwright/test";
 async function fixture(
   page: Page,

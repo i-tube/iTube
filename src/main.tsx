@@ -1,6 +1,6 @@
 import { reportError } from "./diagnostics";
 import { Thumbnail } from "./thumbnails";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Client } from "./browser";
 import type { App } from "./App";
 import { createRoot } from "react-dom/client";
@@ -13,18 +13,29 @@ import {
   remember,
   forget,
 } from "./session";
-type Activation = Awaited<
-  ReturnType<Client["session"]["oauth"]["getDeviceAndUserCode"]>
->;
-const pendingKey = "itube-activation";
-function restore(): Activation | undefined {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(pendingKey) || "null");
-    if (saved?.expires > Date.now()) return saved.request;
-  } catch {}
-  sessionStorage.removeItem(pendingKey);
-}
-function ActivationCard({ request }: { request: Activation }) {
+import {
+  activate,
+  ApprovalError,
+  clearActivation,
+  restoreActivation,
+  saveActivation,
+  type Activation,
+} from "./activation";
+function ActivationCard({
+  pending,
+  signal,
+}: {
+  pending: Activation;
+  signal: AbortSignal;
+}) {
+  const { request } = pending;
+  const [opened, markOpened] = useState(pending.opened);
+  const [copying, setCopying] = useState(false);
+  function handoff() {
+    pending.opened = true;
+    saveActivation(pending);
+    markOpened(true);
+  }
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
   const url = new URL(request.verification_url);
@@ -39,17 +50,42 @@ function ActivationCard({ request }: { request: Activation }) {
     ].includes(url.hostname)
   )
     return <p>Unrecognized activation address. Reload to try again.</p>;
-  async function activate() {
+  if (opened)
+    return (
+      <>
+        <strong role="status">Waiting for Google approval…</strong>
+        <p>
+          Approve the code once in Google, then return here. If Google says the
+          code was already redeemed, wait here while iTube checks.
+        </p>
+        <p>
+          If sign-in doesn't finish, close the Google tab and get a new code.
+        </p>
+      </>
+    );
+  async function copyAndOpen() {
+    setCopying(true);
     try {
       await navigator.clipboard.writeText(request.user_code);
     } catch {
+      setCopying(false);
       setManual(true);
       return;
     }
     // Keep iTube alive to poll the device grant. Safari may require a
     // separate tap to open a tab after the clipboard promise resolves.
-    setCopied(true);
-    window.open(request.verification_url, "_blank", "noopener,noreferrer");
+    if (signal.aborted || pending.opened) return;
+    setCopying(false);
+    // noopener makes even successful opens return null. Detach the
+    // blank tab before navigating so we can detect a blocked popup.
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      setCopied(true);
+      return;
+    }
+    tab.opener = null;
+    tab.location.replace(request.verification_url);
+    handoff();
   }
   return (
     <>
@@ -62,13 +98,14 @@ function ActivationCard({ request }: { request: Activation }) {
       {manual || copied ? (
         <a
           href={request.verification_url}
+          onClick={handoff}
           target="_blank"
           rel="noopener noreferrer"
         >
           {copied ? "Code copied · Open Google" : "Continue to Google"}
         </a>
       ) : (
-        <button className="connect" onClick={activate}>
+        <button className="connect" onClick={copyAndOpen} disabled={copying}>
           Copy code and open Google
         </button>
       )}
@@ -85,7 +122,12 @@ function Root() {
   const [failedRestore, failed] = useState(false);
   const [temporary, temp] = useState(false);
   const [message, say] = useState("");
+  const active = useRef<AbortController | null>(null);
   async function signIn(saved?: Awaited<ReturnType<typeof savedGrant>>) {
+    active.current?.abort();
+    active.current = new AbortController();
+    const { signal } = active.current;
+    prompt(undefined);
     if (!saved) clearSnapshots();
     failed(false);
     wait(true);
@@ -98,37 +140,11 @@ function Root() {
       setHome(() => App);
       const yt = await connect();
 
-      const pending = !saved && restore();
-      if (pending) {
-        prompt(pending);
-        say("Checking approval…");
-        // A browser may discard the original page during device approval.
-        // Resume polling the same device grant instead of creating a new code.
-        const oauth = yt.session.oauth;
-        oauth.client_id = await oauth.getClientID();
-        await new Promise<void>((resolve, reject) => {
-          yt.session.once("auth-error", reject);
-          yt.session.once("auth", () => {
-            yt.session.logged_in = true;
-            resolve();
-          });
-          oauth.pollForAccessToken(pending);
-        });
-      } else {
-        if (!saved)
-          yt.session.once("auth-pending", (request) => {
-            sessionStorage.setItem(
-              pendingKey,
-              JSON.stringify({
-                request,
-                expires: Date.now() + request.expires_in * 1000,
-              }),
-            );
-            prompt(request);
-            say("");
-          });
-        await yt.session.signIn(saved);
-      }
+      signal.throwIfAborted();
+      if (saved) await yt.session.signIn(saved);
+      else await activate(yt, signal, prompt, say);
+      signal.throwIfAborted();
+      prompt(undefined);
       temp(!(await remember(yt)));
       yt.session.on("update-credentials", () => {
         void remember(yt)
@@ -137,25 +153,31 @@ function Root() {
       });
       login(yt);
       say("");
-    } catch {
+    } catch (error) {
+      if (signal.aborted) return;
       reportError("session");
       failed(!!saved);
       say(
-        saved
-          ? "Couldn’t restore your session. Check your connection and retry, or sign in again."
-          : "Could not sign in. Try again.",
+        error instanceof ApprovalError
+          ? error.message
+          : saved
+            ? "Couldn’t restore your session. Check your connection and retry, or sign in again."
+            : "Could not sign in. Try again.",
       );
     } finally {
-      sessionStorage.removeItem(pendingKey);
-      prompt(undefined);
-      wait(false);
+      if (!signal.aborted) {
+        active.current?.abort();
+        clearActivation();
+        prompt(undefined);
+        wait(false);
+      }
     }
   }
   async function restoreLogin() {
     wait(true);
     try {
       const saved = await savedGrant();
-      if (saved || restore()) await signIn(saved);
+      if (saved || restoreActivation()) await signIn(saved);
       else wait(false);
     } catch {
       reportError("session");
@@ -218,7 +240,18 @@ function Root() {
       <section className="intro">
         <h1>{code ? "Connect your account" : "Your YouTube library"}</h1>
         {code ? (
-          <ActivationCard request={code} />
+          <>
+            <ActivationCard pending={code} signal={active.current!.signal} />
+            <button
+              className="connect fresh-code"
+              onClick={() => {
+                clearActivation();
+                void signIn();
+              }}
+            >
+              Get a new code
+            </button>
+          </>
         ) : (
           <p>
             Sign in to pick up where you left off, see recommendations and
@@ -232,7 +265,9 @@ function Root() {
         )}
         {!busy && (
           <button className="connect" onClick={() => signIn()}>
-            Sign in to YouTube
+            {message && !failedRestore
+              ? "Get a new code"
+              : "Sign in to YouTube"}
           </button>
         )}
         {message && <p role="status">{message}</p>}
