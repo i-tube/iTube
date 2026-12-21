@@ -2683,3 +2683,75 @@ test("feed playback is available on search results and excluded from subscriptio
   await page.waitForTimeout(1050);
   await expect(page.locator(".feedPlayback")).toHaveCount(0);
 });
+
+test.describe("Shorts toolbar", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("top-row taps stay separate from the video across navigation and sheets", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (route) => {
+      if (!route.request().postDataJSON().url.includes("/reel_watch_sequence"))
+        return route.fallback();
+      return route.fulfill({
+        json: {
+          entries: ["abcdefghijk", "12345678901"].map((videoId) => ({
+            command: { reelWatchEndpoint: { videoId } },
+          })),
+        },
+      });
+    });
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty("--safe", "47px"),
+    );
+    const short = page.locator(".reel");
+    const open = async () => {
+      await page.getByLabel("Watch Shorts").tap();
+      await expect(short.locator("video")).toHaveAttribute(
+        "data-stream",
+        /googlevideo/,
+      );
+    };
+    const top = short.locator(".playerTop");
+    const tap = async (label: string) => {
+      const button = top.getByRole("button", { name: label, exact: true });
+      const box = (await button.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.y + box.height / 2).toBe(47 + 24);
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      expect(await short.locator(".tapFlash").count()).toBe(0);
+    };
+    await open();
+    await tap("Playback settings");
+    await expect(page.getByRole("dialog", { name: "Playback" })).toBeVisible();
+    await page.getByLabel("Close", { exact: true }).tap();
+    await tap("More options");
+    await expect(
+      page.getByRole("dialog", { name: "Video options" }),
+    ).toBeVisible();
+    await page.getByLabel("Close", { exact: true }).tap();
+    await tap("Back to feed");
+    await expect(short).toHaveCount(0);
+    await open();
+    await tap("Search");
+    await expect(page.getByLabel("Search YouTube")).toBeVisible();
+    await page.getByLabel("Back", { exact: true }).tap();
+    await open();
+    await expect(short.locator("video")).toHaveCSS("pointer-events", "none");
+    const surface = short.getByRole("button", { name: /^(Play|Pause) Short$/ });
+    const row = (await top.boundingBox())!;
+    expect((await surface.boundingBox())!.y).toBeGreaterThanOrEqual(
+      row.y + row.height,
+    );
+    expect(
+      await page.evaluate(
+        () => !!document.elementFromPoint(155, 69)?.closest(".playerTop"),
+      ),
+    ).toBe(true);
+    await page.touchscreen.tap(155, 69);
+    expect(await short.locator(".tapFlash").count()).toBe(0);
+    await page.touchscreen.tap(155, 380);
+    await expect(short.locator(".tapFlash")).toBeVisible();
+  });
+});
