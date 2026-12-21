@@ -42,7 +42,7 @@ export async function connect() {
         method: "POST",
         headers: { "X-iTube": "1", "Content-Type": "application/json" },
         redirect: "error",
-        signal: feed ? feedRequest?.signal : undefined,
+        signal: feed ? feedRequest?.signal : init?.signal,
         cache: "no-store",
         body: JSON.stringify({
           url: url.href,

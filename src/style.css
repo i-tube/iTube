@@ -578,6 +578,10 @@ body:has(dialog[open]) {
   width: 100%;
   margin: 18px 0;
 }
+.connect.fresh-code {
+  background: var(--soft);
+  color: var(--fg);
+}
 .code {
   display: block;
   text-align: center;
