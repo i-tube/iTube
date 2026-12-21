@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { recordRating, useRating } from "./ratings";
 import { Ambient } from "./Ambient";
 import { openingPoster, useOpening } from "./motion";
@@ -201,15 +202,22 @@ export function Player({
     item.short ? nextShort?.id : undefined,
     item.short ? previousShort?.id : undefined,
   );
+  // An audio stream can fail before metadata arrives, with currentTime still zero.
+  const audioStart = useRef<number | undefined>(undefined);
   function switchMode() {
     const current = media.current!;
     switched.current = {
-      time: current.currentTime,
+      time: current.currentTime || (listening ? (audioStart.current ?? 0) : 0),
       paused: current.paused && !error,
     };
+    audioStart.current = listening ? undefined : current.currentTime;
+    retryAllowed.current = true;
     current.pause();
-    show("");
-    listen(!listening);
+    // Complete the handoff within the tap that authorizes playback in Safari.
+    flushSync(() => {
+      show("");
+      listen(!listening);
+    });
   }
   const { dock, edge, fast, collapse } = useGestures(
     media,
@@ -374,7 +382,7 @@ export function Player({
     choose("auto");
     switched.current = null;
     let alive = true,
-      engine = "Native HLS",
+      engine = listening ? "Audio only" : "Native HLS",
       hls: import("hls.js").default | undefined;
     let started = false,
       progressed = 0,
@@ -403,7 +411,7 @@ export function Player({
           if (alive && !document.hidden && (!started || !video.paused))
             broken("timeout");
         },
-        started ? 8000 : 30000,
+        started ? 8000 : listening ? 10000 : 30000,
       );
     }
     guard();
@@ -474,7 +482,32 @@ export function Player({
         });
     }
     // A suspended media element may lose both its source and currentTime.
-    // Replace the stream once per return, keeping deliberate pauses intact.
+    function position() {
+      return (
+        video.currentTime ||
+        savedTime ||
+        last ||
+        (listening ? audioStart.current : 0) ||
+        restoreTime ||
+        resume?.time ||
+        0
+      );
+    }
+    function returnToVideo(message: string) {
+      if (!alive || refreshing) return;
+      refreshing = true;
+      clearTimeout(watchdog);
+      clearTimeout(foregroundCheck);
+      switched.current = {
+        time: position(),
+        paused:
+          wasPaused || (!started && (!!resume?.paused || !!retryState?.paused)),
+      };
+      audioStart.current = undefined;
+      retryAllowed.current = true;
+      notify(message);
+      listen(false);
+    }
     function recover() {
       if (!alive || refreshing || suspended || document.hidden || video.ended)
         return;
@@ -491,7 +524,7 @@ export function Player({
       recoveries.current++;
       metrics.recoveries++;
       retryAt.current = {
-        time: video.currentTime || savedTime || last || restoreTime || 0,
+        time: position(),
         paused:
           wasPaused ||
           (sleepDeadline.current > 0 && Date.now() >= sleepDeadline.current),
@@ -502,7 +535,7 @@ export function Player({
       code: "media" | "timeout" | "hls" | "play" | "resolve" = "media",
     ) {
       clearTimeout(watchdog);
-      if (alive) {
+      if (alive && !refreshing) {
         if (
           ["resolve", "hls", "timeout"].includes(code) ||
           video.error?.code === 2
@@ -516,11 +549,13 @@ export function Player({
           code === "hls" ||
           (code === "media" && [2, 4].includes(video.error?.code || 0));
         if (
-          resuming ||
+          (resuming && !listening) ||
           !navigator.onLine ||
           (transient && retryAllowed.current)
         )
           return recover();
+        if (listening)
+          return returnToVideo("Audio couldn’t play. Returning to video.");
         say("");
         fail("This stream couldn’t play. Retry or open in Safari.");
         pause(true);
@@ -573,6 +608,7 @@ export function Player({
       say("");
       fail("");
       started = true;
+      if (video.seeking) guard();
       pause(false);
       snapshot();
     }
@@ -587,12 +623,16 @@ export function Player({
       }
     });
     on("seeked", () => {
-      if (started && !video.paused && video.readyState < 3) guard();
+      if (listening && !video.seeking) audioStart.current = undefined;
+      if (started && !video.paused) {
+        if (video.readyState < 3 || waiting) guard();
+        else clearTimeout(watchdog);
+      }
     });
     on("seeking", () => {
-      if (started) clearTimeout(watchdog);
+      // Restoring the position can stall without a seeked or playing event.
+      if (started && !video.paused) guard();
       metrics.stopWaiting();
-      waiting = false;
     });
     on("pause", () => {
       waiting = false;
@@ -615,6 +655,8 @@ export function Player({
     on("timeupdate", () => {
       if ((suspended || resuming) && video.currentTime > 0)
         savedTime = video.currentTime;
+      if (listening && started && !video.seeking && video.currentTime > 0)
+        audioStart.current = undefined;
       const dt = video.currentTime - last;
       last = video.currentTime;
       if (started && !video.seeking && dt > 0 && dt < 3) {
@@ -693,6 +735,7 @@ export function Player({
     }
     on("play", () => {
       if (suspended || document.hidden) return;
+      if (listening && !started) guard();
       wasPaused = false;
       if (resuming) probe();
     });
@@ -782,12 +825,8 @@ export function Player({
       setAudio(undefined);
       const tracks = audioController(audioChoice, setAudio, language);
       if (listening) {
-        if (!audioURL) {
-          notify("No direct audio track. Returning to video.");
-          listen(false);
-          return;
-        }
-        engine = "Audio only";
+        if (!audioURL)
+          return returnToVideo("No direct audio track. Returning to video.");
         video.src = audioURL;
       } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
         tracks.native(screen.current!, controller.signal);
@@ -852,7 +891,7 @@ export function Player({
         await video.play();
         if (alive && reused && !started && !video.paused) playing();
       } catch (e) {
-        if (!alive) return;
+        if (!alive || refreshing || failed) return;
         if (["NotAllowedError", "AbortError"].includes((e as Error).name)) {
           clearTimeout(watchdog);
           say("Play");
