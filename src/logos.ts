@@ -1,9 +1,16 @@
 import { Constants } from "youtubei.js/web";
+import { imageStats } from "./imageStats";
 import type { Video } from "./browser";
 
 export const shortTitles = new Map<string, string>();
 export type Logo = string | string[];
-const known = new Map<string, Logo>();
+type Entry = { url: Logo; expires: number; by?: string; inferred?: boolean };
+type Owner = Pick<Video, "id" | "by" | "channel" | "avatar">;
+const known = new Map<string, Entry>();
+const prefix = "itube:logo:";
+const limit = 600;
+let generation = 0;
+let writes = 0;
 const pending = new Map<string, Promise<Logo | undefined>>();
 const waiting: (() => void)[] = [];
 let running = 0;
@@ -11,7 +18,7 @@ const validChannel = /^UC[\w-]{22}$/;
 const fields =
   "contents/singleColumnWatchNextResults/results/results/contents/itemSectionRenderer/contents/videoMetadataRenderer";
 const ownerFields =
-  "owner/videoOwnerRenderer(thumbnail,avatarStack/avatarStackViewModel/avatars/avatarViewModel/image/sources)";
+  "owner/videoOwnerRenderer(title,thumbnail,navigationEndpoint/browseEndpoint/browseId,subscribeButton/subscribeButtonRenderer/channelId,avatarStack/avatarStackViewModel/avatars/avatarViewModel/image/sources)";
 export function imageUrl(value: unknown) {
   if (typeof value !== "string") return;
   const url = value.startsWith("//") ? "https:" + value : value;
@@ -34,35 +41,115 @@ export function stackedAvatars(stack: any) {
     }),
   );
 }
-function key(v: Video) {
-  // Collaborations share the uploader's channel ID, but have a distinct byline.
-  return validChannel.test(v.channel) && v.by ? v.channel + ":" + v.by : v.id;
+function remember(id: string, entry: Entry) {
+  if (known.size >= limit) known.delete(known.keys().next().value!);
+  known.set(id, entry);
 }
-export function cachedLogo(v: Video) {
+function read(id: string): Entry | undefined {
+  const hit = known.get(id);
+  if (hit && hit.expires > Date.now()) return hit;
+  known.delete(id);
+  try {
+    const raw = localStorage.getItem(prefix + id);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    const url = normalize(saved?.url);
+    if (url && saved.expires > Date.now()) {
+      const entry = { url, expires: saved.expires, by: saved.by };
+      remember(id, entry);
+      return entry;
+    }
+    localStorage.removeItem(prefix + id);
+  } catch {}
+}
+function put(id: string, entry: Entry) {
+  remember(id, entry);
+  try {
+    localStorage.setItem(prefix + id, JSON.stringify(entry));
+    if (writes++ % 64 === 0) {
+      const keys = Object.keys(localStorage).filter((k) =>
+        k.startsWith(prefix),
+      );
+      // Drop old entries in batches, never touch preferences or grants.
+      if (keys.length > limit) {
+        const ordered = keys
+          .map((key) => ({
+            key,
+            expires:
+              JSON.parse(localStorage.getItem(key) || "null")?.expires || 0,
+          }))
+          .sort((a, b) => a.expires - b.expires);
+        for (const { key } of ordered.slice(0, keys.length - limit))
+          localStorage.removeItem(key);
+      }
+    }
+  } catch {}
+}
+const handle = /^@[^\s]+$/u;
+function matches(owner: Owner, entry: Entry) {
+  // A different byline on the same uploader may indicate a collaboration.
+  return (
+    !Array.isArray(entry.url) &&
+    (owner.by === entry.by || handle.test(owner.by))
+  );
+}
+export function rememberLogo(owner: Owner) {
+  const url = normalize(owner.avatar);
+  if (!url) return;
+  const entry = { url, expires: Date.now() + 7 * 86400000, by: owner.by };
+  // For solo uploads the channel is the durable key. Keep the extra video
+  // alias in memory so visiting a channel doesn't persist a list of its videos.
+  if (owner.id) {
+    if (!Array.isArray(url) && validChannel.test(owner.channel))
+      remember(owner.id, entry);
+    else put(owner.id, entry);
+  }
+  if (!Array.isArray(url) && validChannel.test(owner.channel)) {
+    const prior = read(owner.channel);
+    if (handle.test(owner.by) && prior?.by) entry.by = prior.by;
+    if (
+      prior?.url !== url ||
+      prior.by !== entry.by ||
+      prior.expires - Date.now() < 86400000
+    )
+      put(owner.channel, entry);
+  }
+}
+export function cachedLogo(v: Owner): Logo | undefined {
   if (v.avatar) return v.avatar;
-  return read(v.id) || (key(v) !== v.id ? read(key(v)) : undefined);
+  const exact = read(v.id);
+  // A channel hit is provisional. If a later surface names co-creators,
+  // look up this video before assuming the uploader is the only author.
+  if (exact && (!exact.inferred || !v.by || matches(v, exact)))
+    return exact.url;
+  if (!validChannel.test(v.channel)) return;
+  const channel = read(v.channel);
+  if (channel && matches(v, channel)) {
+    remember(v.id, { ...channel, inferred: true });
+    return channel.url;
+  }
+  // Migrate entries produced by 1.5.4–1.5.6 on first use.
+  const old = read(v.channel + ":" + v.by);
+  if (old && !Array.isArray(old.url)) {
+    remember(v.id, { ...old, by: v.by, inferred: true });
+    remember(v.channel, { ...old, by: v.by });
+    return old.url;
+  }
 }
-function read(id: string) {
-  if (known.has(id)) return known.get(id);
-  try {
-    const saved = JSON.parse(
-      localStorage.getItem("itube:logo:" + id) || "null",
-    );
-    if (saved?.expires > Date.now()) return normalize(saved.url);
-  } catch {}
+export function clearLogos() {
+  generation++;
+  known.clear();
+  shortTitles.clear();
+  pending.clear();
 }
-function cache(id: string, url: Logo) {
-  known.set(id, url);
-  try {
-    localStorage.setItem(
-      "itube:logo:" + id,
-      JSON.stringify({ url, expires: Date.now() + 7 * 86400000 }),
-    );
-  } catch {}
+export function rememberTitle(id: string, title: string) {
+  if (shortTitles.size >= 100)
+    shortTitles.delete(shortTitles.keys().next().value!);
+  shortTitles.set(id, title);
 }
 // A public partial response avoids downloading recommendations for each card.
 // Use the existing relay without the signed-in client's OAuth or visitor headers.
-async function lookup(v: Video) {
+async function lookup(v: Video, epoch: number) {
   const { NAME: clientName, VERSION: clientVersion } = Constants.CLIENTS.TV;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
@@ -95,17 +182,14 @@ async function lookup(v: Video) {
     const sections =
       (await response.json()).contents?.singleColumnWatchNextResults?.results
         ?.results?.contents || [];
+    if (epoch !== generation) return;
     for (const section of sections) {
       for (const row of section.itemSectionRenderer?.contents || []) {
         const text = row.videoMetadataRenderer?.title;
         const title =
           text?.simpleText ||
           text?.runs?.map((t: { text: string }) => t.text).join("");
-        if (v.short && title) {
-          if (shortTitles.size >= 100)
-            shortTitles.delete(shortTitles.keys().next().value!);
-          shortTitles.set(v.id, title);
-        }
+        if (v.short && title) rememberTitle(v.id, title);
         const owner = row.videoMetadataRenderer?.owner?.videoOwnerRenderer;
         const images = owner?.thumbnail?.thumbnails;
         const src =
@@ -116,8 +200,15 @@ async function lookup(v: Video) {
               )
             : undefined);
         if (!src) continue;
-        // The same uploader can have multiple videos credited to “and others”.
-        cache(Array.isArray(src) ? v.id : key(v), src);
+        const channel =
+          owner.subscribeButton?.subscribeButtonRenderer?.channelId ||
+          owner.navigationEndpoint?.browseEndpoint?.browseId ||
+          v.channel;
+        const by =
+          owner.title?.simpleText ||
+          owner.title?.runs?.map((t: { text: string }) => t.text).join("") ||
+          v.by;
+        rememberLogo({ ...v, by, channel, avatar: src });
         return src;
       }
     }
@@ -132,32 +223,48 @@ export function loadLogo(
   v: Video,
   active: () => boolean,
 ): Promise<Logo | undefined> {
+  const epoch = generation;
   return new Promise<Logo | undefined>((resolve) => {
     waiting.push(() => {
-      if (!active() || document.hidden) return resolve(undefined);
+      if (epoch !== generation || !active() || document.hidden)
+        return resolve(undefined);
       const cached = cachedLogo(v);
-      if (cached && (!v.short || shortTitles.has(v.id))) return resolve(cached);
-      const id = key(v);
-      let job = pending.get(id);
+      const needsTitle =
+        v.short && v.title === "Short" && !shortTitles.has(v.id);
+      if (cached && !needsTitle) return resolve(cached);
+      // A Short's title always belongs to its own video. Only pool requests
+      // by uploader when we need a logo alone and the bylines agree.
+      const videoKey = needsTitle ? "title:" + v.id : v.id;
+      const key =
+        !needsTitle && validChannel.test(v.channel) && v.by
+          ? v.channel + ":" + v.by
+          : videoKey;
+      const job = pending.get(videoKey) || pending.get(key);
       if (job) {
-        // Only a solo logo can be shared across different videos.
+        imageStats.shared++;
         resolve(
-          job.then((src) =>
-            Array.isArray(src) && !cachedLogo(v) ? loadLogo(v, active) : src,
-          ),
+          job.then((src) => {
+            if (epoch !== generation) return;
+            if (Array.isArray(src) && !cachedLogo(v))
+              return loadLogo(v, active);
+            if (src && !Array.isArray(src)) rememberLogo({ ...v, avatar: src });
+            return src;
+          }),
         );
         return;
       }
       running++;
-      job = lookup(v)
+      const request = lookup(v, epoch)
         .catch(() => undefined)
         .finally(() => {
-          pending.delete(id);
+          if (pending.get(key) === request) pending.delete(key);
+          if (pending.get(videoKey) === request) pending.delete(videoKey);
           running--;
           pump();
         });
-      pending.set(id, job);
-      resolve(job);
+      pending.set(key, request);
+      pending.set(videoKey, request);
+      resolve(request);
     });
     pump();
   });

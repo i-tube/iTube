@@ -477,6 +477,9 @@ async function fixture(
   if (mode !== "Off") {
     await page.getByLabel("Playback settings").click();
     await expect(
+      page.getByText(/Card avatars · .*hits · .*misses/),
+    ).toBeAttached();
+    await expect(
       page.getByText(advanced ? "2 marked segments" : "1 sponsor segment", {
         exact: true,
       }),
@@ -776,7 +779,17 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
     "src",
     /oardefault.jpg$/,
   );
+  const failedBefore = images.filter((u) =>
+    u.endsWith("abcdefghijk/hq720.jpg"),
+  ).length;
   await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect(page.locator("article .thumb img").first()).toHaveAttribute(
+    "src",
+    /maxresdefault.jpg$/,
+  );
+  expect(
+    images.filter((u) => u.endsWith("abcdefghijk/hq720.jpg")),
+  ).toHaveLength(failedBefore);
   const swipe = async (distance: number) =>
     page.locator(".grid").evaluate((grid, dy) => {
       function send(name: string, y: number) {

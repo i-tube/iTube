@@ -3,6 +3,7 @@ import type { Client } from "./browser";
 import { imageUrl } from "./logos";
 
 type Profile = { name: string; handle: string; url?: string };
+const profiles = new WeakMap<Client, Profile>();
 const cache = new WeakMap<Client, Promise<Profile | undefined>>();
 async function selected(user: Client) {
   const info = await user.account.getInfo();
@@ -17,14 +18,17 @@ async function selected(user: Client) {
     };
 }
 export function useProfile(user: Client, enabled = true) {
-  const [profile, set] = useState<Profile>();
+  const [profile, set] = useState<Profile | undefined>(() =>
+    profiles.get(user),
+  );
   useEffect(() => {
     if (!enabled) return;
     let active = true;
     const job = cache.get(user) || selected(user).catch(() => undefined);
     cache.set(user, job);
     void job.then((result) => {
-      if (!result) cache.delete(user);
+      if (result) profiles.set(user, result);
+      else if (cache.get(user) === job) cache.delete(user);
       if (active) set(result);
     });
     return () => {

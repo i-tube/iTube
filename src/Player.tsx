@@ -1,7 +1,8 @@
 import { version } from "../package.json";
-import { cachedLogo } from "./logos";
+import { imageStats } from "./imageStats";
+import { cachedLogo, rememberTitle } from "./logos";
 import { Recommendations } from "./Recommendations";
-import { thumbnails, placeholder } from "./thumbnails";
+import { thumbnails, placeholder, rememberThumbnail } from "./thumbnails";
 import { qualityOptions } from "./quality";
 import { usePip, useRemote, usePreload, streamFor } from "./playback";
 import {
@@ -222,7 +223,10 @@ export function Player({
     }
     image.onload = () => {
       if (placeholder(image)) next();
-      else if (active) changePoster(image.src);
+      else if (active) {
+        rememberThumbnail(item.id, !!item.short, image.src);
+        changePoster(image.src);
+      }
     };
     image.onerror = next;
     image.src = urls.shift()!;
@@ -265,7 +269,10 @@ export function Player({
     let active = true;
     void watch(user, id)
       .then((data) => {
-        if (active) set(data);
+        if (active) {
+          if (item.short && data.title) rememberTitle(id, data.title);
+          set(data);
+        }
       })
       .catch(() => {});
     return () => {
@@ -1521,6 +1528,21 @@ export function Player({
                 {stats.dropped} of {stats.frames} frames dropped
               </p>
               <small>{sync}</small>
+              <details>
+                <summary>Image cache · this session</summary>
+                <p>
+                  Card avatars · {imageStats.avatarHits} hits ·{" "}
+                  {imageStats.avatarMisses} misses
+                  <br />
+                  {imageStats.shared} shared lookups
+                  <br />
+                  Thumbnail choices · {imageStats.thumbnailHits} hits ·{" "}
+                  {imageStats.thumbnailMisses} misses
+                </p>
+                <small>
+                  Image choices are counted separately from browser downloads.
+                </small>
+              </details>
               <button
                 onClick={() => {
                   again((n) => n + 1);

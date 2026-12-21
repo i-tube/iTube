@@ -1,3 +1,5 @@
+import { clearLogos } from "./logos";
+import { clearThumbnails } from "./thumbnails";
 import { useUpdates } from "./updates";
 import { version } from "../package.json";
 import { snapshot, saveSnapshot, clearSnapshots } from "./session";
@@ -956,6 +958,9 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                     )
                     .forEach((k) => localStorage.removeItem(k));
                   clearSnapshots();
+                  clearLogos();
+                  clearThumbnails();
+                  cache.clear();
                   setQueue([]);
                   bookmarks([]);
                   notify("Local data cleared");

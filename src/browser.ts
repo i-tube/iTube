@@ -1,5 +1,5 @@
 import { chapters } from "./chapters";
-import { imageUrl, stackedAvatars, type Logo } from "./logos";
+import { imageUrl, stackedAvatars, rememberLogo, type Logo } from "./logos";
 import { Innertube, Log } from "youtubei.js/web";
 Log.setLevel();
 export type Video = {
@@ -169,6 +169,7 @@ export function videos(data: unknown) {
     });
   }
   visit(data);
+  for (const item of out.values()) if (item.avatar) rememberLogo(item);
   return [...out.values()];
 }
 function avatar(node: any) {
@@ -254,8 +255,8 @@ export async function watch(yt: Client, id: string) {
     if (typeof token === "string" && typeof item.title === "string")
       sorts.push({ title: item.title, token });
   }
-  return {
-    title: label(v?.title),
+  const creator = {
+    id,
     by: label(owner?.title),
     channel: String(
       sub?.channelId ||
@@ -265,6 +266,11 @@ export async function watch(yt: Client, id: string) {
     avatar:
       stackedAvatars(owner?.avatarStack?.avatarStackViewModel) ||
       avatar(owner?.thumbnail),
+  };
+  rememberLogo(creator);
+  return {
+    ...creator,
+    title: label(v?.title),
     subscribers: label(owner?.subscriberCountText),
     subscribed: sub?.subscribed as boolean | undefined,
     rating: String(likes?.likeStatus || "INDIFFERENT"),
