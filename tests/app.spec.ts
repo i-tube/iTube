@@ -1812,3 +1812,49 @@ test("collaboration avatars stay separate from the uploader and other collaborat
     "https://yt3.ggpht.com/2-0",
   );
 });
+
+for (const feedback of ["vibrate", "switch"]) {
+  test(
+    "chapter drag feedback in both directions via " + feedback,
+    async ({ page }) => {
+      const { tick } = await fixture(page, "Off");
+      await page.evaluate((mode) => {
+        const record = () => {
+          document.body.dataset.ticks = String(
+            Number(document.body.dataset.ticks || 0) + 1,
+          );
+          return true;
+        };
+        Object.defineProperty(navigator, "vibrate", {
+          value: mode === "vibrate" ? record : undefined,
+        });
+        if (mode === "switch") {
+          Object.defineProperty(HTMLInputElement.prototype, "switch", {
+            value: false,
+            configurable: true,
+          });
+          document.addEventListener("change", (e) => {
+            if ((e.target as Element).matches("input[switch]")) record();
+          });
+        }
+      }, feedback);
+      await tick(80);
+      await expect(page.locator(".rail .divider")).toHaveCount(2);
+      const r = (await page.getByLabel("Seek", { exact: true }).boundingBox())!;
+      const move = (pct: number) =>
+        page.mouse.move(r.x + r.width * pct, r.y + r.height / 2);
+      await move(0.2);
+      await page.mouse.down();
+      await move(0.3);
+      await expect(page.locator("body")).not.toHaveAttribute("data-ticks", /./);
+      await move(0.4);
+      await move(0.45);
+      await expect(page.locator("body")).toHaveAttribute("data-ticks", "1");
+      await page.waitForTimeout(90);
+      await move(0.33);
+      await page.mouse.up();
+      await expect(page.locator("body")).toHaveAttribute("data-ticks", "2");
+      await expect(page.locator("input[switch]")).toHaveCount(0);
+    },
+  );
+}
