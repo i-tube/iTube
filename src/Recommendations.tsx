@@ -1,3 +1,5 @@
+import { X } from "lucide-react";
+import { useVideoDrawer } from "./videoDrawer";
 import { Skeletons } from "./Skeletons";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { browse, type Video } from "./browser";
@@ -6,11 +8,20 @@ import { Card, Context, progress } from "./library";
 export function Recommendations({
   item,
   related,
+  landscape,
+  open,
+  close,
 }: {
   item: Video;
   related: Video[];
+  landscape: boolean;
+  open: boolean;
+  close: () => void;
 }) {
   const { user } = useContext(Context);
+  const panel = useRef<HTMLElement>(null);
+  const rail = useRef<HTMLDivElement>(null);
+  useVideoDrawer(panel, landscape && open, close);
   const bar = useRef<HTMLDivElement>(null);
   const [selected, select] = useState("all");
   const [results, setResults] = useState<Record<string, Video[]>>({});
@@ -18,6 +29,10 @@ export function Recommendations({
   const seq = useRef(0);
   useLayoutEffect(() => {
     const row = bar.current!;
+    if (landscape) {
+      row.style.removeProperty("top");
+      return;
+    }
     const player = row.closest(".watch")!.querySelector<HTMLElement>(".dock")!;
     const measure = () => {
       row.style.top = player.getBoundingClientRect().height + "px";
@@ -27,9 +42,14 @@ export function Recommendations({
     measure();
     return () => {
       observer.disconnect();
-      seq.current++;
     };
-  }, []);
+  }, [landscape]);
+  useLayoutEffect(
+    () => () => {
+      seq.current++;
+    },
+    [],
+  );
   const channel = /^UC[\w-]{22}$/.test(item.channel);
   const creator = related.filter(
     (v) =>
@@ -38,6 +58,13 @@ export function Recommendations({
   );
   const others = related.filter((v) => !creator.includes(v));
   const unwatched = related.filter((v) => progress(v) === 0);
+  const recent = landscape
+    ? related.filter((v) =>
+        /\b(?:today|yesterday|just now|seconds?|minutes?|hours?|heute|gestern|sekunden?|minuten?|stunden?)\b|\b(?:[1-7]|one) (?:days?|tage[n]?)\b/i.test(
+          v.stats,
+        ),
+      )
+    : [];
   const filters = [
     { key: "all", title: "All", items: related },
     ...(channel || creator.length
@@ -53,20 +80,30 @@ export function Recommendations({
       ? [{ key: "related", title: "Related", items: others }]
       : []),
     { key: "home", title: "Recommended for you", items: [] },
-    ...(unwatched.length && unwatched.length < related.length
+    ...(landscape
+      ? [
+          ...(recent.length
+            ? [{ key: "recent", title: "Recently uploaded", items: recent }]
+            : []),
+          { key: "history", title: "Watched", items: [] },
+        ]
+      : []),
+    ...(!landscape && unwatched.length && unwatched.length < related.length
       ? [{ key: "new", title: "Unwatched", items: unwatched }]
       : []),
   ];
   const chosen = filters.find((f) => f.key === selected) ?? filters[0];
   const remote =
     chosen.key === "home" ||
+    chosen.key === "history" ||
     (chosen.key === "creator" && channel && !creator.length);
   const items = remote ? results[chosen.key] : chosen.items;
   async function choose(filter: typeof chosen) {
     const el = bar.current!;
     const top = parseFloat(el.style.top);
     const origin = el.parentElement!.getBoundingClientRect().top;
-    if (origin < top) window.scrollBy(0, origin - top);
+    if (rail.current) rail.current.scrollLeft = 0;
+    if (!landscape && origin < top) window.scrollBy(0, origin - top);
     const request = ++seq.current;
     select(filter.key);
     fail(false);
@@ -74,7 +111,11 @@ export function Recommendations({
     try {
       const page = await browse(
         user,
-        filter.key === "home" ? "Home" : "Channel",
+        filter.key === "home"
+          ? "Home"
+          : filter.key === "history"
+            ? "History"
+            : "Channel",
         item.channel,
       );
       if (seq.current === request)
@@ -87,7 +128,23 @@ export function Recommendations({
     }
   }
   return (
-    <section className="recommendations">
+    <section
+      ref={panel}
+      onDragStart={landscape ? (e) => e.preventDefault() : undefined}
+      className={landscape ? "recommendations videoDrawer" : "recommendations"}
+      inert={landscape && !open}
+      data-open={(landscape && open) || undefined}
+      aria-label={landscape ? "More videos" : undefined}
+      role={landscape ? "dialog" : undefined}
+    >
+      {landscape && (
+        <div className="drawerTitle">
+          <span>More videos</span>
+          <button aria-label="Close" onClick={close}>
+            <X size={21} />
+          </button>
+        </div>
+      )}
       <div
         className="watchFilters"
         ref={bar}
@@ -111,7 +168,12 @@ export function Recommendations({
           </button>
         ))}
       </div>
-      <div className="grid suggestionsGrid">
+      <div
+        ref={rail}
+        className={
+          landscape ? "suggestionsGrid relatedVideos" : "grid suggestionsGrid"
+        }
+      >
         {error ? (
           <button className="more" onClick={() => void choose(chosen)}>
             Retry recommendations

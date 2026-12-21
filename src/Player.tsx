@@ -35,6 +35,7 @@ import { audioController, type AudioMenu } from "./audio";
 import { fullscreen, useGestures } from "./gestures";
 import {
   useContext,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -236,6 +237,11 @@ export function Player({
   const rating = useRating(user, item.id);
   const [feedLogo] = useState(() => cachedLogo(item));
   const [sheet, show] = useState("");
+  const closeDrawer = useCallback(() => {
+    show("");
+    reveal(true);
+  }, []);
+
   const profile = useProfile(
     user,
     !!details?.comments && !details.comment && !mini && !item.short,
@@ -1112,6 +1118,7 @@ export function Player({
     );
     function rotate() {
       setLandscape(query.matches);
+      if (!query.matches) show((old) => (old === "More videos" ? "" : old));
       setInline(false);
       reveal(true);
     }
@@ -1181,6 +1188,7 @@ export function Player({
     >
       <div
         ref={dock}
+        inert={wide && sheet === "More videos"}
         className={
           "dock" +
           (mini && edge ? " tucked" : "") +
@@ -1663,7 +1671,13 @@ export function Player({
             </button>
           )}
           {!!details?.related.length && (
-            <Recommendations item={v} related={details.related} />
+            <Recommendations
+              item={v}
+              related={details.related}
+              landscape={wide}
+              open={sheet === "More videos"}
+              close={closeDrawer}
+            />
           )}
         </>
       )}
@@ -1677,24 +1691,9 @@ export function Player({
           close={() => show("")}
         />
       )}
-      {sheet && sheet !== "Comments" && (
+      {sheet && sheet !== "Comments" && sheet !== "More videos" && (
         <Sheet title={sheet} close={() => show("")}>
-          {sheet === "More videos" ? (
-            <div className="list relatedVideos">
-              {details?.related.map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => {
-                    show("");
-                    play(c);
-                  }}
-                >
-                  <Thumbnail id={c.id} short={c.short} />
-                  <strong>{c.title}</strong>
-                </button>
-              ))}
-            </div>
-          ) : sheet === "Chapters" ? (
+          {sheet === "Chapters" ? (
             <div className="list chapters">
               {details?.chapters.map((c) => (
                 <button
