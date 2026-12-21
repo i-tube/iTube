@@ -1,3 +1,4 @@
+import { liftDrawer, settleDrawer } from "./videoDrawer";
 import { revealShort, pageShort, pullBackdrop, spring } from "./motion";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
@@ -108,6 +109,11 @@ export function useGestures(
     }
     let lastMove = 0,
       velocity = 0;
+    let drawer: HTMLElement | null = null;
+    function releaseDrawer() {
+      if (drawer) settleDrawer(drawer);
+      drawer = null;
+    }
     let backdrop: HTMLElement | undefined;
     function clearPull() {
       backdrop?.remove();
@@ -259,6 +265,7 @@ export function useGestures(
       const point = { x: e.clientX, y: e.clientY };
       points.set(e.pointerId, point);
       if (points.size > 1) {
+        releaseDrawer();
         if (expanding) finishExpansion(true);
         release();
         clearTimeout(tap);
@@ -380,6 +387,18 @@ export function useGestures(
           return;
         }
         if (reduced) return;
+        if (dy < 0 && root.closest(".cinema")) {
+          drawer ??=
+            root.parentElement!.querySelector<HTMLElement>(".videoDrawer");
+          if (drawer) {
+            clearPull();
+            stage.style.removeProperty("transform");
+            stage.style.removeProperty("border-radius");
+            liftDrawer(drawer, -dy / (root.clientHeight * 0.7));
+            return;
+          }
+        }
+        releaseDrawer();
         if (dy > 0) {
           backdrop ??= pullBackdrop(root);
           root.dataset.pulling = "";
@@ -415,6 +434,7 @@ export function useGestures(
       if (!points.delete(e.pointerId)) return;
       release();
       if (points.size || !start) return;
+      releaseDrawer();
       const elapsed = Math.max(1, performance.now() - downAt);
       const dx = e.clientX - start.x;
       start = undefined;
@@ -608,6 +628,7 @@ export function useGestures(
     return () => {
       video.classList.remove("zoomFill");
       signal.abort();
+      releaseDrawer();
       clearPull();
       snap?.cancel();
       delete root.dataset.expanding;

@@ -2171,23 +2171,12 @@ body:has(.cinema) {
   padding-left: 12px;
   height: 46px;
 }
-.filmFooter img,
-.relatedVideos img {
+.filmFooter img {
   width: 60px;
   height: 34px;
   border-radius: 9px;
   object-fit: cover;
   border: 1px solid #fff;
-}
-.relatedVideos button {
-  justify-content: start;
-  text-align: left;
-  gap: 14px;
-}
-.relatedVideos img {
-  width: 100px;
-  height: 56px;
-  border: 0;
 }
 .cinema .quiet :is(.timeline, .filmFooter) {
   visibility: hidden;
@@ -2422,10 +2411,166 @@ body:has(.cinema) {
   background: var(--fg);
   color: var(--bg);
 }
-.cinema .recommendations {
-  display: none;
+.cinema .videoDrawer {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  --lift: 0;
+  --gutter: max(var(--side), 7.4vw);
+  --row-top: 30dvh;
+  --travel: calc(100dvh - var(--row-top));
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  color-scheme: dark;
+  color: white;
+  visibility: hidden;
+  overflow: hidden;
+  touch-action: pan-x;
+  transition: visibility 0s 0.25s;
 }
-.watch .suggestionsGrid {
+.cinema .videoDrawer[data-open],
+.cinema .videoDrawer[data-dragging] {
+  visibility: visible;
+  transition: none;
+}
+.cinema .videoDrawer[data-open] {
+  --lift: 1;
+}
+.videoDrawer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#05070be6, #080b10b3 52%, #090a0d88);
+  opacity: var(--lift);
+  transition: opacity 0.23s;
+}
+.drawerTitle,
+.videoDrawer .watchFilters {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  padding-inline: var(--gutter);
+  opacity: clamp(0, calc((var(--lift) - 0.8) * 5), 1);
+  transition: opacity 0.18s;
+}
+.drawerTitle {
+  top: 0;
+  height: 12dvh;
+  justify-content: space-between;
+  font-size: 16px;
+}
+.drawerTitle button {
+  margin-right: -12px;
+}
+.videoDrawer .watchFilters {
+  top: calc(21dvh - 17px);
+  margin: 0;
+  padding-block: 0;
+  background: none;
+  border: 0;
+  touch-action: pan-x;
+}
+.videoDrawer .watchFilters button {
+  background: #ffffff18;
+  color: white;
+  font-weight: 500;
+  min-height: min(34px, 10dvh);
+}
+.videoDrawer .watchFilters button[aria-pressed="true"] {
+  background: white;
+  color: #101012;
+}
+.watch .relatedVideos {
+  --tile: min(
+    39vw,
+    calc((70dvh - max(16px, env(safe-area-inset-bottom)) - 55px) * 16/9)
+  );
+  position: absolute;
+  inset: var(--row-top) 0 0;
+  display: flex;
+  gap: 16px;
+  min-height: 0;
+  align-items: flex-start;
+  padding-inline: var(--gutter);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: var(--gutter);
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  transform: translateY(calc((1 - var(--lift)) * var(--travel)));
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.25, 1);
+}
+.videoDrawer[data-dragging] :is(.drawerTitle, .watchFilters, .relatedVideos),
+.videoDrawer[data-dragging]::before {
+  transition: none;
+}
+.relatedVideos > article {
+  flex: 0 0 var(--tile);
+  scroll-snap-align: start;
+}
+.videoDrawer img {
+  -webkit-user-drag: none;
+}
+.relatedVideos .thumb {
+  border-radius: 8px;
+}
+.relatedVideos .compact .card .caption {
+  padding: 10px 32px 0 44px;
+}
+.relatedVideos .caption strong {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 500;
+}
+.relatedVideos .compact .meta {
+  padding: 0 30px 0 44px;
+}
+.relatedVideos .compact .meta button:first-child {
+  min-height: 20px;
+}
+.relatedVideos .compact .meta button:first-child > :first-child {
+  top: calc(56.25cqw + 10px);
+  left: 0;
+}
+.relatedVideos .compact .meta button:last-child {
+  right: -6px;
+  top: calc(56.25cqw - 1px);
+}
+.relatedVideos .byline {
+  color: #ffffffbc;
+  font-size: 12px;
+}
+.relatedVideos .byline span {
+  flex: 0 1 auto;
+}
+.cinema:has(.videoDrawer:is([data-open], [data-dragging]))
+  .dock
+  :is(
+    .filmFooter,
+    .timeline,
+    .transport,
+    .playerTop,
+    .fullButton,
+    .timing,
+    .skip
+  ) {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cinema .videoDrawer,
+  .videoDrawer::before,
+  .videoDrawer :is(.drawerTitle, .watchFilters, .relatedVideos) {
+    transition: none;
+  }
+}
+.watch .grid.suggestionsGrid {
   min-height: 80dvh;
   align-content: start;
 }

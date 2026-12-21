@@ -1575,7 +1575,7 @@ test("landscape keeps playback and moves the controls above the action bar", asy
   const track = await page.locator(".track").boundingBox();
   expect(track!.y + track!.height).toBeLessThan(footer!.y);
   expect(footer!.y + footer!.height).toBeLessThan(393);
-  await page.getByText("More videos", { exact: true }).click();
+  await page.getByRole("button", { name: "More videos", exact: true }).click();
   await expect(page.locator(".relatedVideos")).toContainText("Related video");
   await page.getByLabel("Close", { exact: true }).click();
   await page.getByLabel("Exit fullscreen").click();
@@ -1659,10 +1659,56 @@ test("pinch fills the player and landscape swipe opens recommendations", async (
   await send("touchMove", [310, 150], [540, 150]);
   await send("touchEnd");
   await expect(page.locator("video")).toHaveCSS("object-fit", "contain");
+  const rail = page.locator(".relatedVideos");
+  const stage = page.locator(".stage");
+  const media = await page.locator("video").elementHandle();
+  await send("touchStart", [355, 232]);
+  await send("touchMove", [355, 197]);
+  await expect(page.locator(".videoDrawer")).toHaveAttribute(
+    "data-dragging",
+    "",
+  );
+  const first = (await rail.boundingBox())!.y;
+  expect(first).toBeGreaterThan(300);
+  expect(first).toBeLessThan(393);
+  await expect(stage).toHaveCSS("transform", "none");
+  await send("touchMove", [355, 225]);
+  await send("touchEnd");
+  await expect(rail).toBeHidden();
   await send("touchStart", [355, 232]);
   await send("touchMove", [355, 111]);
+  await expect
+    .poll(async () => (await rail.boundingBox())!.y)
+    .toBeLessThan(first - 40);
   await send("touchEnd");
-  await expect(page.locator(".relatedVideos")).toBeVisible();
+  await expect(rail).toBeVisible();
+  await expect
+    .poll(async () => Math.abs((await rail.boundingBox())!.y - 393 * 0.3))
+    .toBeLessThan(1);
+  await expect(page.getByRole("dialog", { name: "More videos" })).toBeVisible();
+  await expect(page.locator(".filmFooter")).toBeHidden();
+  const cards = rail.locator("article");
+  const a = (await cards.first().boundingBox())!,
+    b = (await cards.last().boundingBox())!;
+  expect(a.y).toBeCloseTo(b.y);
+  expect(a.width).toBeCloseTo(852 * 0.39, 0);
+  expect(a.y + a.height).toBeLessThan(393);
+  await send("touchStart", [210, 179]);
+  await send("touchMove", [210, 208]);
+  await expect
+    .poll(async () => (await rail.boundingBox())!.y)
+    .toBeGreaterThan(135);
+  await send("touchEnd");
+  await expect
+    .poll(async () => (await rail.boundingBox())!.y)
+    .toBeLessThan(120);
+  await send("touchStart", [210, 179]);
+  await send("touchMove", [210, 305]);
+  await send("touchEnd");
+  await expect(rail).toBeHidden();
+  expect(
+    await media!.evaluate((v) => v === document.querySelector(".stage video")),
+  ).toBe(true);
 });
 test("sheets dismiss by pulling down, preserve list scrolling and ignore small drags", async ({
   page,
@@ -4314,4 +4360,49 @@ test("back restores the horizontal position of Home filters", async ({
   await expect(page.getByLabel("Search YouTube")).toBeVisible();
   await page.goBack();
   await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBe(position);
+});
+test("landscape drawer scrolls horizontally, filters, and closes on rotation", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const uploads = Array.from({ length: 6 }, (_, i) => ({
+    videoRenderer: {
+      title: { simpleText: "Film " + i },
+      videoId: "0000000000" + i,
+      ownerText: { simpleText: i ? "Other" : "Blue" },
+      publishedTimeText: { simpleText: i ? "2 years ago" : "2 days ago" },
+    },
+  }));
+  await page.route("**/relay", (route) => {
+    const { url, body } = route.request().postDataJSON();
+    if (url.includes("/next"))
+      return route.fulfill({ json: { contents: uploads } });
+    if (url.includes("/browse") && JSON.parse(body).browseId === "FEhistory")
+      return route.fulfill({ json: { contents: [uploads[4]] } });
+    return route.fallback();
+  });
+  await page.getByText("Ocean sunset").click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByRole("button", { name: "More videos" }).click();
+  const rail = page.locator(".relatedVideos");
+  await expect(rail.locator("article")).toHaveCount(6);
+  await rail.evaluate((el) => (el.scrollLeft = 340));
+  await expect
+    .poll(() => rail.evaluate((el) => el.scrollLeft))
+    .toBeGreaterThan(200);
+  const filters = page.getByRole("group", { name: "Video categories" });
+  await filters.getByText("Recently uploaded").click();
+  await expect(rail.locator("article")).toHaveCount(1);
+  await expect(rail).toContainText("Film 0");
+  await expect.poll(() => rail.evaluate((el) => el.scrollLeft)).toBe(0);
+  await filters.getByText("Watched", { exact: true }).click();
+  await expect(rail).toContainText("Film 4");
+  await filters.getByText("All", { exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(rail).toBeHidden();
+  await page.getByRole("button", { name: "More videos" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".videoDrawer")).toHaveCount(0);
+  await expect(page.locator(".watch .details")).toBeVisible();
+  await expect(page.locator(".suggestionsGrid article")).toHaveCount(6);
 });

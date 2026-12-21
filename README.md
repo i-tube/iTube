@@ -35,7 +35,7 @@ Pull up on the small white handle along the bottom of the mini-player to expand 
 
 ### Playback and startup in 1.4
 
-Rotate a phone while watching a regular video for landscape controls. Tap the title for the description or **More videos** for recommendations. An active queue takes the place of recommendations. Use the inward arrows to return to the inline layout without interrupting playback.
+Rotate a phone while watching a regular video for landscape controls. Tap the title for the description or **More videos** for recommendations. Swipe up to reveal a horizontal row of recommendations over the playing video. Filter by creator, related videos, recommendations, recent uploads or watch history when available. Swipe down or tap × to dismiss. Recently uploaded uses recognizable English or German upload ages of up to a week in the current recommendations. An active queue takes the place of recommendations. Use the inward arrows to return to the inline layout without interrupting playback.
 
 - Open the gear and tap **Listen in background** when an original or unlabelled direct AAC/MP4 track is available. The player switches to audio at the current position. Use **Return to video** to switch back. Lock-screen play, pause, seeking and next track depend on Media Session support. iOS can suspend playback or require another tap between tracks.
 - Tap **Picture in Picture** in the video controls where supported. [Home Screen web apps may lack PiP](https://bugs.webkit.org/show_bug.cgi?id=303885) even on devices where Safari offers it. Open the site in Safari if needed. The in-app mini-player works independently.
