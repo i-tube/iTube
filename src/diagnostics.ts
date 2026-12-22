@@ -49,9 +49,11 @@ export function reportError(
             engine:
               engine === "hls.js"
                 ? "hls"
-                : engine === "Audio only"
-                  ? "audio"
-                  : "native",
+                : engine.startsWith("Direct ")
+                  ? "file"
+                  : engine === "Audio only"
+                    ? "audio"
+                    : "native",
             resuming,
             paused: media.paused,
             seeking: media.seeking,

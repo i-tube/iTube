@@ -9,11 +9,43 @@ iTube serves a web app and its relay from one container. It needs no database, p
 ```sh
 docker run -d --name itube --restart unless-stopped \
   --read-only --cap-drop ALL \
-  -p 127.0.0.1:8080:8080 ghcr.io/i-tube/itube:1.20.0
+  -p 127.0.0.1:8080:8080 ghcr.io/i-tube/itube:1.20.1
 curl -I http://127.0.0.1:8080/
 ```
 
 Open [localhost:8080](http://localhost:8080) on the same machine. The image supports Linux on AMD64 and ARM64. For an update, pull the new tag, stop and remove the old container, and rerun with the new tag. Keep the hostname unchanged to retain browser data.
+
+## Home server with Docker Compose
+
+This example works on a Linux PC, a 64-bit Raspberry Pi or a NAS with Docker Compose. It keeps iTube on the host's loopback interface. No Kubernetes, database or Google developer account is required.
+
+Save [compose.yaml](../examples/compose.yaml) in a new directory. From that directory run
+
+```sh
+docker compose up -d
+docker compose ps
+curl -I http://127.0.0.1:8080/
+```
+
+On the same computer, open [localhost:8080](http://localhost:8080) and choose **Continue as guest**. For a headless server, run `ssh -L 8080:127.0.0.1:8080 user@your-server` on your laptop. Leave the session open and visit that same address on the laptop.
+
+### Use an iPhone on your home Wi-Fi
+
+For a LAN-only setup, install [Caddy](https://caddyserver.com/docs/install) on the same host as Docker. Replace the example address with the server's reserved LAN address. Add this site to the Caddyfile and reload Caddy.
+
+```caddyfile
+https://192.168.1.50 {
+    bind 192.168.1.50
+    tls internal
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+- Allow HTTPS only from your trusted LAN. Leave router port forwarding off. Anyone with access can use the relay.
+- For a private certificate, securely transfer only [Caddy's public root certificate](https://caddyserver.com/docs/automatic-https#local-https) from your server to the phone. Follow [Apple's certificate trust instructions](https://support.apple.com/en-us/102390). Trusting a root affects the entire device. Only do this for a CA you control. If you already host HTTPS sites, you can instead point a dedicated hostname with a trusted certificate at the same loopback port.
+- In Safari visit `https://192.168.1.50` using your server's address, then choose **Share → Add to Home Screen**. Launch the installed app before signing in. The phone's localhost points to the phone itself.
+
+To upgrade, change the image version in `compose.yaml`, then run `docker compose pull && docker compose up -d`. Run `docker compose down` to stop and remove the container. Account data stays in the browser.
 
 ## Kubernetes with Helm
 
@@ -21,7 +53,7 @@ Use Helm 3.8 or newer and a configured Kubernetes context. The default Service i
 
 ```sh
 helm upgrade --install itube oci://ghcr.io/i-tube/charts/itube \
-  --version 1.20.0 --namespace itube --create-namespace --wait
+  --version 1.20.1 --namespace itube --create-namespace --wait
 kubectl -n itube port-forward service/itube 8080:8080
 ```
 
@@ -45,11 +77,11 @@ Each [release](https://github.com/i-tube/iTube/releases) includes a multi-platfo
 
 ```sh
 sha256sum -c SHA256SUMS
-skopeo copy oci-archive:itube-1.20.0.oci.tar:1.20.0 docker-daemon:itube:1.20.0
-docker run --rm -p 127.0.0.1:8080:8080 itube:1.20.0
+skopeo copy oci-archive:itube-1.20.1.oci.tar:1.20.1 docker-daemon:itube:1.20.1
+docker run --rm -p 127.0.0.1:8080:8080 itube:1.20.1
 ```
 
-To use a local chart and a registry you control, copy the image with `skopeo copy --all oci-archive:itube-1.20.0.oci.tar:1.20.0 docker://registry.example.org/itube:1.20.0`. Then run `helm upgrade --install itube ./itube-1.20.0.tgz --set image.repository=registry.example.org/itube`.
+To use a local chart and a registry you control, copy the image with `skopeo copy --all oci-archive:itube-1.20.1.oci.tar:1.20.1 docker://registry.example.org/itube:1.20.1`. Then run `helm upgrade --install itube ./itube-1.20.1.tgz --set image.repository=registry.example.org/itube`.
 
 ## HTTPS and iPhone
 

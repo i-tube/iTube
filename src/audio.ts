@@ -73,6 +73,9 @@ export function audioController(
     display({ labels, current, choose });
   }
   return {
+    direct(tracks: Track[], select: (i: number) => void) {
+      sync(tracks, 0, select);
+    },
     native(video: NativeVideo, signal: AbortSignal) {
       const list = video.audioTracks;
       if (!list) return;
