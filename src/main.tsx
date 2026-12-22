@@ -1,4 +1,4 @@
-import { enterGuest, guestLaunch, leaveGuest, isGuest } from "./guest";
+import { requestedSignIn, leaveGuest, isGuest } from "./guest";
 import { guestStorage } from "./profileStorage";
 import { reportError } from "./diagnostics";
 import { Thumbnail } from "./thumbnails";
@@ -188,23 +188,22 @@ function Root() {
       ]);
       const yt = await connect(true);
       guestStorage();
-      enterGuest();
       setHome(() => App);
       login(yt);
     } catch {
-      localStorage.removeItem("itube-guest");
       say("Couldn’t open guest mode. Check your connection.");
     } finally {
       wait(false);
     }
   }
   async function restoreLogin() {
-    if (guestLaunch()) return browseGuest();
     wait(true);
     try {
+      const showLogin = requestedSignIn();
       const saved = await savedGrant();
       if (saved || restoreActivation()) await signIn(saved);
-      else wait(false);
+      else if (showLogin) wait(false);
+      else await browseGuest();
     } catch {
       reportError("session");
       failed(true);

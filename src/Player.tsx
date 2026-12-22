@@ -29,6 +29,7 @@ import {
   useNextLookup,
   usePreload,
   streamFor,
+  discardPrepared,
   streamDeadline,
 } from "./playback";
 import {
@@ -189,10 +190,12 @@ export function Player({
   // WebKit can reset currentTime before dispatching error. The player is keyed by video ID.
   const checkpoint = useRef<number | undefined>(undefined);
   const retryAt = useRef<
-    { time?: number; paused: boolean; replacement?: Stream } | undefined
+    | { time?: number; paused: boolean; replacement?: Stream; delay?: number }
+    | undefined
   >(undefined);
   const recoveries = useRef(0);
   const retryAllowed = useRef(true);
+  const mediaRefreshes = useRef(0);
   const [metrics] = useState(
     () => new PlaybackMetrics(selectedAt, !!item.short),
   );
@@ -557,8 +560,9 @@ export function Player({
       failed = false;
       retryAllowed.current = true;
     }
-    function restart(replacement?: Stream) {
+    function restart(replacement?: Stream, delay = 0) {
       retryAt.current = {
+        delay,
         replacement,
         time: position() || checkpoint.current,
         paused:
@@ -588,7 +592,7 @@ export function Player({
       }
       void streamFor(id, true).then(finish, () => finish());
     }
-    function recover(stalled = false) {
+    function recover(stalled = false, delay = 0) {
       if (!alive || refreshing || suspended || document.hidden || video.ended)
         return;
       if (!navigator.onLine) {
@@ -616,41 +620,69 @@ export function Player({
         streamDeadline(activeStream.url) > Date.now()
       ) {
         replaceStalledStream(activeStream);
-      } else restart();
+      } else restart(undefined, delay);
     }
     function broken(
       code: "media" | "timeout" | "hls" | "play" | "resolve" = "media",
-      companionFailed = false,
+      companion?: HTMLAudioElement,
+      status?: number,
     ) {
       clearTimeout(watchdog);
-      if (alive && !refreshing) {
+      if (alive && !refreshing && !failed) {
+        const element = companion ?? video;
+        // A network rejection may surface as an opaque code 4. Only label
+        // it as HTTP 403 when the browser actually supplies that status.
+        const denied =
+          status === 403 || /\b403\b/.test(element.error?.message ?? "");
+        const directFailure =
+          denied ||
+          (!!activeStream?.file &&
+            (!!companion ||
+              code === "media" ||
+              (code === "play" && !!element.error)));
+        if (directFailure) discardPrepared(id);
         if (
+          directFailure ||
           ["resolve", "hls", "timeout"].includes(code) ||
           video.error?.code === 2
         )
           metrics.failures++;
         if (position() > 0) checkpoint.current = position();
-        reportError(code, video, resuming || suspended, engine);
+        reportError(
+          denied ? "cdn_denied" : code,
+          element,
+          resuming || suspended,
+          engine,
+        );
         failed = true;
         if (suspended || document.hidden) return;
+        // Treat video, audio and play() errors from one source as a
+        // single incident. Always ask for fresh metadata after dropping it.
+        if (directFailure && navigator.onLine && mediaRefreshes.current < 2) {
+          const delay = mediaRefreshes.current++ === 0 ? 350 : 1500;
+          return recover(false, delay);
+        }
         const transient =
-          companionFailed ||
+          !!companion ||
           code === "timeout" ||
           code === "hls" ||
           (code === "media" && [2, 4].includes(video.error?.code || 0));
         if (
-          (resuming && !listening) ||
           !navigator.onLine ||
-          (transient && retryAllowed.current)
+          (!directFailure &&
+            ((resuming && !listening) || (transient && retryAllowed.current)))
         )
           return recover(code === "timeout");
         if (listening)
           return returnToVideo("Audio couldn’t play. Returning to video.");
+        if (directFailure) video.pause();
         say("");
         fail(
-          code === "resolve"
-            ? "Couldn’t load the stream. Retry or open in Safari."
-            : "This stream couldn’t play. Retry or open in Safari.",
+          denied
+            ? "The video server refused playback (403). Try again later."
+            : code === "resolve"
+              ? "Couldn’t load the stream. Retry or open in Safari."
+              : "This stream couldn’t play. Retry or open in Safari.",
         );
         pause(true);
       }
@@ -789,7 +821,10 @@ export function Player({
           if (pendingReplacement !== undefined && video.readyState >= 3)
             playing();
           progressed += dt;
-          if (progressed >= 20) retryAllowed.current = true;
+          if (progressed >= 20) {
+            retryAllowed.current = true;
+            mediaRefreshes.current = 0;
+          }
           if (!document.hidden) metrics.played += dt;
         }
         if ((resuming || waiting) && !suspended && !video.paused) {
@@ -1014,9 +1049,8 @@ export function Player({
             video,
             available[0].url,
             controller.signal,
-            () => {
-              // Refresh the pair once if the audio URL fails independently.
-              broken("media", true);
+            (audio) => {
+              broken("media", audio);
               if (!refreshing) video.pause();
             },
           );
@@ -1071,7 +1105,7 @@ export function Player({
           if (alive && hls) tracks.hls(hls);
         });
         hls.on(Hls.Events.ERROR, (_, data) => {
-          if (data.fatal) broken("hls");
+          if (data.fatal) broken("hls", undefined, data.response?.code);
         });
         if (!reused) {
           hls.attachMedia(video);
@@ -1100,13 +1134,23 @@ export function Player({
         if (["NotAllowedError", "AbortError"].includes((e as Error).name)) {
           clearTimeout(watchdog);
           say("Play");
+        } else if (
+          activeStream?.file &&
+          (e as Error).name === "NotSupportedError"
+        ) {
+          broken("media");
         } else broken("play");
       }
     }
-    void start().catch(() => broken("resolve"));
+    const begin = () => void start().catch(() => broken("resolve"));
+    const delayed = retryState?.delay
+      ? window.setTimeout(begin, retryState.delay)
+      : undefined;
+    if (!retryState?.delay) begin();
     return () => {
       savePosition(true);
       alive = false;
+      clearTimeout(delayed);
       cancelReplacement();
       metrics.sampleFrames(screen.current!);
       metrics.stopWaiting();
@@ -1369,6 +1413,7 @@ export function Player({
   }, [paused, mini]);
   function reloadStream() {
     const el = media.current!;
+    mediaRefreshes.current = 0;
     retryAllowed.current = true;
     retryAt.current = {
       time: el.currentTime || checkpoint.current,

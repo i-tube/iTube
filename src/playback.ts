@@ -213,6 +213,10 @@ function playbackClient(fresh: boolean) {
   guest = { client, expires: Date.now() + 90000 };
   return client;
 }
+// Do not hand a failed preview or a rejected track back to the full player.
+export function discardPrepared(id: string) {
+  prepared.delete(id);
+}
 export function clearPrepared() {
   guest = undefined;
   prepared.clear();

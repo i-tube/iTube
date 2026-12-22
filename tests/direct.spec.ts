@@ -1,10 +1,18 @@
 import { test, expect } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
-for (const mode of ["signed", "guest", "native", "combined"]) {
+for (const mode of [
+  "signed",
+  "guest",
+  "native",
+  "combined",
+  "recover",
+  "denied",
+]) {
   test("direct playback with " + mode, async ({ page }) => {
     const signed = mode === "signed";
     const cdn = "https://test.googlevideo.com/";
+    let lookups = 0;
     const grants: boolean[] = [];
     await page.addInitScript((mode) => {
       if (mode === "signed")
@@ -17,6 +25,7 @@ for (const mode of ["signed", "guest", "native", "combined"]) {
             expiry_date: "2099-01-01",
           }),
         );
+      localStorage.setItem("itube:profile:guest:previews", "false");
       const m = HTMLMediaElement.prototype;
       m.canPlayType = (t) =>
         t.includes("mpegurl")
@@ -31,6 +40,10 @@ for (const mode of ["signed", "guest", "native", "combined"]) {
         src: {
           set(v) {
             this.dataset.src = v;
+            this.currentTime = 0;
+            queueMicrotask(() =>
+              this.dispatchEvent(new Event("loadedmetadata")),
+            );
             if (this.tagName === "AUDIO") (window as any).track = this;
           },
         },
@@ -92,6 +105,7 @@ for (const mode of ["signed", "guest", "native", "combined"]) {
       }
       if (!url.includes("/player") || headers.authorization)
         return r.fulfill({ json: {} });
+      lookups++;
       const picture = {
         itag: 136,
         width: 1280,
@@ -117,7 +131,7 @@ for (const mode of ["signed", "guest", "native", "combined"]) {
                 ...picture,
                 itag: 247,
                 mimeType: 'video/webm; codecs="vp9"',
-                url: cdn + "webm",
+                url: cdn + "webm" + (lookups > 1 ? lookups : ""),
               },
               {
                 itag: 140,
@@ -131,7 +145,6 @@ for (const mode of ["signed", "guest", "native", "combined"]) {
       });
     });
     await page.goto("/");
-    if (!signed) await page.getByText("Continue as guest").click();
     await page.locator("article .card").first().click();
     const video = page.locator(".watch video");
     await expect(video).toHaveAttribute(
@@ -141,11 +154,43 @@ for (const mode of ["signed", "guest", "native", "combined"]) {
           ? "main.m3u8"
           : mode === "combined"
             ? "combined"
-            : mode === "guest"
+            : !signed
               ? "webm"
               : "video"),
     );
     expect(grants[0]).toBe(signed);
+    if (mode === "recover" || mode === "denied") {
+      for (
+        let attempt = 1;
+        attempt <= (mode === "recover" ? 1 : 3);
+        attempt++
+      ) {
+        await video.evaluate((v: HTMLVideoElement) => {
+          v.currentTime = 41;
+          v.dispatchEvent(new Event("timeupdate"));
+          const a = (window as any).track;
+          Object.defineProperty(a, "error", {
+            value: { code: 4, message: "Received 403 HTTP error code" },
+          });
+          a.dispatchEvent(new Event("error"));
+          v.dispatchEvent(new Event("error"));
+        });
+        if (attempt < 3) {
+          await expect(video).toHaveAttribute(
+            "data-src",
+            cdn + "webm" + (attempt + 1),
+          );
+          await expect(video).toHaveJSProperty("currentTime", 41);
+          await expect(video).toHaveJSProperty("paused", false);
+        }
+      }
+      if (mode === "denied") {
+        await expect(page.getByText(/refused playback/)).toBeVisible();
+        await page.waitForTimeout(1800);
+      }
+      expect(lookups).toBe(mode === "recover" ? 2 : 3);
+      return;
+    }
     if (mode === "native" || mode === "combined") {
       expect(await page.evaluate(() => !!(window as any).track)).toBe(false);
       return;
