@@ -3901,3 +3901,10 @@ nav:has(button:nth-child(4):last-child) {
   color: var(--dim);
   line-height: 1.55;
 }
+.guestChoices {border:0; padding:0; margin:0; min-width:0;}
+.guestChoices input {accent-color:#ff0033; width:20px; height:20px;}
+.offlineTabs {display:flex; overflow:auto; gap:8px; padding:8px 12px;}
+.offlineTabs button {background:#8883;padding:9px 14px;white-space:nowrap;border-radius:12px;}
+.offlineTabs [aria-pressed=true] {color:var(--bg);background:light-dark(#171717,#fafafa);}
+.offlineHint {padding:8px 12px;font-size:14px;}
+.offlineHint button {color:light-dark(#0367c4,#55adff);font-weight:600;}

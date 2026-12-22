@@ -188,11 +188,34 @@ export function useRemote(
 type Link = EventTarget & { saveData?: boolean; effectiveType?: string };
 export const connection = (navigator as Navigator & { connection?: Link })
   .connection;
+type Battery = EventTarget & { charging: boolean; level: number };
+let battery: Battery | undefined;
+const power = navigator as Navigator & { getBattery?: () => Promise<Battery> };
+power
+  .getBattery?.()
+  .then((b) => {
+    battery = b;
+    const changed = () => window.dispatchEvent(new Event("itube-power"));
+    b.addEventListener("levelchange", changed);
+    b.addEventListener("chargingchange", changed);
+    changed();
+  })
+  .catch(() => {});
+function lowPower() {
+  return battery && !battery.charging && battery.level <= 0.2;
+}
+export function limitedPreload() {
+  const limit = localStorage.getItem(profileKey("lookupOnly"));
+  return limit === null
+    ? navigator.vendor === "Apple Computer, Inc."
+    : limit === "true";
+}
 type Stream = Awaited<ReturnType<typeof direct>> & { apiMs: number };
 type Entry = { expires: number; stream: Promise<Stream> };
 const prepared = new Map<string, Entry>();
 export function canLoadAhead() {
   return (
+    !lowPower() &&
     !document.hidden &&
     navigator.onLine !== false &&
     !connection?.saveData &&
@@ -416,6 +439,7 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
     const options = { signal: controller.signal, passive: true };
     schedule();
     window.addEventListener("scroll", schedule, options);
+    window.addEventListener("itube-power", schedule, options);
     window.addEventListener("pagehide", stop, options);
     window.addEventListener("pageshow", schedule, options);
     window.addEventListener("offline", stop, options);
@@ -439,7 +463,7 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
 function allowMedia() {
   return (
     canPrepare() &&
-    localStorage.getItem(profileKey("lookupOnly")) !== "true" &&
+    !limitedPreload() &&
     networkProfile() !== "Cellular" &&
     connection?.effectiveType !== "3g" &&
     qualityPreference() !== "save"
@@ -458,7 +482,10 @@ export function useNextLookup(media: MediaRef, id?: string) {
         !allowMedia() ||
         !Number.isFinite(el.duration) ||
         el.duration <= 0 ||
-        el.currentTime < Math.max(el.duration - 20, el.duration * 0.7)
+        (el.readyState > 0 && el.readyState < 3) ||
+        (el.duration - el.currentTime) / Math.max(0.25, el.playbackRate || 1) >
+          20 ||
+        el.currentTime < el.duration * 0.7
       )
         return;
       prepareSelection(id!);
@@ -500,9 +527,13 @@ export function usePreload(
       scheduled = true;
       // Give the forward swipe first access to the connection. During a
       // run of quick flicks, don't fetch the back buffer on every clip.
-      if (next) timer = window.setTimeout(() => warm(next), 40);
-      if (previous && previous !== next && allowMedia())
-        backTimer = window.setTimeout(() => warm(previous), next ? 380 : 60);
+      if (next)
+        timer = window.setTimeout(
+          () => warm(next),
+          limitedPreload() ? 200 : 80,
+        );
+      if (previous && previous !== next && allowMedia() && !lowPower())
+        backTimer = window.setTimeout(() => warm(previous), next ? 1000 : 160);
     }
     const controller = new AbortController();
     const options = { signal: controller.signal };
@@ -515,6 +546,7 @@ export function usePreload(
     );
     current.addEventListener("pause", stop, options);
     current.addEventListener("waiting", stop, options);
+    window.addEventListener("itube-power", schedule, options);
     window.addEventListener("pagehide", stop, options);
     window.addEventListener("pageshow", schedule, options);
     document.addEventListener("visibilitychange", schedule, options);

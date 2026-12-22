@@ -1,0 +1,238 @@
+import { test, expect } from "@playwright/test";
+const id = "UC" + "a".repeat(22);
+const channel = { id, name: "Observatory" };
+const clip = {
+  id: "bbbbbbbbbbb",
+  by: "Observatory",
+  channel: id,
+  title: "Telescope optics",
+};
+const profile = "00000000-0000-4000-8000-000000000001";
+const prefix = "itube:profile:" + profile + ":";
+const guest = "itube:profile:guest:";
+function card(videoId: string, title: string, browseId: string) {
+  return {
+    videoRenderer: {
+      title: { simpleText: title },
+      videoId,
+      ownerText: {
+        runs: [
+          { text: title, navigationEndpoint: { browseEndpoint: { browseId } } },
+        ],
+      },
+    },
+  };
+}
+test("guest follows and history rank public recommendations without account access", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    ({ guest, channel }) => {
+      localStorage.setItem(guest + "following", JSON.stringify([channel]));
+      localStorage.setItem(
+        guest + "history",
+        JSON.stringify([{ id: "aaaaaaaaaaa", title: "Watched" }]),
+      );
+    },
+    { guest, channel },
+  );
+  let channelLookup = false;
+  let empty = false;
+  await page.route("https://**/*", (r) => r.abort());
+  await page.route("**/relay", (r) => {
+    const { url, headers, body } = r.request().postDataJSON();
+    expect(headers.authorization).toBeFalsy();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    if (!url.includes("/browse")) return r.fulfill({ json: {} });
+    channelLookup = JSON.parse(body).browseId === id;
+    return r.fulfill({
+      json: {
+        contents: channelLookup
+          ? [card("ddddddddddd", "Channel result", id)]
+          : empty
+            ? []
+            : [
+                card("aaaaaaaaaaa", "Watched", ""),
+                card("ccccccccccc", "Other", ""),
+                card(clip.id, clip.title, id),
+              ],
+      },
+    });
+  });
+  await page.goto("/");
+  await expect(page.locator("article .card").first()).toHaveAttribute(
+    "data-prepare",
+    clip.id,
+  );
+  await expect(page.locator("article .card").last()).toHaveAttribute(
+    "data-prepare",
+    "aaaaaaaaaaa",
+  );
+  empty = true;
+  await page.reload();
+  await expect(
+    page.getByText("Channel result", { exact: true }).first(),
+  ).toBeVisible();
+  expect(channelLookup).toBeTruthy();
+});
+test("guest import merges bookmarks, preserves account settings and only subscribes after confirmation", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    ({ profile, guest, prefix, clip, channel }) => {
+      sessionStorage.setItem(
+        "itube-session",
+        JSON.stringify({
+          profile,
+          access_token: "test",
+          refresh_token: "dummy",
+          expiry_date: "2099-01-01",
+        }),
+      );
+      localStorage.setItem(guest + "saved", JSON.stringify([clip]));
+      localStorage.setItem(guest + "following", JSON.stringify([channel]));
+      localStorage.setItem(guest + "seek", "5");
+      localStorage.setItem(guest + "autoplay", "true");
+      localStorage.setItem(guest + "history", JSON.stringify([clip]));
+      localStorage.setItem(guest + "reportErrors", "true");
+      localStorage.setItem(
+        prefix + "saved",
+        JSON.stringify([{ ...clip, id: "aaaaaaaaaaa" }]),
+      );
+      localStorage.setItem(prefix + "seek", "10");
+    },
+    { profile, guest, prefix, clip, channel },
+  );
+  let writes = 0;
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    if (url.includes("subscription/subscribe")) {
+      writes++;
+      expect(JSON.parse(body).channelIds).toEqual([id]);
+    }
+    return r.fulfill({ json: { contents: [] } });
+  });
+  await page.goto("/");
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Import guest data", { exact: true }).click();
+  await page.getByLabel(/Copy missing/).check();
+  const sub = page.getByLabel("Observatory", { exact: true });
+  await expect(sub).not.toBeChecked();
+  await sub.check();
+  const apply = page.getByText("Import selected", { exact: true });
+  page.once("dialog", (d) => d.dismiss());
+  await apply.click();
+  expect(writes).toBe(0);
+  page.once("dialog", (d) => d.accept());
+  await apply.click();
+  await expect(page.getByText(/Import complete/)).toBeVisible();
+  expect(writes).toBe(1);
+  const storage = await page.evaluate(() => ({ ...localStorage }));
+  expect(storage[prefix + "seek"]).toBe("10");
+  expect(storage[prefix + "autoplay"]).toBe("true");
+  expect(storage[prefix + "history"]).toBeUndefined();
+  expect(storage[prefix + "reportErrors"]).toBeUndefined();
+  expect(JSON.parse(storage[prefix + "saved"])).toHaveLength(2);
+  expect(JSON.parse(storage[guest + "saved"])).toEqual([clip]);
+});
+test("offline Home and channel snapshots survive cold launch and reconnect", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.evaluate(
+    async ({ guest, clip }) => {
+      await navigator.serviceWorker.ready;
+      localStorage.setItem(
+        guest + "pages",
+        JSON.stringify({
+          at: Date.now(),
+          items: [
+            { key: "Home/", items: [clip] },
+            {
+              key: "Channel/" + clip.channel,
+              channelInfo: {
+                name: "Observatory",
+                subscribers: "123 subscribers",
+                params: {},
+              },
+              items: [{ ...clip, title: "Offline upload" }],
+            },
+          ],
+        }),
+      );
+    },
+    { guest, clip },
+  );
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText("Offline · Saved pages")).toBeVisible();
+  await expect(page.getByText(clip.title)).toBeVisible();
+  await page.getByRole("button", { name: "Observatory" }).click();
+  await expect(page.getByText("Offline upload")).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.locator(".offlineHint")).toHaveCount(0);
+});
+test("public thumbnails remain visible offline without caching relay responses", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== "chromium",
+    "Worker request interception requires Chromium",
+  );
+  await context.route("https://i.ytimg.com/**", (r) =>
+    r.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"/>',
+    }),
+  );
+  await page.route("**/relay", (r) => {
+    const { url } = r.request().postDataJSON();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    return r.fulfill({ json: { contents: [card(clip.id, clip.title, id)] } });
+  });
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  await expect(page.locator("article .card").first()).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await (await caches.open("itube-public-images")).keys()).map(
+          (r) => r.url,
+        ),
+      ),
+    )
+    .toContain("https://i.ytimg.com/vi/bbbbbbbbbbb/hq720.jpg");
+  await context.unroute("https://i.ytimg.com/**");
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText("Offline · Saved pages")).toBeVisible();
+  await expect(page.locator(".thumb img").first()).toHaveJSProperty(
+    "naturalWidth",
+    640,
+  );
+  const cached = await page.evaluate(async () =>
+    Promise.all(
+      (await caches.keys()).map(async (k) =>
+        (await (await caches.open(k)).keys()).map((r) => r.url),
+      ),
+    ),
+  );
+  expect(cached.flat().join(" ")).not.toMatch(/relay|googlevideo/);
+});

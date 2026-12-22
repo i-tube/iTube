@@ -1,4 +1,6 @@
 import { pairAudio } from "./directMedia";
+import { FollowButton } from "./guestHome";
+import { learn } from "./reliability";
 import { isGuest } from "./guest";
 import { snapshot as localList, saveSnapshot } from "./session";
 import { Transcript, useCaptions } from "./Captions";
@@ -608,7 +610,7 @@ export function Player({
       clearTimeout(watchdog);
       clearTimeout(foregroundCheck);
       recoveries.current++;
-      metrics.recoveries++;
+      metrics.retry();
       if (
         stalled &&
         started &&
@@ -621,6 +623,19 @@ export function Player({
       ) {
         replaceStalledStream(activeStream);
       } else restart(undefined, delay);
+    }
+    let learned = false;
+    function observeFormat(ok: boolean) {
+      if (
+        !activeStream ||
+        listening ||
+        item.live ||
+        !navigator.onLine ||
+        suspended ||
+        document.hidden
+      )
+        return;
+      learn(activeStream.file?.selected.format ?? engine, ok);
     }
     function broken(
       code: "media" | "timeout" | "hls" | "play" | "resolve" = "media",
@@ -640,6 +655,12 @@ export function Player({
             (!!companion ||
               code === "media" ||
               (code === "play" && !!element.error)));
+        if (denied) metrics.denials++;
+        else if (
+          (code === "media" || code === "hls") &&
+          element.error?.code !== 2
+        )
+          observeFormat(false);
         if (directFailure) discardPrepared(id);
         if (
           directFailure ||
@@ -821,6 +842,10 @@ export function Player({
           if (pendingReplacement !== undefined && video.readyState >= 3)
             playing();
           progressed += dt;
+          if (progressed >= 5 && !learned) {
+            learned = true;
+            observeFormat(true);
+          }
           if (progressed >= 20) {
             retryAllowed.current = true;
             mediaRefreshes.current = 0;
@@ -1731,6 +1756,7 @@ export function Player({
                     <Avatar name={v.by} url={v.avatar} />
                     <span>{v.by}</span>
                   </button>
+                  {guest && <FollowButton key={v.channel} video={v} />}
                   {!guest &&
                     details?.subscribed !== undefined &&
                     /^UC[\w-]{22}$/.test(v.channel) && (
@@ -2046,6 +2072,7 @@ export function Player({
               >
                 <Avatar name={v.by} url={v.avatar} />
               </button>
+              {guest && <FollowButton key={v.channel} video={v} />}
               {!guest &&
                 details?.subscribed !== undefined &&
                 /^UC[\w-]{22}$/.test(v.channel) && (
@@ -2419,6 +2446,9 @@ export function Player({
                   </>
                 )}
                 Request or stream failures · {metrics.failures}
+                <br />
+                CDN refusals · {metrics.denials} · Recovered {metrics.recovered}{" "}
+                of {metrics.recoveries} retries
                 <br />
                 Video details · {metrics.detailsMs ?? "—"} ms
                 <br />

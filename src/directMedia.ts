@@ -1,3 +1,4 @@
+import { health, formatScore } from "./reliability";
 import { qualityPreference } from "./quality";
 
 type Format = {
@@ -35,14 +36,14 @@ export function selectFile(formats: Format[], manifest?: string) {
   const hls = probe.canPlayType("application/vnd.apple.mpegurl");
   // Chromium can answer "maybe" yet fail to demux YouTube HLS. Keep
   // Apple's native path for Safari, Home Screen and embedded WebKit.
-  if (
+  const scores = health();
+  const native =
     manifest &&
     (hls === "probably" ||
       (hls &&
         (navigator.vendor === "Apple Computer, Inc." ||
-          "webkitSetPresentationMode" in probe)))
-  )
-    return;
+          "webkitSetPresentationMode" in probe)));
+  if (native && formatScore("Native HLS", scores) >= 0) return;
   const playable = formats.filter(
     (f) => cdnUrl(f.url) && probe.canPlayType(f.mime_type),
   );
@@ -85,6 +86,9 @@ export function selectFile(formats: Format[], manifest?: string) {
       height: Math.min(f.height!, f.width!),
       url: f.url!,
       combined: f.has_audio,
+      format:
+        (f.has_audio ? "Combined " : "Paired ") +
+        (f.mime_type.includes("webm") ? "WebM" : "MP4"),
       preferred: preferWebM
         ? f.mime_type.includes("vp9")
         : f.mime_type.includes("avc1"),
@@ -92,6 +96,7 @@ export function selectFile(formats: Format[], manifest?: string) {
     .sort(
       (a, b) =>
         a.height - b.height ||
+        formatScore(b.format, scores) - formatScore(a.format, scores) ||
         Number(b.combined) - Number(a.combined) ||
         Number(b.preferred) - Number(a.preferred),
     )
@@ -102,6 +107,11 @@ export function selectFile(formats: Format[], manifest?: string) {
     pref === "high" ? 1080 : pref === "save" ? 480 : Number(pref) || 720;
   const selected =
     variants.filter((f) => f.height <= limit).at(-1) ?? variants[0];
+  if (
+    native &&
+    formatScore(selected.format, scores) <= formatScore("Native HLS", scores)
+  )
+    return;
   return { variants, selected, tracks };
 }
 

@@ -806,16 +806,22 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
   });
   let feeds = 0;
   const images: string[] = [];
-  await page.route("https://**/*", (r) => {
+  await page.context().route("https://**/*", (r) => {
     const url = r.request().url();
     images.push(url);
     if (url.endsWith("/oardefault.webp"))
       return r.fulfill({
+        headers: { "access-control-allow-origin": "*" },
         contentType: "image/svg+xml",
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90"/>',
       });
-    if (url.endsWith("/hq720.jpg")) return r.fulfill({ status: 404 });
+    if (url.endsWith("/hq720.jpg"))
+      return r.fulfill({
+        headers: { "access-control-allow-origin": "*" },
+        status: 404,
+      });
     return r.fulfill({
+      headers: { "access-control-allow-origin": "*" },
       contentType: "image/svg+xml",
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>',
     });
@@ -1282,11 +1288,12 @@ test.describe("phone navigation", () => {
         this.dispatchEvent(new Event("playing"));
       };
     });
-    await page.route("https://**/*", (r) => r.abort());
+    await page.context().route("https://**/*", (r) => r.abort());
     // The poster assertion requires a decodable portrait thumbnail. Aborting
     // every image races the card's fallback chain against the opening tap.
-    await page.route("https://i.ytimg.com/vi_webp/*/oardefault.webp", (r) =>
+    await page.context().route("https://i.ytimg.com/**", (r) =>
       r.fulfill({
+        headers: { "access-control-allow-origin": "*" },
         contentType: "image/svg+xml",
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1280"/>',
       }),
@@ -2632,8 +2639,10 @@ for (const reduced of [true, false])
         reducedMotion: reduced ? "reduce" : "no-preference",
       });
       await fixture(page, "Off", false, "", false);
-      await page.route("https://i.ytimg.com/**", (r) =>
+      await page.unroute("https://**/*");
+      await page.context().route("https://i.ytimg.com/**", (r) =>
         r.fulfill({
+          headers: { "access-control-allow-origin": "*" },
           contentType: "image/svg+xml",
           body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect fill="red" width="640" height="360"/></svg>',
         }),
@@ -6023,4 +6032,74 @@ test("guest launch, public search, playback and local library never request acco
       ),
     ),
   ).toEqual([]);
+});
+
+test("low battery suspends speculative work and charging resumes it", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const power = Object.assign(new EventTarget(), {
+      level: 0.1,
+      charging: false,
+    });
+    Object.defineProperty(navigator, "getBattery", {
+      value: async () => power,
+    });
+  });
+  const ids = lookups(page);
+  await page.clock.install();
+  await fixture(page, "Off", false, "", false);
+  await page.clock.fastForward(2500);
+  expect(ids).toEqual([]);
+  await page.evaluate(async () => {
+    const b = await (navigator as any).getBattery();
+    b.charging = true;
+    b.dispatchEvent(new Event("chargingchange"));
+  });
+  await page.clock.fastForward(2500);
+  await expect.poll(() => ids.length).toBe(1);
+});
+
+test("queued lookups use remaining wall time at double speed", async ({
+  page,
+}) => {
+  const ids = lookups(page);
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:lookupOnly",
+      "false",
+    ),
+  );
+  const { tick } = await fixture(page, "Off");
+  await page.getByLabel("Autoplay next video").dispatchEvent("click");
+  await page
+    .locator(".watch video")
+    .evaluate((v: HTMLVideoElement) => (v.playbackRate = 2));
+  await tick(150);
+  expect(ids.length).toBe(1);
+  await tick(165);
+  await expect.poll(() => ids.length).toBe(2);
+});
+test("Safari defaults to limited preloading unless enabled explicitly", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "vendor", {
+      value: "Apple Computer, Inc.",
+    }),
+  );
+  const ids = lookups(page);
+  const { tick } = await fixture(page, "Off");
+  await page.getByLabel("Autoplay next video").dispatchEvent("click");
+  await tick(185);
+  await page.waitForTimeout(300);
+  expect(ids).toHaveLength(1);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:lookupOnly",
+      "false",
+    ),
+  );
+  await tick(186);
+  await expect.poll(() => ids.length).toBe(2);
 });

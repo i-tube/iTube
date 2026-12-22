@@ -77,3 +77,73 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// Cache only public thumbnails. Never persist requests to the relay,
+// signed media, or opaque responses (which can include error pages).
+const images = "itube-public-images";
+let writes = Promise.resolve();
+async function thumbnail(request) {
+  const cache = await caches.open(images).catch(() => null);
+  const old = await cache?.match(request).catch(() => null);
+  if (old && Date.now() - Number(old.headers.get("x-itube-at")) < 86400000)
+    return old;
+  try {
+    const response = await fetch(request.url, {
+      mode: "cors",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+    });
+    if (
+      !response.ok ||
+      !response.headers.get("content-type")?.startsWith("image/")
+    )
+      return response;
+    if (
+      cache &&
+      !/private|no-store/i.test(response.headers.get("cache-control") || "")
+    ) {
+      const copy = response.clone();
+      writes = writes
+        .then(async () => {
+          const body = await copy.blob();
+          if (body.size > 1048576) return;
+          await cache.put(
+            request,
+            new Response(body, {
+              headers: {
+                "Content-Type": body.type,
+                "x-itube-at": String(Date.now()),
+              },
+            }),
+          );
+          const keys = await cache.keys();
+          for (const key of keys.slice(0, Math.max(0, keys.length - 96)))
+            await cache.delete(key);
+        })
+        .catch(() => {});
+    }
+    return response;
+  } catch {
+    return old || fetch(request);
+  }
+}
+self.addEventListener("fetch", (event) => {
+  const r = event.request;
+  if (
+    r.method !== "GET" ||
+    r.destination !== "image" ||
+    !/^https:\/\/i\.ytimg\.com\/(vi|vi_webp)\/[\w-]{11}\/[\w-]+\.(jpg|webp)$/.test(
+      r.url,
+    )
+  )
+    return;
+  const result = thumbnail(r);
+  event.respondWith(result);
+  event.waitUntil(
+    result.then(
+      () => writes,
+      () => {},
+    ),
+  );
+});
