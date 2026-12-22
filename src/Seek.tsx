@@ -168,7 +168,11 @@ export function Timeline({
   const [recentSeek, feedback] = useState(false);
   const fade = useRef(0);
   useEffect(() => () => clearTimeout(fade.current), []);
-  const [preview, show] = useState<{ time: number; fine: boolean }>();
+  const [preview, show] = useState<{
+    time: number;
+    fine: boolean;
+    precise?: boolean;
+  }>();
   const drag = useRef<{
     x: number;
     y: number;
@@ -185,10 +189,17 @@ export function Timeline({
       set(v.currentTime);
       duration(v.duration);
     }
+    function cancel() {
+      drag.current = null;
+      show(undefined);
+    }
+    const rotation = matchMedia("(orientation: landscape)");
+    rotation.addEventListener("change", cancel);
     const events = ["loadedmetadata", "timeupdate", "durationchange", "seeked"];
     for (const name of events) v.addEventListener(name, sync);
     sync();
     return () => {
+      rotation.removeEventListener("change", cancel);
       for (const name of events) v.removeEventListener(name, sync);
     };
   }, [media]);
@@ -222,7 +233,9 @@ export function Timeline({
   function move(e: React.PointerEvent<HTMLInputElement>) {
     const from = drag.current;
     if (!from || from.id !== e.pointerId) return;
-    const fine = from.y - e.clientY > (preview?.fine ? 22 : 38);
+    const lift = from.y - e.clientY;
+    const fine = lift > (preview?.fine ? 22 : 38);
+    const precise = lift > (preview?.precise ? 80 : 100);
     const delta =
       ((e.clientX - from.x) * length) /
       e.currentTarget.getBoundingClientRect().width;
@@ -231,11 +244,17 @@ export function Timeline({
       0,
       Math.min(
         length,
-        from.raw + delta * (fine ? Math.min(0.1, 60 / length) : 1),
+        from.raw +
+          delta *
+            (precise
+              ? Math.min(0.025, 10 / length)
+              : fine
+                ? Math.min(0.1, 60 / length)
+                : 1),
       ),
     );
     from.time = fine
-      ? Math.min(length,Math.round(from.raw*10)/10)
+      ? Math.min(length, Math.round(from.raw * 10) / 10)
       : snap(from.raw, e.currentTarget.getBoundingClientRect().width);
     from.x = e.clientX;
     if (
@@ -247,7 +266,7 @@ export function Timeline({
       from.lastTick = e.timeStamp;
       chapterTick();
     }
-    show({ time: from.time, fine });
+    show({ time: from.time, fine, precise });
   }
   const highlight = marks.highlight;
   const strip = preview?.fine && board;
@@ -292,12 +311,22 @@ export function Timeline({
           )}
           <strong>
             {clock(display)}
-            {preview.fine
-              ? " · Fine"
-              : current && current.time > 0 && current.time === display
-                ? " · Chapter"
-                : ""}
+            {preview.fine && "." + (Math.round(display * 10) % 10)}
+            {preview.precise
+              ? " · Extra fine"
+              : preview.fine
+                ? " · Fine"
+                : current && current.time > 0 && current.time === display
+                  ? " · Chapter"
+                  : ""}
           </strong>
+          {preview.fine && (
+            <small>
+              {preview.precise
+                ? "Slide for tenths of a second"
+                : "Pull higher for extra precision"}
+            </small>
+          )}
           {current && <small>{current.title}</small>}
         </div>
       )}
@@ -336,7 +365,11 @@ export function Timeline({
           step={0.1}
           max={length}
           value={display}
-          aria-valuetext={clock(display)}
+          aria-valuetext={
+            preview?.fine
+              ? clock(display) + "." + (Math.round(display * 10) % 10)
+              : clock(display)
+          }
           onPointerDown={(e) => {
             if (e.button !== 0 || drag.current) return;
             e.preventDefault();

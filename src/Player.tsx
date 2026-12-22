@@ -1,3 +1,4 @@
+import { useSpeed } from "./speed";
 import { watchHistory } from "./watchHistory";
 import { flushSync } from "react-dom";
 import { rateVideo, recordRating, useRating } from "./ratings";
@@ -247,6 +248,7 @@ export function Player({
     const frame = requestAnimationFrame(() => metrics.mounted());
     return () => cancelAnimationFrame(frame);
   }, [metrics]);
+  const [intensity, setIntensity] = useState(() => read("ambientLevel", 35));
   const [ambient, glow] = useState(() => read("ambient", true));
   const [details, set] = useState<Details>();
   const rating = useRating(user, item.id);
@@ -267,6 +269,7 @@ export function Player({
   }, [mini]);
   const [busy, wait] = useState(false);
   const [paused, pause] = useState(true);
+  const [disconnected, disconnect] = useState(!navigator.onLine);
   const [error, fail] = useState("");
   const [status, say] = useState<"loading" | "Play" | "">("loading");
   const [retry, again] = useState(0);
@@ -329,7 +332,10 @@ export function Player({
       active = false;
     };
   }, [item.id, alt.image]);
-  const [speed, rate] = useState(1);
+  const { speed, controls: speedControls } = useSpeed(
+    media,
+    details?.channel || item.channel,
+  );
   const id = item.id;
   const v = {
     ...item,
@@ -410,6 +416,7 @@ export function Player({
       refreshing = false;
     let savedTime = 0,
       wasPaused = false;
+    disconnect(!navigator.onLine);
     let offline = !navigator.onLine,
       waiting = false,
       frameHandle: number | undefined;
@@ -555,6 +562,8 @@ export function Player({
         return;
       if (!navigator.onLine) {
         offline = true;
+        failed = true;
+        disconnect(true);
         fail("You’re offline. Playback will retry when you reconnect.");
         say("");
         return;
@@ -799,6 +808,11 @@ export function Player({
       suspended = false;
       if (video.ended) return;
       resuming = true;
+      if (offline && navigator.onLine) {
+        offline = false;
+        disconnect(false);
+        retryAllowed.current = true;
+      }
       // WebKit can evict a suspended media resource without an error event.
       // Preserve a deliberate pause, including a lock-screen pause.
       if (
@@ -830,6 +844,22 @@ export function Player({
       wasPaused = false;
       if (resuming) probe();
     });
+    // Safari can switch networks without a NetworkInformation event.
+    // Probe a stalled clock before replacing a healthy buffered stream.
+    on("stalled", () => {
+      if (
+        started &&
+        !document.hidden &&
+        !suspended &&
+        !video.paused &&
+        !video.seeking &&
+        !refreshing &&
+        !failed &&
+        !waiting &&
+        retryAllowed.current
+      )
+        probe();
+    });
     function networkChanged() {
       if (!alive || document.hidden || suspended || video.ended) return;
       if (failed || video.error) {
@@ -843,6 +873,7 @@ export function Player({
       "offline",
       () => {
         offline = true;
+        disconnect(true);
       },
       options,
     );
@@ -851,6 +882,10 @@ export function Player({
       () => {
         if (offline) {
           offline = false;
+          disconnect(false);
+          // One fresh recovery budget per actual reconnect, even after
+          // an earlier automatic retry failed on the old connection.
+          retryAllowed.current = true;
           networkChanged();
         }
       },
@@ -973,7 +1008,7 @@ export function Player({
         last = video.currentTime;
         snapshot();
       }
-      video.playbackRate = speed;
+      video.defaultPlaybackRate = video.playbackRate = speed.current;
       if (resume?.paused || retryState?.paused) {
         clearTimeout(watchdog);
         say("Play");
@@ -1268,22 +1303,33 @@ export function Player({
     }
   }
   const [phoneLandscape, setLandscape] = useState(false);
+  const scrollBeforeCinema = useRef<number | undefined>(undefined);
   const [inline, setInline] = useState(false);
   useLayoutEffect(() => {
     const query = matchMedia(
       "(orientation: landscape) and (max-height: 520px)",
     );
     function rotate() {
+      if (query.matches && !item.short && !dock.current?.closest(".mini"))
+        scrollBeforeCinema.current = window.scrollY;
       setLandscape(query.matches);
       if (!query.matches) show((old) => (old === "More videos" ? "" : old));
       setInline(false);
-      reveal(true);
     }
     rotate();
     query.addEventListener("change", rotate);
     return () => query.removeEventListener("change", rotate);
   }, []);
   const wide = phoneLandscape && !inline && !mini && !item.short;
+  useLayoutEffect(() => {
+    if (wide) return;
+    if (scrollBeforeCinema.current !== undefined && !mini) {
+      const y = scrollBeforeCinema.current;
+      scrollBeforeCinema.current = undefined;
+      window.scrollTo(0, y);
+    }
+    if (mini) scrollBeforeCinema.current = undefined;
+  }, [wide, mini]);
   const actions = (
     <>
       {details && (
@@ -1396,7 +1442,10 @@ export function Player({
                 />
               ),
           )}
-        <div className={item.short && !mini ? "stage vertical" : "stage"}>
+        <div
+          data-clip={item.short ? id : undefined}
+          className={item.short && !mini ? "stage vertical" : "stage"}
+        >
           <audio
             ref={sound}
             loop={!!item.short && sleep !== -1}
@@ -1647,6 +1696,19 @@ export function Player({
               single={() => reveal(!shown)}
             />
           )}
+          {!item.short && !mini && !listening && (
+            <button
+              type="button"
+              className="zoomReset"
+              aria-label="Reset video zoom"
+              hidden
+            />
+          )}
+          {disconnected && !mini && !error && (
+            <span className="networkBadge" role="status">
+              {status === "loading" ? "Waiting for connection" : "Offline"}
+            </span>
+          )}
           {fast && !mini && <span className="fast">2× ▶▶</span>}
           {mini ? (
             <button
@@ -1753,7 +1815,7 @@ export function Player({
         <>
           <section className="details">
             {ambient && !wide && !listening && (
-              <Ambient screen={screen} poster={poster} />
+              <Ambient screen={screen} poster={poster} intensity={intensity} />
             )}
             <button className="title" onClick={() => show("Description")}>
               <h1>{v.title}</h1>
@@ -2057,23 +2119,25 @@ export function Player({
                   />
                 </label>
               )}
-              <label className="row">
-                Playback speed
-                <select
-                  value={speed}
-                  onChange={(e) => {
-                    const s = Number(e.target.value);
-                    rate(s);
-                    media.current!.playbackRate = s;
-                  }}
-                >
-                  {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((s) => (
-                    <option key={s} value={s}>
-                      {s}×
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {ambient && !item.short && (
+                <label className="row">
+                  Glow intensity
+                  <input
+                    type="range"
+                    min="10"
+                    max="65"
+                    step="5"
+                    value={intensity}
+                    aria-valuetext={intensity + "%"}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      setIntensity(n);
+                      store("ambientLevel", n);
+                    }}
+                  />
+                </label>
+              )}
+              {speedControls}
               <SkipPreferences />
               <small>{lookup}</small>
               <h2>Playback diagnostics</h2>

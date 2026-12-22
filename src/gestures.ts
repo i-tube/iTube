@@ -1,3 +1,4 @@
+import { videoZoom } from "./zoom";
 import { liftDrawer, settleDrawer } from "./videoDrawer";
 import { revealShort, pageShort, pullBackdrop, spring } from "./motion";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -60,6 +61,10 @@ export function useGestures(
     const root = dock.current!,
       video = media.current! as Media,
       stage = root.querySelector<HTMLElement>(".stage")!;
+    const zoom =
+      !mini && !stepShort && video instanceof HTMLVideoElement
+        ? videoZoom(stage, video)
+        : undefined;
     const points = new Map<number, Point>();
     let start: Point | undefined,
       origin: Position,
@@ -245,7 +250,7 @@ export function useGestures(
       if (
         e.button !== 0 ||
         target.closest(
-          ".skip,.timeline,.failure,.playerTop button,.shortActions,.shortInfo,.fullButton,.miniAction",
+          ".zoomReset,.skip,.timeline,.failure,.playerTop button,.shortActions,.shortInfo,.fullButton,.miniAction",
         )
       )
         return;
@@ -277,7 +282,12 @@ export function useGestures(
           points.size === 2 &&
           video instanceof HTMLVideoElement
         ) {
+          clearPull();
+          stage.style.removeProperty("transform");
+          stage.style.removeProperty("border-radius");
           pinch = distance();
+          const [a, b] = points.values();
+          zoom?.begin(a, b);
           for (const id of points.keys()) root.setPointerCapture(id);
         }
         if (mini && points.size === 2) {
@@ -310,20 +320,13 @@ export function useGestures(
     }
     function move(e: PointerEvent) {
       if (!start || !points.has(e.pointerId)) return;
+      const last = points.get(e.pointerId)!;
       points.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && points.size === 2) {
         if (mini) resize((origin.width * distance()) / pinch);
         else {
-          const ratio = distance() / pinch;
-          if (ratio > 1.12 || ratio < 0.89) {
-            const fill = ratio > 1.12;
-            if (video.classList.contains("zoomFill") !== fill) {
-              video.classList.toggle("zoomFill", fill);
-              callbacks.current.notify(
-                fill ? "Zoomed to fill" : "Original size",
-              );
-            }
-          }
+          const [a, b] = points.values();
+          zoom?.pinch(a, b, distance() / pinch);
         }
         return;
       }
@@ -332,6 +335,12 @@ export function useGestures(
         dy = e.clientY - start.y;
       if (!dragging && Math.hypot(dx, dy) < 8) return;
       release();
+      if (zoom?.active()) {
+        if (!dragging) root.setPointerCapture(e.pointerId);
+        dragging = true;
+        zoom.pan(e.clientX - last.x, e.clientY - last.y);
+        return;
+      }
       if (!mini && !dragging && Math.abs(dx) > Math.abs(dy)) {
         ignore = true;
         return;
@@ -615,6 +624,41 @@ export function useGestures(
           { duration: 265, easing: spring },
         );
     }
+    function onResize() {
+      // A rotation can interrupt a drag without delivering pointerup on iOS.
+      if (mini) return;
+      if (start) {
+        release();
+        releaseDrawer();
+        clearPull();
+        start = undefined;
+        points.clear();
+        pinch = 0;
+        root.style.removeProperty("--swipe-y");
+        stage.style.removeProperty("transform");
+        stage.style.removeProperty("border-radius");
+      }
+      zoom?.draw();
+    }
+    let stageWidth = stage.clientWidth,
+      stageHeight = stage.clientHeight;
+    const size = new ResizeObserver(() => {
+      if (
+        stageWidth === stage.clientWidth &&
+        stageHeight === stage.clientHeight
+      )
+        return;
+      stageWidth = stage.clientWidth;
+      stageHeight = stage.clientHeight;
+      onResize();
+    });
+    if (!mini) size.observe(stage);
+    if (zoom) {
+      stage
+        .querySelector(".zoomReset")
+        ?.addEventListener("click", zoom.reset, opts);
+      video.addEventListener("resize", zoom.draw, opts);
+    }
     document.addEventListener("visibilitychange", release, opts);
     window.addEventListener("pagehide", release, opts);
     video.addEventListener("pause", release, opts);
@@ -626,7 +670,8 @@ export function useGestures(
     window.visualViewport?.addEventListener("resize", reset, opts);
     window.addEventListener("pageshow", reset, opts);
     return () => {
-      video.classList.remove("zoomFill");
+      size.disconnect();
+      zoom?.reset();
       signal.abort();
       releaseDrawer();
       clearPull();

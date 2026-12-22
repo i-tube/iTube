@@ -406,5 +406,35 @@ export function pageShort(
   ];
   outgoing.animate(frames, timing);
   const animation = incoming.animate(frames, timing);
-  animation.onfinish = animation.oncancel = () => layer.remove();
+  animation.oncancel = () => layer.remove();
+  animation.onfinish = () => {
+    layer.remove();
+    // If playback is still starting, leave the incoming frame under the
+    // controls until the decoder has a picture. Never obscure a different clip.
+    const stage = document.querySelector<HTMLElement>(".reel .stage");
+    const player = stage?.querySelector("video");
+    if (
+      !stage ||
+      !player ||
+      player === video ||
+      player.readyState >= 2 ||
+      stage.dataset.clip !== preview.dataset.clip ||
+      player.error
+    )
+      return;
+    incoming.getAnimations().forEach((a) => a.cancel());
+    incoming.className = "shortBridge";
+    incoming.removeAttribute("style");
+    incoming.style.backgroundImage = preview.style.backgroundImage;
+    stage.insertBefore(incoming, stage.querySelector(".shortSurface"));
+    const controller = new AbortController();
+    const timer = setTimeout(clear, 1500);
+    function clear() {
+      clearTimeout(timer);
+      controller.abort();
+      incoming.remove();
+    }
+    for (const name of ["loadeddata", "playing", "error", "emptied"])
+      player.addEventListener(name, clear, { signal: controller.signal });
+  };
 }
