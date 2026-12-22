@@ -1,3 +1,5 @@
+import { enterGuest, guestLaunch, leaveGuest, isGuest } from "./guest";
+import { guestStorage } from "./profileStorage";
 import { reportError } from "./diagnostics";
 import { Thumbnail } from "./thumbnails";
 import { useEffect, useRef, useState } from "react";
@@ -176,7 +178,28 @@ function Root() {
       }
     }
   }
+  async function browseGuest() {
+    wait(true);
+    say("");
+    try {
+      const [{ connect }, { App }] = await Promise.all([
+        import("./browser"),
+        import("./App"),
+      ]);
+      const yt = await connect(true);
+      guestStorage();
+      enterGuest();
+      setHome(() => App);
+      login(yt);
+    } catch {
+      localStorage.removeItem("itube-guest");
+      say("Couldn’t open guest mode. Check your connection.");
+    } finally {
+      wait(false);
+    }
+  }
   async function restoreLogin() {
+    if (guestLaunch()) return browseGuest();
     wait(true);
     try {
       const saved = await savedGrant();
@@ -195,7 +218,7 @@ function Root() {
   if (user && Home)
     return (
       <>
-        <Home user={user} logout={forget} />
+        <Home user={user} logout={isGuest(user) ? leaveGuest : forget} />
         {temporary && (
           <button className="toast" onClick={() => temp(false)}>
             Storage unavailable. Signed in for this tab only. ×
@@ -268,16 +291,22 @@ function Root() {
         )}
         {!busy && (
           <button className="connect" onClick={() => signIn()}>
-            {message && !failedRestore
+            {message && !failedRestore && !message.includes("guest mode")
               ? "Get a new code"
               : "Sign in to YouTube"}
           </button>
         )}
+        {!busy && !code && !failedRestore && (
+          <button className="guestButton" onClick={() => void browseGuest()}>
+            Continue as guest
+          </button>
+        )}
         {message && <p role="status">{message}</p>}
         <small>
-          Approve only the code shown here. Your sign-in passes through this
-          server and stays on this device until you sign out or clear website
-          data.
+          Guest mode uses local saves and history. YouTube still receives
+          requests. Approve only the code shown here. Your sign-in passes
+          through this server and stays on this device until you sign out or
+          clear website data.
         </small>
       </section>
     </main>

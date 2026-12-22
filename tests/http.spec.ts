@@ -211,7 +211,8 @@ test("new YouTube writes require credentials and reject arbitrary playlist edits
     "playlist/delete",
     "notification/get_unseen_count",
     "notification/get_notification_menu",
-    "get_transcript",
+    "subscription/subscribe",
+    "subscription/unsubscribe",
     "playlist/get_add_to_playlist",
     "browse/edit_playlist",
   ])

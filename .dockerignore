@@ -5,3 +5,7 @@ test-results/
 .env*
 *.local
 .git
+release/
+docs/
+charts/
+.github/

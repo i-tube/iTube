@@ -91,8 +91,9 @@ const authenticated = new Set(
     "comment/perform_comment_action",
     "playlist/get_add_to_playlist",
     "browse/edit_playlist",
+    "subscription/subscribe",
+    "subscription/unsubscribe",
     "feedback",
-    "get_transcript",
     "notification/get_notification_menu",
     "notification/get_unseen_count",
     "playlist/create",
@@ -112,8 +113,7 @@ const allowed = new Map([
   ["/youtubei/v1/search", "POST"],
   ["/youtubei/v1/next", "POST"],
 
-  ["/youtubei/v1/subscription/subscribe", "POST"],
-  ["/youtubei/v1/subscription/unsubscribe", "POST"],
+  ["/youtubei/v1/get_transcript", "POST"],
   ["/api/stats/playback", "GET"],
   ["/api/stats/watchtime", "GET"],
 ]);

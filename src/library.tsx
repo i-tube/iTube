@@ -1,3 +1,4 @@
+import { isGuest } from "./guest";
 import { profileKey } from "./profileStorage";
 import { reportError } from "./diagnostics";
 import { rateVideo, useRating } from "./ratings";
@@ -245,14 +246,16 @@ export function Card({
         </button>
         {!compact && (
           <>
-            <button
-              aria-label="Like video"
-              aria-pressed={rating === undefined ? undefined : liked}
-              disabled={busy}
-              onClick={rate}
-            >
-              <ThumbsUp />
-            </button>
+            {!isGuest(user) && (
+              <button
+                aria-label="Like video"
+                aria-pressed={rating === undefined ? undefined : liked}
+                disabled={busy}
+                onClick={rate}
+              >
+                <ThumbsUp />
+              </button>
+            )}
             <button aria-label="Open comments" onClick={() => discuss(true)}>
               <MessageSquareText />
             </button>

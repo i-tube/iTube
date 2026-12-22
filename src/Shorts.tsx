@@ -1,3 +1,4 @@
+import { isGuest } from "./guest";
 import { anticipate } from "./lookahead";
 import { prepareSelection } from "./playback";
 import { fromCard } from "./motion";
@@ -28,7 +29,11 @@ export async function sequence(
       });
     if (!result) break;
     const { data } = result;
-    if (!user.session.logged_in || data.error || !Array.isArray(data.entries))
+    if (
+      (!isGuest(user) && !user.session.logged_in) ||
+      data.error ||
+      !Array.isArray(data.entries)
+    )
       throw Error();
     for (const entry of data.entries) {
       const reel = entry.command?.reelWatchEndpoint;

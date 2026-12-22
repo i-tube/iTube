@@ -1,3 +1,4 @@
+import { markGuest, isGuest } from "./guest";
 import { reportError } from "./diagnostics";
 import { chapters } from "./chapters";
 import { imageUrl, stackedAvatars, rememberLogo, type Logo } from "./logos";
@@ -54,8 +55,8 @@ function relay(body: string, signal?: AbortSignal | null) {
     body,
   });
 }
-export async function connect() {
-  return Innertube.create({
+export async function connect(guest = false) {
+  const client = await Innertube.create({
     retrieve_player: false,
     retrieve_innertube_config: false,
     enable_session_cache: false,
@@ -65,6 +66,17 @@ export async function connect() {
       const headers = Object.fromEntries(new Headers(init?.headers));
       const method =
         init?.method || (input instanceof Request ? input.method : "GET");
+      if (
+        guest &&
+        (headers.authorization ||
+          (/\/youtubei\/v1\//.test(url.pathname) &&
+            !/^\/youtubei\/v1\/(browse|search|player|next|get_transcript|reel\/reel_watch_sequence)$/.test(
+              url.pathname,
+            )) ||
+          url.pathname.startsWith("/api/stats/") ||
+          url.pathname.startsWith("/o/oauth2/"))
+      )
+        throw Error("Account required");
       // Only history lookups use a signed-in player request. Skip stream metadata.
       if (url.pathname === "/youtubei/v1/player" && headers.authorization)
         url.searchParams.set(
@@ -98,6 +110,8 @@ export async function connect() {
       return response;
     },
   });
+  if (guest) markGuest(client);
+  return client;
 }
 // A successful HTTP status can still carry an account error or signed-out shell.
 export function accepted(r: { success: boolean; data: any }) {
@@ -524,6 +538,11 @@ export async function browse(
   selection = "All",
   client: "TV" | "MWEB" | "WEB" = "TV",
 ): Promise<Page> {
+  if (
+    isGuest(yt) &&
+    !["Home", "Search", "Channel", "Playlist", "Mix"].includes(tab)
+  )
+    throw Error("Sign in required");
   const search = tab === "Search";
   const channel = tab === "Channel";
   const tags = search
@@ -564,8 +583,10 @@ export async function browse(
           }),
   });
   if (
-    !yt.session.logged_in ||
-    r.data.responseContext?.mainAppWebResponseContext?.loggedOut === true ||
+    (!isGuest(yt) &&
+      (!yt.session.logged_in ||
+        r.data.responseContext?.mainAppWebResponseContext?.loggedOut ===
+          true)) ||
     r.data.error
   )
     throw Error();

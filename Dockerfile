@@ -1,4 +1,4 @@
-FROM node:24-alpine AS build
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -9,5 +9,6 @@ WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY server.mjs reports.mjs error-codes.json ./
 ENV HOST=0.0.0.0
+EXPOSE 8080
 USER node
 CMD ["node","server.mjs"]

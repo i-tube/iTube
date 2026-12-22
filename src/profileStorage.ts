@@ -67,3 +67,8 @@ export function importPrevious() {
     localStorage.removeItem(k);
   }
 }
+
+export function guestStorage() {
+  profile = "guest";
+  legacyOwner = false;
+}
