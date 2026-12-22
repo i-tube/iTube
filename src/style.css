@@ -2336,7 +2336,7 @@ body:has(.cinema) {
   z-index: 6;
   transform: translateX(-50%);
   pointer-events: none;
-  width: min(212px, 94%);
+  width: min(272px, 94%);
   text-align: center;
   background: #121212e6;
   border-radius: 12px;
@@ -2349,7 +2349,7 @@ body:has(.cinema) {
   position: relative;
   overflow: hidden;
   border-radius: 9px;
-  max-height: min(116px, 27dvh);
+  max-height: min(148px, 27dvh, 32vw);
   margin: auto auto 4px;
   max-width: 100%;
 }
@@ -3172,7 +3172,7 @@ main.readingHome::before {
 }
 .storyStrip {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.8fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr 2.8fr 1fr 1fr;
   align-items: center;
   gap: 3px;
 }
@@ -3908,3 +3908,41 @@ nav:has(button:nth-child(4):last-child) {
 .offlineTabs [aria-pressed=true] {color:var(--bg);background:light-dark(#171717,#fafafa);}
 .offlineHint {padding:8px 12px;font-size:14px;}
 .offlineHint button {color:light-dark(#0367c4,#55adff);font-weight:600;}
+
+.frameCover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.rail .divider[data-active] {
+  background: white;
+  box-shadow: 0 0 5px white;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scrubChapter { animation: chapterIn 130ms ease-out; }
+  @keyframes chapterIn {
+    from { opacity: .45; transform: translateY(3px); }
+  }
+}
+.inbox h3 {
+  font-size: 15px;
+  margin: 14px 0 2px;
+}
+.noticeRow {
+  border-bottom: 1px solid var(--soft);
+}
+.noticeMain {
+  width: 100%;
+  gap: 12px;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+.noticeChannel {
+  color: light-dark(#065fd4, #65baff);
+  font-size: 14px;
+  margin-left: 19px;
+  min-height: 44px;
+}

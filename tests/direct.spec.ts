@@ -4,6 +4,7 @@ test.use({ serviceWorkers: "block" });
 for (const mode of [
   "signed",
   "guest",
+  "channel quality",
   "native",
   "combined",
   "adaptive",
@@ -128,7 +129,11 @@ for (const mode of [
       return r.fulfill({
         json: {
           playabilityStatus: { status: "OK" },
-          videoDetails: { videoId: "abcdefghijk", title: "Direct demo" },
+          videoDetails: {
+            videoId: "abcdefghijk",
+            title: "Direct demo",
+            channelId: "UCabcdefghijklmnopqrstuv",
+          },
           streamingData: {
             hlsManifestUrl: cdn + "main.m3u8",
             formats:
@@ -138,6 +143,14 @@ for (const mode of [
             adaptiveFormats: [
               { ...picture, url: "https://evilexample.org/not-allowed" },
               picture,
+              {
+                ...picture,
+                itag: 135,
+                height: 480,
+                width: 854,
+                qualityLabel: "480p",
+                url: cdn + "low",
+              },
               {
                 ...picture,
                 itag: 247,
@@ -170,6 +183,21 @@ for (const mode of [
               : "video"),
     );
     expect(grants[0]).toBe(signed);
+    if (mode === "channel quality") {
+      await page.getByLabel("Playback settings").click();
+      await page.getByLabel("Remember quality for this channel").check();
+      await page.getByLabel("Quality", { exact: true }).selectOption("save");
+      await expect(video).toHaveAttribute("data-src", cdn + "low");
+      await page.reload();
+      await page.locator("article .card").first().click();
+      await expect(video).toHaveAttribute("data-src", cdn + "low");
+      expect(
+        await page.evaluate(() =>
+          localStorage.getItem("itube:profile:guest:quality:Default"),
+        ),
+      ).toBeNull();
+      return;
+    }
     if (mode === "video rejection") {
       for (const src of ["video2", "webm3"]) {
         await video.evaluate((v: HTMLVideoElement) => {

@@ -49,6 +49,15 @@ export async function freshRecommendations(
       break;
     }
     pages.push(page);
+    // A previous cursor can return a successful but exhausted or cyclic
+    // response. Spend the remaining request on the current Home cursor.
+    if (
+      (!page.token || tokens.has(page.token)) &&
+      first.token &&
+      !tokens.has(first.token) &&
+      !videos(page).some((v) => !seen.has(v.id))
+    )
+      page = first;
   }
   if (!active()) return first;
   if (!videos(page).some((v) => !seen.has(v.id))) {

@@ -3827,7 +3827,13 @@ test("repeat Home refresh uses TV continuations without reshuffling new videos o
     const token = req.continuation || "root";
     calls.push(token);
     const names =
-      token === "root" ? "ABCDEFG" : token === "one" ? "BHI" : "JIK";
+      token === "root"
+        ? "ABCDEFG"
+        : token === "one"
+          ? "BHI"
+          : token === "fresh"
+            ? "LMN"
+            : "JIK";
     return r.fulfill({
       json: {
         responseContext: { mainAppWebResponseContext: { loggedOut: false } },
@@ -3840,7 +3846,14 @@ test("repeat Home refresh uses TV continuations without reshuffling new videos o
         continuations: [
           {
             nextContinuationData: {
-              continuation: token === "root" ? "one" : "two",
+              continuation:
+                token === "root"
+                  ? calls.length >= 6
+                    ? "fresh"
+                    : "one"
+                  : token === "two" || token === "stale"
+                    ? "stale"
+                    : "two",
             },
           },
         ],
@@ -3853,11 +3866,14 @@ test("repeat Home refresh uses TV continuations without reshuffling new videos o
   }
   expect(calls).toEqual(["root", "root", "one", "root", "two"]);
   await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.locator("article .caption").first()).toHaveText("L");
+  expect(calls.slice(-3)).toEqual(["root", "stale", "fresh"]);
+  await page.getByLabel("Refresh", { exact: true }).click();
   await expect(
     page.getByText("No new recommendations right now."),
   ).toBeVisible();
   await expect(page.locator("article .caption")).toHaveText(
-    "JKABCDEFGI".split(""),
+    "LMNABCDEFGJIK".split(""),
   );
 });
 test("autoplay prepares one stream near the end and respects the preload limit", async ({
@@ -6108,4 +6124,115 @@ test("Safari defaults to limited preloading unless enabled explicitly", async ({
   );
   await tick(186);
   await expect.poll(() => ids.length).toBe(2);
+});
+
+test("watch cover waits for a presented frame and never captures taps", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    HTMLVideoElement.prototype.requestVideoFrameCallback = function (cb) {
+      (window as any).present = cb;
+      return 123;
+    };
+  });
+  await fixture(page, "Off");
+  const cover = page.locator(".frameCover");
+  await expect(cover).toHaveCSS("pointer-events", "none");
+  await page.evaluate(() => (window as any).present());
+  await expect(cover).toHaveCount(0);
+});
+
+test("inbox separates unread items and exposes the channel behind a video", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("get_notification_menu"))
+      return r.fallback();
+    return r.fulfill({
+      json: {
+        contents: [true, false].map((read) => ({
+          notificationRenderer: {
+            read,
+            shortMessage: {
+              runs: [
+                {
+                  text: read ? "Older" : "Upload",
+                  navigationEndpoint: {
+                    browseEndpoint: { browseId: "UCabcdefghijklmnopqrstuv" },
+                  },
+                },
+              ],
+            },
+            navigationEndpoint: { watchEndpoint: { videoId: "abcdefghijk" } },
+          },
+        })),
+      },
+    });
+  });
+  await page.getByLabel("Notifications", { exact: true }).click();
+  await expect(page.locator(".inbox h3")).toHaveText(["Unread · 1", "Earlier"]);
+  await expect(page.locator(".noticeMain").first()).toContainText("Upload");
+  await page.getByText("View channel").first().click();
+  await expect(page.locator(".inbox")).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => history.state.route.arg))
+    .toBe("UCabcdefghijklmnopqrstuv");
+});
+
+test("channel audio and caption defaults survive reload without changing global captions", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLMediaElement.prototype, "audioTracks", {
+      get() {
+        return ((this as any).nativeTracks ??= Object.assign(
+          new EventTarget(),
+          {
+            length: 2,
+            0: { label: "German", language: "de", enabled: false },
+            1: { label: "English - original", language: "en", enabled: true },
+          },
+        ));
+      },
+    });
+  });
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("/player"))
+      return r.fallback();
+    return r.fulfill({
+      json: {
+        playabilityStatus: { status: "OK" },
+        videoDetails: {
+          videoId: "abcdefghijk",
+          title: "Ocean sunset",
+          channelId: "UCabcdefghijklmnopqrstuv",
+        },
+        streamingData: {
+          formats: [],
+          adaptiveFormats: [],
+          hlsManifestUrl: "https://test.googlevideo.com/stream.m3u8",
+        },
+      },
+    });
+  });
+  const open = async () => {
+    await page.getByText("Ocean sunset").click();
+    await page.getByLabel("Playback settings").click();
+    await page.getByText("Caption preferences", { exact: true }).click();
+  };
+  await open();
+  const track = page.getByLabel("Audio track", { exact: true });
+  await expect(track).toHaveValue("1");
+  await track.selectOption("0");
+  await page.getByLabel("Remember audio language for this channel").check();
+  await page.getByLabel("Remember captions for this channel").check();
+  await page.getByLabel("Preferred language").selectOption("de");
+  await page.reload();
+  await open();
+  await expect(track).toHaveValue("0");
+  await expect(page.getByLabel("Preferred language")).toHaveValue("de");
+  await page.getByLabel("Remember captions for this channel").uncheck();
+  await expect(page.getByLabel("Preferred language")).toHaveValue("");
 });

@@ -31,7 +31,11 @@ export function cdnUrl(value?: string) {
   }
 }
 
-export function selectFile(formats: Format[], manifest?: string) {
+export function selectFile(
+  formats: Format[],
+  manifest?: string,
+  channel?: string,
+) {
   const probe = document.createElement("video");
   const hls = probe.canPlayType("application/vnd.apple.mpegurl");
   // Chromium can answer "maybe" yet fail to demux YouTube HLS. Keep
@@ -104,7 +108,7 @@ export function selectFile(formats: Format[], manifest?: string) {
     (f, i, all) => !i || f.height !== all[i - 1].height,
   );
   if (!variants.length) return;
-  const pref = qualityPreference();
+  const pref = qualityPreference(channel);
   const limit =
     pref === "high" ? 1080 : pref === "save" ? 480 : Number(pref) || 720;
   const selected =

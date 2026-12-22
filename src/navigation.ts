@@ -7,9 +7,23 @@ export const keyFor = (r: Route) =>
   r.selection
     ? JSON.stringify([r.tab, r.arg, r.selection])
     : r.tab + "/" + r.arg;
-export const cache = new Map<string, Page>();
-export const scrolls = new Map<string, number>();
-export const filters = new Map<string, string>();
+// Include indirect writes from channel tabs and playlist mutations.
+class RouteCache<T> extends Map<string, T> {
+  constructor(private limit: number) {
+    super();
+  }
+  set(key: string, value: T) {
+    this.delete(key);
+    if (this.size >= this.limit) {
+      const oldest = Array.from(this.keys()).find((k) => k !== "Home/");
+      if (oldest !== undefined) this.delete(oldest);
+    }
+    return super.set(key, value);
+  }
+}
+export const cache = new RouteCache<Page>(12);
+export const scrolls = new RouteCache<number>(64);
+export const filters = new RouteCache<string>(64);
 // Continuations belong to the live YouTube session. Reconnect at the end
 // of a saved list with a fresh request and merge new IDs after the old ones.
 export const restored = new WeakSet<Page>();

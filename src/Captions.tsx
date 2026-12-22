@@ -9,23 +9,37 @@ import { Context, read, store } from "./library";
 import { field, label } from "./browser";
 import { clock } from "./chapters";
 
+import {
+  defaults,
+  validChannel,
+  saveDefaults,
+  type CaptionPreferences as Preferences,
+} from "./channelDefaults";
 type Media = RefObject<HTMLMediaElement | null>;
-type Preferences = {
-  language: string;
-  visible?: boolean;
-  size: string;
-  background: string;
-};
-export function useCaptions(media: Media, transcript: boolean) {
-  const [pref, set] = useState(() =>
-    read<Preferences>("captions", { language: "", size: "", background: "" }),
+function initial(channel: string) {
+  return (
+    defaults(channel).captions ??
+    read<Preferences>("captions", { language: "", size: "", background: "" })
   );
+}
+export function useCaptions(
+  media: Media,
+  transcript: boolean,
+  channel: string,
+) {
+  const [pref, set] = useState(() => initial(channel));
+  const [remember, enable] = useState(() => !!defaults(channel).captions);
+  useEffect(() => {
+    set(initial(channel));
+    enable(!!defaults(channel).captions);
+  }, [channel]);
   const [tracks, list] = useState<TextTrack[]>([]);
   const [cc, select] = useState<TextTrack>();
   const [subtitles, display] = useState(false);
   function change(part: Partial<Preferences>) {
     const next = { ...pref, ...part };
-    store("captions", next);
+    if (remember) saveDefaults(channel, { captions: next });
+    else store("captions", next);
     set(next);
   }
   useEffect(() => {
@@ -88,6 +102,23 @@ export function useCaptions(media: Media, transcript: boolean) {
   const controls = (
     <details className="captionOptions">
       <summary>Caption preferences</summary>
+      {validChannel(channel) && (
+        <label className="row">
+          Remember captions for this channel
+          <input
+            type="checkbox"
+            role="switch"
+            checked={remember}
+            onChange={(e) => {
+              const on = e.target.checked;
+              if (saveDefaults(channel, { captions: on ? pref : undefined })) {
+                enable(on);
+                set(initial(channel));
+              }
+            }}
+          />
+        </label>
+      )}
       <label className="row">
         Show captions
         <input

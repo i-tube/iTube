@@ -12,6 +12,8 @@ export function recordRating(user: Client, id: string, value: string) {
   const ratings = users.get(user) ?? new Map<string, string>();
   users.set(user, ratings);
   if (ratings.get(id) === value) return;
+  ratings.delete(id);
+  if (ratings.size >= 500) ratings.delete(ratings.keys().next().value!);
   ratings.set(id, value);
   listeners.forEach((fn) => fn());
 }

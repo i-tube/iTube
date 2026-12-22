@@ -206,7 +206,10 @@ export function Timeline({
   if (!Number.isFinite(length) || length <= 0) return null;
   const pct = (n: number) => Math.min(100, (n / length) * 100) + "%";
   const display = preview?.time ?? position;
-  const current = chapters.filter((c) => c.time <= display).at(-1);
+  const current = chapters.reduce<Chapter | undefined>(
+    (prev, c) => (c.time <= display ? c : prev),
+    undefined,
+  );
   function seek(t: number) {
     media.current!.currentTime = t;
     set(t);
@@ -253,9 +256,18 @@ export function Timeline({
                 : 1),
       ),
     );
-    from.time = fine
-      ? Math.min(length, Math.round(from.raw * 10) / 10)
-      : snap(from.raw, e.currentTarget.getBoundingClientRect().width);
+    // Keep a snapped boundary stable through small finger jitter.
+    const holding =
+      !fine &&
+      previous > 0 &&
+      Math.abs(from.raw - previous) <
+        Math.min(4.5, (length * 9) / e.currentTarget.clientWidth) &&
+      chapters.some((c) => c.time === previous);
+    from.time = holding
+      ? previous
+      : fine
+        ? Math.min(length, Math.round(from.raw * 10) / 10)
+        : snap(from.raw, e.currentTarget.getBoundingClientRect().width);
     from.x = e.clientX;
     if (
       e.timeStamp - from.lastTick >= 70 &&
@@ -283,9 +295,9 @@ export function Timeline({
           style={{
             left: strip
               ? "50%"
-              : "clamp(min(110px,50%)," +
+              : "clamp(min(139px,50%)," +
                 pct(display) +
-                ",100% - min(110px,50%))",
+                ",100% - min(139px,50%))",
           }}
         >
           {strip ? (
@@ -327,7 +339,11 @@ export function Timeline({
                 : "Pull higher for extra precision"}
             </small>
           )}
-          {current && <small>{current.title}</small>}
+          {current && (
+            <small key={current.time} className="scrubChapter">
+              {current.title}
+            </small>
+          )}
         </div>
       )}
       <div
@@ -352,7 +368,12 @@ export function Timeline({
             />
           ))}
           {chapters.map((c) => (
-            <i className="divider" key={c.time} style={{ left: pct(c.time) }} />
+            <i
+              className="divider"
+              data-active={(!!preview && current === c) || undefined}
+              key={c.time}
+              style={{ left: pct(c.time) }}
+            />
           ))}
           {highlight !== undefined && (
             <i className="highlight" style={{ left: pct(highlight) }} />

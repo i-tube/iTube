@@ -1,4 +1,5 @@
 import { profileKey } from "./profileStorage";
+import { defaults, saveDefaults } from "./channelDefaults";
 import type Hls from "hls.js";
 
 export function qualityOptions(hls: Hls) {
@@ -31,7 +32,9 @@ export function networkProfile() {
       ? "Cellular"
       : "Default";
 }
-export function qualityPreference() {
+export function qualityPreference(channel?: string) {
+  const local = defaults(channel).quality?.[networkProfile()];
+  if (local) return local;
   try {
     return (
       localStorage.getItem(profileKey("quality:" + networkProfile())) || "auto"
@@ -40,7 +43,12 @@ export function qualityPreference() {
     return "auto";
   }
 }
-export function rememberQuality(value: string) {
+export function rememberQuality(value: string, channel?: string) {
+  const quality = defaults(channel).quality;
+  if (channel && quality)
+    return saveDefaults(channel, {
+      quality: { ...quality, [networkProfile()]: value },
+    });
   try {
     localStorage.setItem(profileKey("quality:" + networkProfile()), value);
   } catch {}

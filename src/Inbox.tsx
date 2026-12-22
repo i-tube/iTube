@@ -25,7 +25,9 @@ function entries(data: any) {
     const endpoint = r.navigationEndpoint;
     const reel = field(endpoint, "reelWatchEndpoint");
     const id = reel?.videoId || field(endpoint, "watchEndpoint")?.videoId;
-    const channel = field(endpoint, "browseEndpoint")?.browseId;
+    const channel = [endpoint, r.shortMessage, r.contextualMenu]
+      .map((part) => field(part, "browseEndpoint")?.browseId)
+      .find((id) => /^UC[-\w]{22}$/.test(id));
     const text = label(r.shortMessage);
     const time = label(r.sentTimeText);
     const key = r.notificationId || [text, id, time].join("/");
@@ -137,6 +139,14 @@ export function Inbox({
       clearInterval(repeat);
     };
   }, [user, visible]);
+  const groups =
+    rows &&
+    [true, false]
+      .map((unread) => ({
+        unread,
+        items: rows.filter((n) => n.unread === unread),
+      }))
+      .filter((g) => g.items.length);
   return (
     <>
       <button
@@ -159,31 +169,49 @@ export function Inbox({
             ) : !rows.length ? (
               <p>No notifications yet.</p>
             ) : (
-              rows.map((n) => (
-                <button
-                  key={n.id}
-                  disabled={!n.video && !n.channel}
-                  onClick={() => {
-                    toggle(false);
-                    if (n.video) play(n.video);
-                    else if (n.channel) openChannel(n.channel);
-                  }}
-                >
-                  <span
-                    className="noticeDot"
-                    aria-label={n.unread ? "Unread" : undefined}
-                    data-unread={n.unread}
-                  />
-                  <span>
-                    {n.text}
-                    <small>{n.time}</small>
-                  </span>
-                  {n.video && (
-                    <span className="thumb">
-                      <Thumbnail id={n.video.id} short={n.video.short} />
-                    </span>
-                  )}
-                </button>
+              groups?.map(({ unread, items }) => (
+                <section key={String(unread)}>
+                  <h3>{unread ? "Unread · " + items.length : "Earlier"}</h3>
+                  {items.map((n) => (
+                    <div className="noticeRow" key={n.id}>
+                      <button
+                        className="noticeMain"
+                        disabled={!n.video && !n.channel}
+                        onClick={() => {
+                          toggle(false);
+                          if (n.video) play(n.video);
+                          else if (n.channel) openChannel(n.channel);
+                        }}
+                      >
+                        <span
+                          className="noticeDot"
+                          aria-label={n.unread ? "Unread" : undefined}
+                          data-unread={n.unread}
+                        />
+                        <span>
+                          {n.text}
+                          <small>{n.time}</small>
+                        </span>
+                        {n.video && (
+                          <span className="thumb">
+                            <Thumbnail id={n.video.id} short={n.video.short} />
+                          </span>
+                        )}
+                      </button>
+                      {n.channel && n.video && (
+                        <button
+                          className="noticeChannel"
+                          onClick={() => {
+                            toggle(false);
+                            openChannel(n.channel!);
+                          }}
+                        >
+                          View channel
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </section>
               ))
             )}
             {(rows || error) && (

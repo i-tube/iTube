@@ -496,6 +496,14 @@ export function useNextLookup(media: MediaRef, id?: string) {
     return () => el.removeEventListener("timeupdate", check);
   }, [media, id]);
 }
+// Record committed steps only. A feed tap or a long pause resets momentum.
+let stepAt = -Infinity,
+  rapid = 0;
+export function shortStep(direction: number) {
+  const now = performance.now();
+  rapid = direction && now - stepAt < 850 ? direction : 0;
+  stepAt = direction ? now : -Infinity;
+}
 export function usePreload(
   video: RefObject<HTMLVideoElement | null>,
   next?: string,
@@ -527,13 +535,20 @@ export function usePreload(
       scheduled = true;
       // Give the forward swipe first access to the connection. During a
       // run of quick flicks, don't fetch the back buffer on every clip.
-      if (next)
+      const fast = performance.now() - stepAt < 1200 ? rapid : 0;
+      const reverse = fast < 0 && !!previous;
+      const ahead = reverse ? previous : next,
+        behind = reverse ? next : previous;
+      if (ahead)
         timer = window.setTimeout(
-          () => warm(next),
-          limitedPreload() ? 200 : 80,
+          () => warm(ahead),
+          fast ? (limitedPreload() ? 320 : 160) : limitedPreload() ? 200 : 80,
         );
-      if (previous && previous !== next && allowMedia() && !lowPower())
-        backTimer = window.setTimeout(() => warm(previous), next ? 1000 : 160);
+      if (behind && behind !== ahead && allowMedia() && !lowPower())
+        backTimer = window.setTimeout(
+          () => warm(behind),
+          fast ? 2000 : ahead ? 1000 : 160,
+        );
     }
     const controller = new AbortController();
     const options = { signal: controller.signal };
