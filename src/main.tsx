@@ -1,7 +1,8 @@
 import { requestedSignIn, leaveGuest, isGuest } from "./guest";
 import { guestStorage } from "./profileStorage";
 import { reportError } from "./diagnostics";
-import { Thumbnail } from "./thumbnails";
+import { Offline } from "./Offline";
+import { loadGuestPages } from "./session";
 import { useEffect, useRef, useState } from "react";
 import type { Client } from "./browser";
 import type { App } from "./App";
@@ -118,6 +119,8 @@ function ActivationCard({
 }
 
 function Root() {
+  const [newSignIn, offerImport] = useState(false);
+  const [cached, showCache] = useState(false);
   const [user, login] = useState<Client>();
   const [Home, setHome] = useState<typeof App>();
   const [code, prompt] = useState<Activation>();
@@ -151,6 +154,7 @@ function Root() {
       await bindProfile(yt, !!saved);
       signal.throwIfAborted();
       temp(!(await remember(yt)));
+      offerImport(!saved);
       yt.session.on("update-credentials", () => {
         void remember(yt)
           .then((ok) => temp(!ok))
@@ -179,6 +183,8 @@ function Root() {
     }
   }
   async function browseGuest() {
+    guestStorage();
+    loadGuestPages();
     wait(true);
     say("");
     try {
@@ -187,7 +193,7 @@ function Root() {
         import("./App"),
       ]);
       const yt = await connect(true);
-      guestStorage();
+
       setHome(() => App);
       login(yt);
     } catch {
@@ -201,7 +207,24 @@ function Root() {
     try {
       const showLogin = requestedSignIn();
       const saved = await savedGrant();
-      if (saved || restoreActivation()) await signIn(saved);
+      const activation = !saved && restoreActivation();
+      if (!saved && !activation && !showLogin) {
+        guestStorage();
+        loadGuestPages();
+      }
+      if (
+        !activation &&
+        !showLogin &&
+        (snapshot("feeds").some((p) => p.items.length) ||
+          snapshot("home").length)
+      ) {
+        showCache(true);
+        if (!navigator.onLine) {
+          wait(false);
+          return;
+        }
+      }
+      if (saved || activation) await signIn(saved);
       else if (showLogin) wait(false);
       else await browseGuest();
     } catch {
@@ -213,11 +236,21 @@ function Root() {
   }
   useEffect(() => {
     void restoreLogin();
+    const online = () => {
+      if (document.querySelector(".restoring[aria-busy=false]"))
+        location.reload();
+    };
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
   }, []);
   if (user && Home)
     return (
       <>
-        <Home user={user} logout={isGuest(user) ? leaveGuest : forget} />
+        <Home
+          user={user}
+          newSignIn={newSignIn}
+          logout={isGuest(user) ? leaveGuest : forget}
+        />
         {temporary && (
           <button className="toast" onClick={() => temp(false)}>
             Storage unavailable. Signed in for this tab only. ×
@@ -225,37 +258,9 @@ function Root() {
         )}
       </>
     );
-  if (
-    busy &&
-    !code &&
-    (!snapshot("home").length ||
-      snapshot("visits").some((v) => v.y > 0 || v.route.tab !== "Home"))
-  )
-    return null;
-  if (busy && !code && snapshot("home").length)
-    return (
-      <main className="restoring" aria-busy="true">
-        <div className="brand">
-          <img src="/icon.svg" alt="" />
-          iTube <small role="status">Connecting…</small>
-        </div>
-        <div className="grid">
-          {snapshot("home")
-            .slice(0, 5)
-            .map((v) => (
-              <article key={v.id}>
-                <div className="thumb">
-                  <Thumbnail id={v.id} short={v.short} />
-                </div>
-                <div className="caption">
-                  <strong>{v.title}</strong>
-                  <small>{v.by}</small>
-                </div>
-              </article>
-            ))}
-        </div>
-      </main>
-    );
+  if (cached && !code && (busy || !navigator.onLine))
+    return <Offline loading={busy} />;
+  if (busy && !code) return null;
   return (
     <main className="welcome">
       <div className="brand">

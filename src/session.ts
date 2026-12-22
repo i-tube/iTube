@@ -142,6 +142,7 @@ export async function forget() {
     }
   }
   clearSnapshots();
+  await clearPublicImages();
   setReporting(false);
   setPerformanceSharing(false);
   localStorage.setItem(generation, crypto.randomUUID());
@@ -150,7 +151,7 @@ export async function forget() {
 
 // A snapshot can only be opened with this installation's current grant key.
 // Never persist continuation tokens, URLs for media streams or relay responses.
-import type { Video, HomeRow } from "./browser";
+import type { Video, HomeRow, Page } from "./browser";
 export type Route = {
   tab: string;
   arg: string;
@@ -168,6 +169,7 @@ type Data = {
     key: string;
     items: Video[];
     more: boolean;
+    channelInfo?: Page["channelInfo"];
     layout?: HomeRow[];
     breaks?: number[];
     fetchedAt?: number;
@@ -197,6 +199,19 @@ export function snapshot<K extends Slot>(slot: K): Data[K] {
 }
 function slotName(slot: Slot) {
   return "itube:snapshot:" + slot;
+}
+export async function clearPublicImages() {
+  try {
+    await caches.delete("itube-public-images");
+  } catch {}
+}
+export function loadGuestPages() {
+  try {
+    const { at, items } =
+      JSON.parse(localStorage.getItem(profileKey("pages")) || "null") || {};
+    if (Date.now() - at < 86400000 && Array.isArray(items))
+      snapshots.feeds = items;
+  } catch {}
 }
 export function clearSnapshots() {
   for (const slot of slots) {
@@ -245,6 +260,15 @@ export function saveSnapshot<K extends Slot>(slot: K, items: Data[K]) {
   const key = localKey;
   const rev = ++revision[slot];
   Object.assign(snapshots, { [slot]: items });
+  if (!stopped && profileState().profile === "guest" && slot === "feeds") {
+    try {
+      localStorage.setItem(
+        profileKey("pages"),
+        JSON.stringify({ at: Date.now(), items }),
+      );
+    } catch {}
+    return;
+  }
   if (!key || stopped) return;
   if (!items.length) {
     try {

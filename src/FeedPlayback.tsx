@@ -152,6 +152,7 @@ export function usePreviewTarget(
     window.addEventListener("offline", stop, opts);
     window.addEventListener("online", schedule, opts);
     connection?.addEventListener("change", schedule, opts);
+    window.addEventListener("itube-power", schedule, opts);
     document.addEventListener("visibilitychange", schedule, opts);
     const search = document.querySelector("input[name=q]");
     search?.addEventListener("focus", stop, opts);

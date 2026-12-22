@@ -6,6 +6,7 @@ for (const mode of [
   "guest",
   "native",
   "combined",
+  "adaptive",
   "recover",
   "denied",
 ]) {
@@ -26,10 +27,19 @@ for (const mode of [
           }),
         );
       localStorage.setItem("itube:profile:guest:previews", "false");
+      if (mode === "adaptive") {
+        localStorage.setItem(
+          "itube:formatHealth",
+          JSON.stringify({
+            "Default/Native HLS": { at: Date.now(), score: -3 },
+            "Default/Paired MP4": { at: Date.now(), score: 1 },
+          }),
+        );
+      }
       const m = HTMLMediaElement.prototype;
       m.canPlayType = (t) =>
         t.includes("mpegurl")
-          ? mode === "native"
+          ? mode === "native" || mode === "adaptive"
             ? "probably"
             : mode === "signed"
               ? "maybe"
@@ -154,7 +164,7 @@ for (const mode of [
           ? "main.m3u8"
           : mode === "combined"
             ? "combined"
-            : !signed
+            : !signed && mode !== "adaptive"
               ? "webm"
               : "video"),
     );
@@ -189,6 +199,21 @@ for (const mode of [
         await page.waitForTimeout(1800);
       }
       expect(lookups).toBe(mode === "recover" ? 2 : 3);
+      if (mode === "recover") {
+        await page.getByLabel("Minimize").dispatchEvent("click");
+        await page.getByLabel("Close player").click();
+        await page.getByLabel("Settings", { exact: true }).click();
+        await page.getByText("Playback by release").click();
+        await expect(page.locator(".releaseStats")).toContainText(
+          "1 / 1 (100%)",
+        );
+        await expect(
+          page
+            .locator(".releaseStats dt")
+            .filter({ hasText: "CDN refusals" })
+            .locator("+ dd"),
+        ).toHaveText("1");
+      }
       return;
     }
     if (mode === "native" || mode === "combined") {

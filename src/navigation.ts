@@ -22,10 +22,16 @@ export function begin() {
     scrolls.set(keyFor(route), y);
     filters.set(keyFor(route), filter);
   }
-  for (const { key, items, more, layout, breaks, fetchedAt } of snapshot(
-    "feeds",
-  )) {
-    const page = { items, token: "", layout, breaks, fetchedAt };
+  for (const {
+    key,
+    items,
+    more,
+    layout,
+    breaks,
+    fetchedAt,
+    channelInfo,
+  } of snapshot("feeds")) {
+    const page = { items, token: "", layout, breaks, fetchedAt, channelInfo };
     if (more) restored.add(page);
     cache.set(key, page);
   }
@@ -67,7 +73,15 @@ export function rememberScroll(key: string) {
   timer = window.setTimeout(saveVisits, 180);
 }
 export function saveFeeds() {
-  const keys = [...new Set(trail.map(keyFor).reverse())].slice(0, 4);
+  const keys = [
+    ...new Set([
+      "Home/",
+      ...trail.map(keyFor).reverse(),
+      ...Array.from(cache.keys())
+        .reverse()
+        .filter((k) => k.startsWith("Channel/") || k === "Subscriptions/"),
+    ]),
+  ].slice(0, 5);
   return saveSnapshot(
     "feeds",
     keys.flatMap((key) => {
@@ -75,11 +89,19 @@ export function saveFeeds() {
       return p &&
         !key.startsWith("Playlist/") &&
         key !== "History/" &&
-        !p.channelInfo &&
-        !p.links?.length
+        (!p.links?.length || !!p.channelInfo)
         ? [
             {
               key,
+              channelInfo: p.channelInfo
+                ? {
+                    name: p.channelInfo.name,
+                    subscribers: p.channelInfo.subscribers,
+                    picture: p.channelInfo.picture,
+                    description: p.channelInfo.description.slice(0, 500),
+                    params: {},
+                  }
+                : undefined,
               items: p.items.slice(0, 120),
               layout: p.layout?.slice(0, 120),
               breaks: p.breaks?.filter((n) => n < 120),

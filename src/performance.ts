@@ -52,6 +52,13 @@ export class PlaybackMetrics {
   private baseline = { ...imageStats };
   private done = false;
   mountMs?: number;
+  denials = 0;
+  recovered = 0;
+  private retrying = false;
+  retry() {
+    this.retrying = true;
+    this.recoveries++;
+  }
   recoveries = 0;
   failures = 0;
   mounted() {
@@ -68,6 +75,10 @@ export class PlaybackMetrics {
     this.firstFrame ??= Math.round(performance.now() - this.selectedAt);
   }
   playing() {
+    if (this.retrying) {
+      this.recovered++;
+      this.retrying = false;
+    }
     this.firstPlay ??= Math.round(performance.now() - this.selectedAt);
     this.stopWaiting();
   }
@@ -102,7 +113,8 @@ export class PlaybackMetrics {
     if (this.done) return;
     this.done = true;
     this.stopWaiting();
-    if (this.firstPlay !== undefined) record(this, this.baseline);
+    if (this.firstPlay !== undefined || this.failures)
+      record(this, this.baseline);
     if (
       !this.optedIn ||
       !sharesPerformance() ||
@@ -155,6 +167,9 @@ function empty() {
     mounts: 0,
     failures: 0,
     recoveries: 0,
+    denials: 0,
+    recovered: 0,
+    failedStarts: 0,
     shorts: 0,
     shortStart: 0,
     start: 0,
@@ -178,6 +193,9 @@ export function releases(): ReturnType<typeof empty>[] {
         mounts: 0,
         failures: 0,
         recoveries: 0,
+        denials: 0,
+        recovered: 0,
+        failedStarts: 0,
         shorts: 0,
         shortStart: 0,
         ...r,
@@ -197,25 +215,30 @@ export function releases(): ReturnType<typeof empty>[] {
 function record(m: PlaybackMetrics, base: typeof imageStats) {
   const rows = releases();
   const row = rows.find((r) => r.version === version) ?? empty();
-  row.plays++;
-  if (m.mountMs !== undefined) {
-    row.mount += m.mountMs;
-    row.mounts++;
-  }
+  row.denials += m.denials;
+  row.recovered += m.recovered;
   row.failures += m.failures;
   row.recoveries += m.recoveries;
-  if (m.short) {
-    row.shorts++;
-    row.shortStart += m.firstFrame ?? m.firstPlay!;
+  if (m.firstPlay === undefined) row.failedStarts++;
+  else {
+    row.plays++;
+    if (m.mountMs !== undefined) {
+      row.mount += m.mountMs;
+      row.mounts++;
+    }
+    if (m.short) {
+      row.shorts++;
+      row.shortStart += m.firstFrame ?? m.firstPlay!;
+    }
+    row.start += m.firstFrame ?? m.firstPlay!;
+    row.prepared += Number(m.prepared);
+    row.reused += Number(!!m.reused);
+    row.frames += m.frames;
+    row.dropped += m.dropped;
+    row.stalls += m.stalls;
+    row.wait += Math.round(m.waitMs);
+    row.seconds += m.played;
   }
-  row.start += m.firstFrame ?? m.firstPlay!;
-  row.prepared += Number(m.prepared);
-  row.reused += Number(!!m.reused);
-  row.frames += m.frames;
-  row.dropped += m.dropped;
-  row.stalls += m.stalls;
-  row.wait += Math.round(m.waitMs);
-  row.seconds += m.played;
   const { hits, images } = imageCounts(base);
   row.hits += hits;
   row.images += images;

@@ -7,6 +7,8 @@ import {
   Gamepad2,
   Bike,
 } from "lucide-react";
+import { clearPublicImages } from "./session";
+import { Following, GuestImport, hasGuestData, personalize } from "./guestHome";
 import { isGuest } from "./guest";
 import { AccountCheck } from "./AccountCheck";
 import { Channels, PlaylistPlay, sourceId } from "./Collections";
@@ -54,6 +56,7 @@ import {
 import {
   useFeedPreparation,
   clearPrepared,
+  limitedPreload,
   canPrepare,
   canLoadAhead,
 } from "./playback";
@@ -225,6 +228,7 @@ function Profile({
           View channel on YouTube
         </a>
       )}
+      {guest && <Following open={open} />}
       <ContinueWatching history={history} />
       <button className="historyTitle" onClick={() => open("History")}>
         History <ChevronRight />
@@ -330,6 +334,13 @@ function Feed({
   const channelKey = "Channel/" + arg;
   useHomeHeader(tab === "Home");
   const [page, set] = useState(() => cache.get(key));
+  const refreshSaved = useRef(
+    !!page &&
+      (channel || tab === "Subscriptions" || tab === "Home") &&
+      !route.selection &&
+      !page.token &&
+      !page.client,
+  );
   useEffect(() => {
     if (
       selectedSource &&
@@ -428,6 +439,8 @@ function Feed({
                 prev?.client ??
                   (topic ? cache.get("Home/")?.client : undefined),
               );
+      if (guest && home && !prev && seq === current.current)
+        await personalize(user, next, () => seq === current.current);
       if (channel) {
         const owner = base?.channelInfo || next.channelInfo;
         for (const v of next.items) {
@@ -577,6 +590,20 @@ function Feed({
   }, [covered, key]);
   const lastAttempt = useRef(0);
   useEffect(() => {
+    if (
+      !refreshSaved.current ||
+      !visible ||
+      !navigator.onLine ||
+      loading.current ||
+      scrollY > 1 ||
+      filter !== "All"
+    )
+      return;
+    refreshSaved.current = false;
+    lastAttempt.current = Date.now();
+    void load(undefined, true);
+  }, [visible]);
+  useEffect(() => {
     if (!visible || !home || !page || pendingHome || busy || error) return;
     const age = 15 * 60 * 1000;
     function check() {
@@ -608,7 +635,7 @@ function Feed({
       void load();
       return;
     }
-    if (!visible || !remote || error || busy) return;
+    if (!visible || !remote || error || busy || loading.current) return;
     if (!page) {
       void load();
       return;
@@ -1097,7 +1124,15 @@ function Feed({
     </>
   );
 }
-export function App({ user, logout }: { user: Client; logout: () => void }) {
+export function App({
+  user,
+  logout,
+  newSignIn,
+}: {
+  user: Client;
+  logout: () => void;
+  newSignIn: boolean;
+}) {
   const [inbox, setInbox] = useState(false);
   const [removed, revision] = useState(0);
   const [link, setLink] = useState<{ v: Video; at: number }>();
@@ -1119,7 +1154,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   useLayoutEffect(attachHistory, []);
   const [video, watch] = useState<Video>();
   const selectedAt = useRef(0);
-  const [lookupOnly, limitData] = useState(() => read("lookupOnly", false));
+  const [lookupOnly, limitData] = useState(limitedPreload);
   const [mobile, setMobile] = useState(() => read("mobileHome", true));
   const [prepare, setPrepare] = useState(() => read("prepare", true));
   const [previewHistory, syncPreviews] = useState(() =>
@@ -1134,6 +1169,15 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [mini, shrink] = useState(false);
   const [menu, options] = useState<Video>();
   const account = useProfile(user, route.tab === "You");
+  const [importing, importGuest] = useState(
+    () =>
+      newSignIn && !guest && !read("guestOffered", false) && !!hasGuestData(),
+  );
+  const closeImport = () => {
+    store("guestOffered", true);
+    importGuest(false);
+    bookmarks(read<Video[]>("saved", []));
+  };
   const [settings, configure] = useState(false);
 
   const [sharing, shareStats] = useState(sharesPerformance);
@@ -1915,10 +1959,44 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
           </div>
         </Sheet>
       )}
+      {importing && (
+        <Sheet title="Import guest data" close={closeImport}>
+          <GuestImport user={user} close={closeImport} />
+        </Sheet>
+      )}
       {settings && (
         <Sheet title="Settings" close={() => configure(false)}>
           <div className="list">
             <small>iTube {version}</small>
+            {guest ? (
+              <>
+                <label className="row">
+                  Personalize guest Home
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    defaultChecked={read("personalize", true)}
+                    onChange={(e) => store("personalize", e.target.checked)}
+                  />
+                </label>
+                <small>
+                  Rank recommendations using follows, bookmarks and local
+                  history on the next refresh. When Home is empty, load a public
+                  channel from these choices.
+                </small>
+              </>
+            ) : (
+              !!hasGuestData() && (
+                <button
+                  onClick={() => {
+                    configure(false);
+                    importGuest(true);
+                  }}
+                >
+                  Import guest data
+                </button>
+              )
+            )}
             {updates.available ? (
               <button
                 disabled={updates.status === "Checking…"}
@@ -2086,8 +2164,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               />
             </label>
             <small>
-              Skip buffering Shorts ahead of playback. Use this on iPhone when
-              Safari cannot identify cellular data. Feed previews have a
+              Prepare metadata only. On by default on Safari because it cannot
+              report cellular data or battery level. Feed previews have a
               separate switch.
             </small>
             <details className="releaseStats">
@@ -2106,7 +2184,24 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   </strong>
                   <dl>
                     <dt>Average startup</dt>
-                    <dd>{Math.round(r.start / r.plays)} ms</dd>
+                    <dd>
+                      {r.plays ? Math.round(r.start / r.plays) + " ms" : "—"}
+                    </dd>
+                    <dt>Failed starts</dt>
+                    <dd>{r.failedStarts}</dd>
+                    <dt>CDN refusals (403)</dt>
+                    <dd>{r.denials}</dd>
+                    <dt>Successful retries</dt>
+                    <dd>
+                      {r.recoveries
+                        ? r.recovered +
+                          " / " +
+                          r.recoveries +
+                          " (" +
+                          Math.round((100 * r.recovered) / r.recoveries) +
+                          "%)"
+                        : "—"}
+                    </dd>
                     {r.mounts > 0 && (
                       <>
                         <dt>Selection to player</dt>
@@ -2217,7 +2312,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               </button>
             )}
             <button
-              onClick={() => {
+              onClick={async () => {
                 if (
                   confirm(
                     "Clear this profile’s preferences, saves, queue, cached feed, searches, resume positions and any unclaimed earlier data?",
@@ -2229,6 +2324,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                     ...Object.keys(localStorage).filter(
                       (k) =>
                         k.startsWith(prefix) ||
+                        k === "itube:formatHealth" ||
                         k === "itube:releaseStats" ||
                         k.startsWith("itube:logo:"),
                     ),
@@ -2247,6 +2343,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   hide([]);
                   setQueue([]);
                   bookmarks([]);
+                  await clearPublicImages();
                   location.reload();
                   configure(false);
                 }

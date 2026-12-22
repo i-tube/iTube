@@ -1,0 +1,30 @@
+name: Public playback
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  playback:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Play a public video directly from Google
+        run: |
+          PORT=4225 node server.mjs >/dev/null 2>&1 &
+          trap 'kill "$!"' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:4225/ >/dev/null
+          node scripts/check-playback.mjs ${{ matrix.browser }}
