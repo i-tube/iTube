@@ -1,3 +1,5 @@
+import { reportError } from "./diagnostics";
+import { accepted } from "./browser";
 import { NewPlaylist } from "./Playlists";
 import { useContext, useState, useEffect } from "react";
 import { Bookmark, Check, ListVideo } from "lucide-react";
@@ -48,17 +50,14 @@ export function Save({
             : { action: "ACTION_ADD_VIDEO", addedVideoId: item.id },
         ],
       });
-      if (
-        !result.success ||
-        result.data.error ||
-        result.data.status !== "STATUS_SUCCEEDED"
-      )
+      if (!accepted(result) || result.data.status !== "STATUS_SUCCEEDED")
         throw Error();
       cache.delete(id === "WL" ? "Watch later/" : "Playlist/" + id);
       saveFeeds();
       notify((remove ? "Removed from " : "Added to ") + title);
       close();
     } catch {
+      reportError("playlist_write");
       fail("Couldn’t confirm the change. Check YouTube before retrying.");
     } finally {
       wait(false);

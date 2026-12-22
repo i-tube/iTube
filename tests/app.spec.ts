@@ -24,6 +24,7 @@ test("browser loads authenticated TV feed and points video at CDN", async ({
     sessionStorage.setItem(
       "itube-session",
       JSON.stringify({
+        profile: "00000000-0000-4000-8000-000000000001",
         access_token: "test",
         refresh_token: "dummy",
         expiry_date: "2099-01-01",
@@ -278,13 +279,20 @@ async function fixture(
       sessionStorage.setItem(
         "itube-session",
         JSON.stringify({
+          profile: "00000000-0000-4000-8000-000000000001",
           access_token: "test",
           refresh_token: "dummy",
           expiry_date: "2099-01-01",
         }),
       );
-    localStorage.setItem("itube:skip", JSON.stringify(mode));
-    localStorage.setItem("itube:rules", JSON.stringify({ intro: "Off" }));
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:skip",
+      JSON.stringify(mode),
+    );
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:rules",
+      JSON.stringify({ intro: "Off" }),
+    );
     const m = HTMLMediaElement.prototype;
     m.canPlayType = () => "probably";
     Object.defineProperty(m, "src", {
@@ -553,7 +561,7 @@ async function fixture(
   if (advanced)
     await page.addInitScript(() =>
       localStorage.setItem(
-        "itube:rules",
+        "itube:profile:00000000-0000-4000-8000-000000000001:rules",
         JSON.stringify({ intro: "Off", selfpromo: "Ask" }),
       ),
     );
@@ -705,6 +713,7 @@ test("migrates the tab grant, restores after a cold open and clears on logout", 
     sessionStorage.setItem(
       "itube-session",
       JSON.stringify({
+        profile: "00000000-0000-4000-8000-000000000001",
         access_token: "expired",
         refresh_token: "fixture-refresh",
         expiry_date: "2020-01-01",
@@ -777,12 +786,16 @@ test("Shorts, DeArrow, HD fallback, original menu and pull-to-refresh", async ({
     sessionStorage.setItem(
       "itube-session",
       JSON.stringify({
+        profile: "00000000-0000-4000-8000-000000000001",
         access_token: "test",
         refresh_token: "dummy",
         expiry_date: "2099-01-01",
       }),
     );
-    localStorage.setItem("itube:branding", JSON.stringify("Both"));
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:branding",
+      JSON.stringify("Both"),
+    );
   });
   let feeds = 0;
   const images: string[] = [];
@@ -1111,7 +1124,10 @@ test("source order retains ranked sections, including repeats on refresh and fir
   page,
 }) => {
   await page.addInitScript(() =>
-    localStorage.setItem("itube:mobileHome", "false"),
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:mobileHome",
+      "false",
+    ),
   );
   await fixture(page, "Off", false, "", false);
   const v = (id: string) => ({
@@ -1237,6 +1253,7 @@ test.describe("phone navigation", () => {
       sessionStorage.setItem(
         "itube-session",
         JSON.stringify({
+          profile: "00000000-0000-4000-8000-000000000001",
           access_token: "test",
           refresh_token: "dummy",
           expiry_date: "2099-01-01",
@@ -1259,6 +1276,14 @@ test.describe("phone navigation", () => {
       };
     });
     await page.route("https://**/*", (r) => r.abort());
+    // The poster assertion requires a decodable portrait thumbnail. Aborting
+    // every image races the card's fallback chain against the opening tap.
+    await page.route("https://i.ytimg.com/vi_webp/*/oardefault.webp", (r) =>
+      r.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1280"/>',
+      }),
+    );
     await page.route("**/relay", (r) => {
       const { url, body, headers } = r.request().postDataJSON();
       if (url.includes("sw.js_data"))
@@ -1957,6 +1982,7 @@ test("collaboration avatars stay separate from the uploader and other collaborat
     sessionStorage.setItem(
       "itube-session",
       JSON.stringify({
+        profile: "00000000-0000-4000-8000-000000000001",
         access_token: "test",
         refresh_token: "dummy",
         expiry_date: "2099-01-01",
@@ -2534,7 +2560,10 @@ test("stale prepared streams expire before selection", async ({ page }) => {
   await page.clock.install();
   // Exercise the prepared stream TTL independently of a playing preview.
   await page.addInitScript(() =>
-    localStorage.setItem("itube:previews", "false"),
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:previews",
+      "false",
+    ),
   );
   await fixture(page, "Off", false, "", false);
   await page.clock.fastForward(1400);
@@ -2837,7 +2866,13 @@ test("feed playback offers captions and seeking, transfers position, never write
   for (let n = 1; n < 14; n++) await tick(n);
   expect(stats.writes).toBe(0);
   expect(
-    await page.evaluate((id) => localStorage.getItem("itube:pos:" + id), id),
+    await page.evaluate(
+      (id) =>
+        localStorage.getItem(
+          "itube:profile:00000000-0000-4000-8000-000000000001:pos:" + id,
+        ),
+      id,
+    ),
   ).toBeNull();
   const seek = page.getByLabel("Seek preview");
   const rail = (await page.locator(".previewRail").boundingBox())!;
@@ -3216,7 +3251,10 @@ test("HLS quality follows reported networks without guessing from speed", async 
         effectiveType: "4g",
       }),
     });
-    localStorage.setItem("itube:previews", "false");
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:previews",
+      "false",
+    );
   });
   await fixture(page, "Off", false, "", false);
   await page.evaluate(() => {
@@ -3517,7 +3555,10 @@ test("editing a recent search immediately requests suggestions", async ({
 }) => {
   await fixture(page, "Off", false, "", false);
   await page.evaluate(() =>
-    localStorage.setItem("itube:search", JSON.stringify(["ocean"])),
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:search",
+      JSON.stringify(["ocean"]),
+    ),
   );
   await page.route("**/relay", (r) => {
     if (!r.request().postDataJSON().url.includes("suggestqueries"))
@@ -3811,10 +3852,19 @@ test("autoplay prepares one stream near the end and respects the preload limit",
   await page.getByLabel("Autoplay next video").dispatchEvent("click");
   await tick(120);
   expect(ids).toHaveLength(1);
-  await page.evaluate(() => localStorage.setItem("itube:lookupOnly", "true"));
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:lookupOnly",
+      "true",
+    ),
+  );
   await tick(181);
   expect(ids).toHaveLength(1);
-  await page.evaluate(() => localStorage.removeItem("itube:lookupOnly"));
+  await page.evaluate(() =>
+    localStorage.removeItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:lookupOnly",
+    ),
+  );
   await tick(182);
   await tick(190);
   await expect.poll(() => ids.length).toBe(2);
@@ -3929,7 +3979,10 @@ test("source layout keeps separate mixes and opens their own playlists", async (
   page,
 }) => {
   await page.addInitScript(() =>
-    localStorage.setItem("itube:mobileHome", "false"),
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:mobileHome",
+      "false",
+    ),
   );
   await fixture(page, "Off", false, "", false);
   const mix = (name: string) => ({
@@ -4197,7 +4250,10 @@ test("idle Home applies a release after activity stops and restores the feed", a
 }) => {
   await page.clock.install();
   await page.addInitScript(() =>
-    localStorage.setItem("itube:previews", "false"),
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:previews",
+      "false",
+    ),
   );
   await page.route("**/?check-update", (r) =>
     r.fulfill({ headers: { "X-iTube-Version": "99.14.0" } }),
@@ -4582,7 +4638,10 @@ test.describe("Shorts return", () => {
       async ({ page }) => {
         if (expanded)
           await page.addInitScript(() =>
-            localStorage.setItem("itube:mobileHome", "false"),
+            localStorage.setItem(
+              "itube:profile:00000000-0000-4000-8000-000000000001:mobileHome",
+              "false",
+            ),
           );
         await fixture(page, "Off", false, "", false);
         const uploads = (start: number) =>
@@ -4627,6 +4686,8 @@ test.describe("Shorts return", () => {
         }));
         expect(before.y).toBeGreaterThan(800);
         await clip.tap();
+        await expect(page.locator(".reel video")).toBeInViewport();
+        await expect(page.getByLabel("Back to feed")).toBeInViewport();
         await expect(page.locator(".reel video")).toHaveAttribute(
           "data-stream",
           /googlevideo/,
@@ -4638,7 +4699,8 @@ test.describe("Shorts return", () => {
         await expect(page.locator(".shortTitle")).toHaveText("Clip 7");
         await expect(page.locator("nav")).toBeInViewport();
         await expect(page.locator("main")).toBeHidden();
-        expect(await page.evaluate(() => scrollY)).toBe(before.y);
+        expect(await page.evaluate(() => scrollY)).toBe(0);
+        await expect(page.locator(".reel video")).toBeInViewport();
         // Simulate the browser moving the viewport during playback.
         await page.evaluate(() => {
           window.scrollTo(0, 0);
@@ -4873,11 +4935,17 @@ test.describe("playback resilience", () => {
   }) => {
     await page.addInitScript(() => {
       localStorage.setItem(
-        "itube:pos:abcdefghijk",
+        "itube:profile:00000000-0000-4000-8000-000000000001:pos:abcdefghijk",
         JSON.stringify({ time: 72, length: 200 }),
       );
-      localStorage.setItem("itube:previews", "false");
-      localStorage.setItem("itube:prepare", "false");
+      localStorage.setItem(
+        "itube:profile:00000000-0000-4000-8000-000000000001:previews",
+        "false",
+      );
+      localStorage.setItem(
+        "itube:profile:00000000-0000-4000-8000-000000000001:prepare",
+        "false",
+      );
     });
     await fixture(page, "Off", false, "", false);
     let calls = 0;
@@ -5504,4 +5572,345 @@ test("private playlist creation, order, rename and confirmed deletion", async ({
     },
     { playlistId: "PLtest" },
   ]);
+});
+
+test("profile storage isolates searches, positions and preferences through account changes", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.evaluate(() => {
+    sessionStorage.setItem("test-relaunch", "yes");
+    localStorage.setItem("itube:search", JSON.stringify(["unclaimed query"]));
+    const prefix = history.state.profile;
+    localStorage.setItem(prefix + "search", JSON.stringify(["owner query"]));
+    localStorage.setItem(
+      prefix + "pos:abcdefghijk",
+      JSON.stringify({ time: 120, length: 200 }),
+    );
+    localStorage.setItem(prefix + "previews", "false");
+  });
+  await page.getByLabel("Search", { exact: true }).click();
+  await expect(page.getByText("owner query", { exact: true })).toBeVisible();
+  await expect(page.getByText("unclaimed query")).toHaveCount(0);
+  await page.getByLabel("Back", { exact: true }).click();
+  await page.getByLabel("Settings").click();
+  await page.getByText("Sign out of YouTube on this device").click();
+  await expect(page.getByText("Sign in to YouTube")).toBeVisible();
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      "itube-session",
+      JSON.stringify({
+        profile: "00000000-0000-4000-8000-000000000002",
+        access_token: "test",
+        refresh_token: "other",
+        expiry_date: "2099-01-01",
+      }),
+    ),
+  );
+  await page.reload();
+  await page.getByLabel("Settings").click();
+  await expect(page.getByText("Import pre-1.19 local data")).toHaveCount(0);
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.getByLabel("Search", { exact: true }).click();
+  await expect(page.getByText(/owner query|unclaimed query/)).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      ["search", "pos:abcdefghijk", "previews"].map((k) =>
+        localStorage.getItem(history.state.profile + k),
+      ),
+    ),
+  ).toEqual([null, null, null]);
+});
+test("subscription strip filters live channels and continue watching resumes", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (
+      !url.includes("/browse") ||
+      !["FEsubscriptions", "FEhistory"].includes(JSON.parse(body).browseId)
+    )
+      return r.fallback();
+    return r.fulfill({
+      json: {
+        contents: ["Blue", "Green"].map((name, i) => ({
+          videoRenderer: {
+            title: { simpleText: name + " upload" },
+            videoId: i ? "abcdefghijk" : "00000000000",
+            ownerText: { simpleText: name },
+            lengthText: { simpleText: i ? "3:20" : "LIVE" },
+            percentDurationWatched: i ? 40 : 0,
+          },
+        })),
+      },
+    });
+  });
+  await page
+    .getByRole("button", { name: "Subscriptions", exact: true })
+    .click();
+  await expect(page.locator(".sourceStrip b")).toHaveText("LIVE");
+  await page
+    .locator(".sourceStrip")
+    .getByText("Green", { exact: true })
+    .click();
+  await expect(page.locator("article .caption")).toHaveText(["Green upload"]);
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.locator(".resumeShelf").getByText("Green upload").click();
+  const v = page.locator(".watch video");
+  await expect(v).toHaveAttribute("data-stream", /googlevideo/);
+  await v.dispatchEvent("loadedmetadata");
+  await expect(v).toHaveJSProperty("currentTime", 80);
+});
+test("readable caption tracks offer styling, search, highlighting and seeking", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const media = page.locator(".watch video");
+  await media.evaluate((v: HTMLVideoElement) => {
+    v.addTextTrack("subtitles", "English", "en");
+    const de = v.addTextTrack("captions", "Deutsch", "de");
+    de.addCue(new VTTCue(0, 20, "Guten Morgen"));
+    de.addCue(new VTTCue(20, 40, "Die Sonne"));
+    v.dispatchEvent(new Event("loadedmetadata"));
+  });
+  await page.getByLabel("Playback settings").click();
+  await page.getByText("Caption preferences").click();
+  await page.getByLabel("Preferred language").selectOption("de");
+  await page.getByLabel("Show captions").check();
+  await page.getByLabel("Text size").selectOption("24px");
+  await expect
+    .poll(() => media.evaluate((v: HTMLVideoElement) => v.textTracks[1].mode))
+    .toBe("showing");
+  await expect(media).toHaveAttribute("data-cc-size", "");
+  await page.getByText("Show transcript", { exact: true }).click();
+  await page.getByLabel("Search transcript").fill("Sonne");
+  await expect(page.locator(".transcript button")).toHaveCount(1);
+  await page.locator(".transcript button").click();
+  await expect(media).toHaveJSProperty("currentTime", 20);
+  await expect(page.locator(".transcript button")).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+});
+test("playlist queue supports drag and automatic repeat", async ({ page }) => {
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (!url.includes("/browse") || JSON.parse(body).browseId !== "VLLL")
+      return r.fallback();
+    return r.fulfill({
+      json: {
+        contents: ["One", "Two", "Three"].map((name, i) => ({
+          playlistVideoRenderer: {
+            title: { simpleText: name },
+            videoId: String(i).repeat(11),
+          },
+        })),
+      },
+    });
+  });
+  await page.getByRole("button", { name: "You", exact: true }).click();
+  await page.getByText("Liked videos").click();
+  await page.getByRole("button", { name: "Play all" }).click();
+  await page.getByLabel("Minimize").click();
+  const queue = page.getByRole("button", { name: "Queue", exact: true });
+  await queue.click();
+  await page.getByLabel("Repeat queue").click();
+  const a = await page.getByLabel("Drag Two").boundingBox(),
+    b = await page.getByLabel("Drag Three").boundingBox();
+  await page.mouse.move(a!.x + 5, a!.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(b!.x + 5, b!.y + 12, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.locator(".queueItem strong")).toHaveText(["Three", "Two"]);
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.locator(".mini video").dispatchEvent("ended");
+  await queue.click();
+  await expect(page.locator(".queueItem strong")).toHaveText(["Two", "One"]);
+});
+test("Shorts double tap likes once and optional advancement changes the clip", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const writes: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url } = r.request().postDataJSON();
+    if (url.includes("reel_watch_sequence"))
+      return r.fulfill({
+        json: {
+          entries: ["abcdefghijk", "12345678901"].map((videoId) => ({
+            command: { reelWatchEndpoint: { videoId } },
+          })),
+        },
+      });
+    if (url.includes("/next"))
+      return r.fulfill({
+        json: { likeButtonRenderer: { likeStatus: "INDIFFERENT" } },
+      });
+    if (url.includes("/like/")) {
+      writes.push(url);
+      return r.fulfill({ json: {} });
+    }
+    return r.fallback();
+  });
+  await page.getByLabel("Watch Shorts").click();
+  await expect(
+    page.getByRole("button", { name: "Like", exact: true }),
+  ).toBeVisible();
+  await page.locator(".shortSurface").dblclick();
+  await expect(
+    page.getByRole("button", { name: "Like", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".shortSurface").dblclick();
+  expect(writes.length).toBe(1);
+  await page.getByLabel("Playback settings").click();
+  await page.getByLabel("Auto-advance Shorts").check();
+  await page.getByLabel("Close", { exact: true }).click();
+  const first = await page.locator(".reel video").elementHandle();
+  await expect(page.locator(".reel video")).toHaveJSProperty("loop", false);
+  await page.locator(".reel video").dispatchEvent("ended");
+  await expect.poll(() => first!.evaluate((v) => v.isConnected)).toBe(false);
+  await expect(page.locator(".reel video")).toBeInViewport();
+});
+test("account checks reject logged-out success shells and ambiguous writes", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const writes: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url } = r.request().postDataJSON();
+    if (url.includes("get_notification_menu"))
+      return r.fulfill({
+        json: {
+          responseContext: { mainAppWebResponseContext: { loggedOut: true } },
+          notificationRenderer: {
+            shortMessage: { simpleText: "Invalid notice" },
+          },
+        },
+      });
+    if (url.includes("playlist/create")) {
+      writes.push(url);
+      return r.fulfill({
+        json: {
+          playlistId: "PLunconfirmed",
+          alerts: [{ alertRenderer: { type: "ERROR" } }],
+        },
+      });
+    }
+    return r.fallback();
+  });
+  await page.getByLabel("Settings").click();
+  await page.getByText("Account diagnostics").click();
+  await page.getByText("Check account features").click();
+  await expect(page.getByText("Inbox unavailable")).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.getByLabel("Save video", { exact: true }).first().click();
+  await page.getByText("New playlist", { exact: true }).click();
+  await page.getByLabel("Playlist name").fill("Example");
+  await page.getByText("Create playlist").click();
+  await expect(page.getByText(/Couldn’t confirm creation/)).toBeVisible();
+  expect(writes).toHaveLength(1);
+});
+test("1.18 upgrade imports only on confirmation and reopens the same selected channel", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) => {
+    const { url } = r.request().postDataJSON();
+    if (!url.includes("accounts_list")) return r.fallback();
+    return r.fulfill({
+      json: {
+        contents: [
+          {
+            accountItem: {
+              isSelected: false,
+              channelId: "UC0000000000000000000000",
+            },
+          },
+          {
+            accountItem: {
+              isSelected: true,
+              channelId: "UCabcdefghijklmnopqrstuv",
+            },
+          },
+        ],
+      },
+    });
+  });
+  await page.evaluate(() => {
+    sessionStorage.setItem("test-relaunch", "yes");
+    localStorage.setItem("itube:search", JSON.stringify(["my earlier search"]));
+    sessionStorage.setItem(
+      "itube-session",
+      JSON.stringify({
+        access_token: "test",
+        refresh_token: "dummy",
+        expiry_date: "2099-01-01",
+      }),
+    );
+  });
+  await page.reload();
+  await page.getByLabel("Settings").click();
+  const button = page.getByText("Import pre-1.19 local data");
+  await expect(button).toBeVisible();
+  expect(await page.evaluate(() => history.state.profile)).toBe(
+    "itube:profile:UCabcdefghijklmnopqrstuv:",
+  );
+  page.once("dialog", (d) => d.dismiss());
+  await button.click();
+  expect(
+    await page.evaluate(() =>
+      localStorage.getItem(history.state.profile + "search"),
+    ),
+  ).toBeNull();
+  page.once("dialog", (d) => d.accept());
+  await Promise.all([page.waitForEvent("load"), button.click()]);
+  await page.getByLabel("Search", { exact: true }).click();
+  await expect(page.getByText("my earlier search")).toBeVisible();
+  expect(
+    await page.evaluate(() => localStorage.getItem("itube:search")),
+  ).toBeNull();
+});
+test("transcript reads a YouTube endpoint on demand when native tracks are absent", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  let requests = 0;
+  await page.route("**/relay", (r) => {
+    const { url, body, headers } = r.request().postDataJSON();
+    if (url.includes("/next"))
+      return r.fulfill({
+        json: {
+          engagementPanels: [{ getTranscriptEndpoint: { params: "offered" } }],
+        },
+      });
+    if (!url.includes("/get_transcript")) return r.fallback();
+    expect(JSON.parse(body).params).toBe("offered");
+    expect(headers.authorization).toBe("Bearer test");
+    requests++;
+    return r.fulfill({
+      json: {
+        actions: [
+          {
+            transcriptSegmentRenderer: {
+              startMs: "21000",
+              endMs: "26500",
+              snippet: { runs: [{ text: "Quiet water" }] },
+            },
+          },
+        ],
+      },
+    });
+  });
+  await page.getByLabel("Playback settings").click();
+  expect(requests).toBe(0);
+  await page.getByText("Show transcript", { exact: true }).click();
+  await page.getByText("Quiet water").click();
+  await expect(page.locator(".watch video")).toHaveJSProperty(
+    "currentTime",
+    21,
+  );
+  expect(requests).toBe(1);
 });

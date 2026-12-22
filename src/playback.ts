@@ -1,3 +1,4 @@
+import { profileKey } from "./profileStorage";
 import { networkProfile, qualityOptions, qualityPreference } from "./quality";
 import { hasOffer, offer, type WarmVideo } from "./handoff";
 import { thumbnails } from "./thumbnails";
@@ -199,7 +200,9 @@ export function canLoadAhead() {
   );
 }
 export function canPrepare() {
-  return canLoadAhead() && localStorage.getItem("itube:prepare") !== "false";
+  return (
+    canLoadAhead() && localStorage.getItem(profileKey("prepare")) !== "false"
+  );
 }
 // Keep the anonymous playback client separate from the signed-in feed.
 // Share even an in-flight bootstrap, but rotate it on expiry or failure.
@@ -430,7 +433,7 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
 function allowMedia() {
   return (
     canPrepare() &&
-    localStorage.getItem("itube:lookupOnly") !== "true" &&
+    localStorage.getItem(profileKey("lookupOnly")) !== "true" &&
     networkProfile() !== "Cellular" &&
     connection?.effectiveType !== "3g" &&
     qualityPreference() !== "save"

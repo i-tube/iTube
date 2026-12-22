@@ -101,7 +101,9 @@ export function useSheetGesture(
         if (
           e.touches.length !== 1 ||
           target === dialog ||
-          target.closest("input,textarea,select,footer,[contenteditable]")
+          target.closest(
+            "input,textarea,select,footer,.sortGrip,[contenteditable]",
+          )
         )
           return;
         const scroll = target.closest(".commentList") ?? dialog;

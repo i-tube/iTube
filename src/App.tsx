@@ -1,3 +1,6 @@
+import { AccountCheck } from "./AccountCheck";
+import { Channels, PlaylistPlay, sourceId } from "./Collections";
+import { profilePrefix, unclaimed, importPrevious } from "./profileStorage";
 import { Inbox } from "./Inbox";
 import { EditPlaylist, NewPlaylist } from "./Playlists";
 import { clock as formatTime } from "./chapters";
@@ -88,6 +91,7 @@ import {
   browse,
   feedback,
   historyRemoval,
+  accepted,
   searchTypes,
   toggleFilter,
   cancelFeed,
@@ -138,6 +142,28 @@ function HistoryTile({ v }: { v: Video }) {
     </button>
   );
 }
+function ContinueWatching({ history = [] }: { history?: Video[] }) {
+  const rows = [
+    ...new Map(
+      [...snapshot("resume"), ...history]
+        .filter(
+          (v) => !v.short && !v.live && progress(v) > 0 && progress(v) < 98,
+        )
+        .map((v) => [v.id, v]),
+    ).values(),
+  ].slice(0, 12);
+  if (!rows.length) return null;
+  return (
+    <section className="resumeShelf" aria-label="Continue watching">
+      <h2>Continue watching</h2>
+      <div className="historyStrip">
+        {rows.map((v) => (
+          <HistoryTile key={v.id} v={v} />
+        ))}
+      </div>
+    </section>
+  );
+}
 function Profile({
   open,
 }: {
@@ -180,6 +206,7 @@ function Profile({
           View channel on YouTube
         </a>
       )}
+      <ContinueWatching history={history} />
       <button className="historyTitle" onClick={() => open("History")}>
         History <ChevronRight />
       </button>
@@ -251,6 +278,7 @@ function Feed({
   mobile,
   hidden,
   rename,
+  startList,
   covered,
   refresh,
 }: {
@@ -260,6 +288,7 @@ function Feed({
   saved: Video[];
   hidden: Set<string>;
   rename: (name: string) => void;
+  startList: (items: Video[]) => void;
   previews: boolean;
   mobile: boolean;
   covered: boolean;
@@ -271,11 +300,21 @@ function Feed({
   const channel = tab === "Channel";
   const section = route.selection || "Featured";
   const [query, search] = useState("");
+  const [selectedSource, selectSource] = useState("");
   const [sort, order] = useState("Default");
   const needle = query.trim().toLowerCase();
   const channelKey = "Channel/" + arg;
   useHomeHeader(tab === "Home");
   const [page, set] = useState(() => cache.get(key));
+  useEffect(() => {
+    if (
+      selectedSource &&
+      page &&
+      !page.items.some((v) => sourceId(v) === selectedSource)
+    )
+      selectSource("");
+  }, [page, selectedSource]);
+
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
   const [generation, renew] = useState(0);
@@ -555,6 +594,7 @@ function Feed({
       !end.current ||
       manual ||
       !!needle ||
+      !!selectedSource ||
       filter !== "All"
     )
       return;
@@ -575,7 +615,17 @@ function Feed({
       active = false;
       observer.disconnect();
     };
-  }, [page, refresh, visible, manual, needle, filter, busy, error]);
+  }, [
+    page,
+    refresh,
+    visible,
+    manual,
+    needle,
+    selectedSource,
+    filter,
+    busy,
+    error,
+  ]);
   if (searching) {
     const previews = read<[string, string][]>("searchPreviews", []);
     return (
@@ -646,11 +696,13 @@ function Feed({
   const items =
     tab === "Home"
       ? raw.filter((v) => !hidden.has(v.id) && !hidden.has(v.channel))
-      : needle
-        ? raw.filter((v) =>
-            (v.title + " " + v.by).toLowerCase().includes(needle),
-          )
-        : raw;
+      : selectedSource
+        ? raw.filter((v) => sourceId(v) === selectedSource)
+        : needle
+          ? raw.filter((v) =>
+              (v.title + " " + v.by).toLowerCase().includes(needle),
+            )
+          : raw;
   const info = channel
     ? cache.get(channelKey)?.channelInfo || page?.channelInfo
     : undefined;
@@ -750,6 +802,23 @@ function Feed({
           </div>
         </>
       )}
+      {tab === "Subscriptions" && (
+        <>
+          <Channels
+            items={raw}
+            selection={selectedSource}
+            select={(value) => {
+              selectSource(value);
+              choose("All");
+              window.scrollTo(0, 0);
+            }}
+          />
+          <h2 className="latest">Latest uploads</h2>
+        </>
+      )}
+      {tab === "History" && !needle && filter === "All" && (
+        <ContinueWatching history={raw} />
+      )}
       {["Home", "Subscriptions"].includes(tab) && (
         <div className="chips">
           {tab === "Home" && route.selection && (
@@ -834,6 +903,16 @@ function Feed({
           )}
         </div>
       )}
+      {["Playlist", "Watch later", "Liked", "Mix"].includes(tab) &&
+        !!page?.items.length && (
+          <PlaylistPlay
+            tab={tab}
+            id={arg}
+            page={page}
+            start={startList}
+            loading={busy}
+          />
+        )}
       {tab === "Playlists" && (
         <NewPlaylist done={(id, title) => open("Playlist", id, title)} />
       )}
@@ -1106,6 +1185,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     else if (v.by) open("Search", v.by);
   }
   const [upNext, setQueue] = useState(() => snapshot("queue"));
+  const [repeat, cycle] = useState(false);
   const [queueOpen, showQueue] = useState(false);
   const releaseStats = settings ? releases() : [];
   const unobstructed =
@@ -1117,6 +1197,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     previews && unobstructed && (tab === "Home" || (tab === "Search" && !!arg));
   useFeedPreparation(prepare && unobstructed, inline);
   function updateQueue(list: Video[]) {
+    if (!list.length) cycle(false);
     setQueue(list);
     saveSnapshot("queue", list);
   }
@@ -1142,7 +1223,9 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   }
   function advance(listen: boolean, target = upNext[0]) {
     if (!target) return;
-    consume(target);
+    if (repeat && video && target.id === upNext[0]?.id) {
+      updateQueue([...upNext.slice(1).filter((v) => v.id !== video.id), video]);
+    } else consume(target);
     setListenNext(listen);
     selectedAt.current = performance.now();
     previewTime.current = undefined;
@@ -1177,7 +1260,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     if (!full) {
       rememberScroll(keyFor(route));
       captureFeed(route);
-      history.pushState({ route, watch: true }, "");
+      history.pushState({ profile: profilePrefix(), route, watch: true }, "");
     }
     selectedAt.current = performance.now();
     trackVideo(v);
@@ -1287,6 +1370,14 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", saveVisits);
     const back = (e: PopStateEvent) => {
+      if (e.state?.profile !== profilePrefix()) {
+        const route = pop(null);
+        history.replaceState({ profile: profilePrefix(), route, depth: 1 }, "");
+        go(route);
+        watch(undefined);
+        shrink(false);
+        return;
+      }
       go(pop(e.state));
       if (!e.state?.watch) queue.current = { items: [], token: "" };
       if (!e.state?.watch) watch((v) => (v?.short ? undefined : v));
@@ -1390,6 +1481,16 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
           </header>
           <Feed
             key={keyFor(route) + (tab === "History" ? removed : "")}
+            startList={(items) => {
+              if (
+                upNext.length &&
+                !confirm("Replace the current queue with this playlist?")
+              )
+                return;
+              cycle(false);
+              showVideo(items[0]);
+              updateQueue(items.slice(1));
+            }}
             rename={(title) => go(retitle({ ...route, title }))}
             route={route}
             open={open}
@@ -1483,6 +1584,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       {queueOpen && (
         <Queue
           items={upNext}
+          repeat={repeat}
+          cycle={cycle}
           close={() => showQueue(false)}
           update={updateQueue}
           play={(v) => {
@@ -1547,9 +1650,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                         feedbackTokens: [token],
                       });
                       if (
-                        !r.success ||
-                        r.data.error ||
-                        !r.data.feedbackResponses?.[0]?.isProcessed
+                        !accepted(r) ||
+                        r.data.feedbackResponses?.[0]?.isProcessed !== true
                       )
                         throw Error();
                       const page = cache.get("History/");
@@ -1559,9 +1661,14 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                           items: page.items.filter((v) => v.id !== menu.id),
                         });
                       store("pos:" + menu.id, null);
+                      saveSnapshot(
+                        "resume",
+                        snapshot("resume").filter((v) => v.id !== menu.id),
+                      );
                       revision((n) => n + 1);
                       notify("Removed from watch history");
                     } catch {
+                      reportError("history_removal");
                       notify("Couldn’t confirm history removal on YouTube.");
                     } finally {
                       send(false);
@@ -1593,9 +1700,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                         feedbackTokens: [token],
                       });
                       if (
-                        !r.success ||
-                        r.data.error ||
-                        !r.data.feedbackResponses?.[0]?.isProcessed
+                        !accepted(r) ||
+                        r.data.feedbackResponses?.[0]?.isProcessed !== true
                       )
                         throw Error();
                       dismiss(
@@ -1745,6 +1851,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               channels. Turn off to follow the source order on the next refresh.
             </small>
             <CompareFeeds user={user} />
+            <AccountCheck />
             <label className="row">
               DeArrow
               <select
@@ -1976,30 +2083,46 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               for up to 24 hours. Turn off to delete pending reports and stop
               sharing.
             </small>
+            {unclaimed().length > 0 && (
+              <button
+                onClick={() => {
+                  if (
+                    !confirm(
+                      "Earlier versions saved local data across all accounts. Import searches, bookmarks, positions and preferences into this account? Only do this on your own device.",
+                    )
+                  )
+                    return;
+                  try {
+                    importPrevious();
+                    location.reload();
+                  } catch {
+                    notify("Storage full. Free space and retry import.");
+                  }
+                }}
+              >
+                Import pre-1.19 local data
+              </button>
+            )}
             <button
               onClick={() => {
                 if (
                   confirm(
-                    "Clear local saves, queue, cached feed, recent searches and resume positions?",
+                    "Clear this profile’s preferences, saves, queue, cached feed, searches, resume positions and any unclaimed earlier data?",
                   )
                 ) {
-                  Object.keys(localStorage)
-                    .filter(
+                  const prefix = profilePrefix();
+                  for (const k of [
+                    ...unclaimed(),
+                    ...Object.keys(localStorage).filter(
                       (k) =>
-                        k.startsWith("itube:") &&
-                        ![
-                          "itube:prepare",
-                          "itube:lookupOnly",
-                          "itube:mobileHome",
-                          "itube:previews",
-                          "itube:skip",
-                          "itube:rules",
-                          "itube:branding",
-                          "itube:seek",
-                          "itube:autoplay",
-                        ].includes(k),
-                    )
-                    .forEach((k) => localStorage.removeItem(k));
+                        k.startsWith(prefix) ||
+                        k === "itube:releaseStats" ||
+                        k.startsWith("itube:logo:"),
+                    ),
+                  ])
+                    localStorage.removeItem(k);
+                  setReporting(false);
+                  setPerformanceSharing(false);
                   clearSnapshots();
                   shareStats(false);
                   showReporting(false);
@@ -2011,7 +2134,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   hide([]);
                   setQueue([]);
                   bookmarks([]);
-                  notify("Local data cleared");
+                  location.reload();
                   configure(false);
                 }
               }}

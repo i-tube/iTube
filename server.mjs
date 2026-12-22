@@ -92,6 +92,7 @@ const authenticated = new Set(
     "playlist/get_add_to_playlist",
     "browse/edit_playlist",
     "feedback",
+    "get_transcript",
     "notification/get_notification_menu",
     "notification/get_unseen_count",
     "playlist/create",
