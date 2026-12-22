@@ -1,3 +1,4 @@
+import { NewPlaylist } from "./Playlists";
 import { useContext, useState, useEffect } from "react";
 import { Bookmark, Check, ListVideo } from "lucide-react";
 import { Context, Sheet } from "./library";
@@ -66,6 +67,7 @@ export function Save({
   return (
     <Sheet title="Save to" close={close}>
       <div className="list saveLists">
+        <NewPlaylist video={item} done={close} />
         <h2>YouTube</h2>
         {lists?.map(({ id, title, selected }) => (
           <button

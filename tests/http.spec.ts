@@ -207,10 +207,38 @@ test("new YouTube writes require credentials and reject arbitrary playlist edits
     "comment/perform_comment_action",
     "comment/create_comment_reply",
     "feedback",
+    "playlist/create",
+    "playlist/delete",
+    "notification/get_unseen_count",
+    "notification/get_notification_menu",
     "playlist/get_add_to_playlist",
     "browse/edit_playlist",
   ])
     expect((await send(path)).status()).toBe(403);
+  for (const [path, data] of [
+    ["playlist/create", { privacyStatus: "PUBLIC", title: "test" }],
+    [
+      "playlist/create",
+      { privacyStatus: "PRIVATE", title: "test", videoIds: ["bad"] },
+    ],
+    ["playlist/delete", { playlistId: "WL" }],
+    [
+      "browse/edit_playlist",
+      {
+        playlistId: "PLtest",
+        actions: [
+          {
+            action: "ACTION_MOVE_VIDEO_AFTER",
+            setVideoId: "same",
+            movedSetVideoIdPredecessor: "same",
+          },
+        ],
+      },
+    ],
+  ] as const)
+    expect(
+      (await send(path, { authorization: "Bearer test" }, data)).status(),
+    ).toBe(403);
   for (const target of [
     "invalid",
     { playlistId: "abcdefghijk" },

@@ -92,6 +92,10 @@ const authenticated = new Set(
     "playlist/get_add_to_playlist",
     "browse/edit_playlist",
     "feedback",
+    "notification/get_notification_menu",
+    "notification/get_unseen_count",
+    "playlist/create",
+    "playlist/delete",
   ].map((path) => "/youtubei/v1/" + path),
 );
 const allowed = new Map([
@@ -214,26 +218,85 @@ async function relay(req, res) {
     data.target = { videoId: id };
     body = JSON.stringify(data);
   }
-  if (u.pathname === "/youtubei/v1/browse/edit_playlist") {
+  if (
+    [
+      "/youtubei/v1/playlist/create",
+      "/youtubei/v1/playlist/delete",
+      "/youtubei/v1/browse/edit_playlist",
+    ].includes(u.pathname)
+  ) {
     let data;
     try {
       data = JSON.parse(body);
     } catch {
       return res.writeHead(400).end();
     }
-    const action = data?.actions?.[0];
-    if (
-      !/^[-\w]{2,100}$/.test(data?.playlistId || "") ||
-      !Array.isArray(data.actions) ||
-      data.actions.length !== 1 ||
-      !(
-        (action?.action === "ACTION_ADD_VIDEO" &&
-          /^[-\w]{11}$/.test(action.addedVideoId || "")) ||
-        (action?.action === "ACTION_REMOVE_VIDEO_BY_VIDEO_ID" &&
-          /^[-\w]{11}$/.test(action.removedVideoId || ""))
+    const id = data?.playlistId;
+    const custom = typeof id === "string" && /^PL[-\w]{2,98}$/.test(id);
+    const title = (t) =>
+      typeof t === "string" && t.trim().length > 0 && t.length <= 150;
+    const video = (v) => typeof v === "string" && /^[-\w]{11}$/.test(v);
+    const entry = (v) =>
+      typeof v === "string" && /^[a-zA-Z0-9_=-]{1,256}$/.test(v);
+    const reject = () => res.writeHead(403).end();
+    const context = data?.context;
+    if (u.pathname.endsWith("/create")) {
+      if (
+        !title(data?.title) ||
+        data.privacyStatus !== "PRIVATE" ||
+        (data.videoIds !== undefined &&
+          (!Array.isArray(data.videoIds) ||
+            data.videoIds.length !== 1 ||
+            !video(data.videoIds[0])))
       )
-    )
-      return res.writeHead(403).end();
+        return reject();
+      body = JSON.stringify({
+        context,
+        title: data.title,
+        privacyStatus: "PRIVATE",
+        videoIds: data.videoIds,
+      });
+    } else if (u.pathname.endsWith("/delete")) {
+      if (!custom) return reject();
+      body = JSON.stringify({ context, playlistId: id });
+    } else {
+      const a = data?.actions?.[0];
+      if (
+        typeof id !== "string" ||
+        !/^[-\w]{2,100}$/.test(id) ||
+        !Array.isArray(data.actions) ||
+        data.actions.length !== 1
+      )
+        return reject();
+      let action;
+      if (a?.action === "ACTION_ADD_VIDEO" && video(a.addedVideoId))
+        action = { action: a.action, addedVideoId: a.addedVideoId };
+      else if (
+        a?.action === "ACTION_REMOVE_VIDEO_BY_VIDEO_ID" &&
+        video(a.removedVideoId)
+      )
+        action = { action: a.action, removedVideoId: a.removedVideoId };
+      else if (
+        custom &&
+        a?.action === "ACTION_SET_PLAYLIST_NAME" &&
+        title(a.playlistName)
+      )
+        action = { action: a.action, playlistName: a.playlistName };
+      else if (
+        custom &&
+        a?.action === "ACTION_MOVE_VIDEO_AFTER" &&
+        entry(a.setVideoId) &&
+        entry(a.movedSetVideoIdPredecessor) &&
+        a.setVideoId !== a.movedSetVideoIdPredecessor
+      )
+        action = {
+          action: a.action,
+          setVideoId: a.setVideoId,
+          movedSetVideoIdPredecessor: a.movedSetVideoIdPredecessor,
+        };
+      else return reject();
+      body = JSON.stringify({ context, playlistId: id, actions: [action] });
+    }
   }
   const upstream = new Headers({
     "accept-language": "en-US",
