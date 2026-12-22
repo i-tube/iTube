@@ -1,3 +1,4 @@
+import { reportError } from "./diagnostics";
 import { chapters } from "./chapters";
 import { imageUrl, stackedAvatars, rememberLogo, type Logo } from "./logos";
 import { Innertube, Log } from "youtubei.js/web";
@@ -22,7 +23,7 @@ export function cancelFeed() {
 }
 // Retry only read-only playback lookups. A dropped connection to the origin
 // can otherwise hold the player until the edge returns 522 after about 19s.
-async function lookup(body: string, signal?: AbortSignal | null) {
+async function lookup(body: string, path: string, signal?: AbortSignal | null) {
   for (const timeout of [4000, 9000]) {
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -40,6 +41,7 @@ async function lookup(body: string, signal?: AbortSignal | null) {
       signal?.removeEventListener("abort", cancel);
     }
   }
+  reportError(path === "/sw.js_data" ? "lookup_session" : "lookup_player");
   throw Error("Playback lookup unavailable");
 }
 function relay(body: string, signal?: AbortSignal | null) {
@@ -87,7 +89,7 @@ export async function connect() {
         (url.pathname === "/sw.js_data" ||
           url.pathname === "/youtubei/v1/player")
       )
-        return lookup(body, init?.signal);
+        return lookup(body, url.pathname, init?.signal);
       const response = await relay(
         body,
         feed ? feedRequest?.signal : init?.signal,

@@ -93,7 +93,7 @@ When the app returns to the foreground, iTube checks whether playback advances. 
 
 A playback wait of eight seconds, a startup timeout of 30 seconds or a transient media failure can trigger a fresh stream lookup. A second failure requires manual retry until 20 seconds of healthy playback. When offline, the player waits for reconnection. A network change checks for progress before interrupting an active stream.
 
-Anonymous session setup and player lookups retry once after a connection failure, HTTP 408, a server error or four seconds without response headers. The second attempt waits up to nine seconds. Account writes are never retried by this mechanism. **Retry** after a playback error restores the current video position even if Safari has reset its playback clock.
+Anonymous session setup and player lookups retry once after a connection failure, HTTP 408, a server error or four seconds without response headers. The second attempt waits up to nine seconds. Account writes are never retried by this mechanism. If native on-demand video stalls after starting, iTube keeps the player attached while looking for a replacement. If playback resumes or you pause, the replacement is discarded. If the lookup fails or takes over 4.5 seconds, iTube tries the previous in-memory stream once at the saved position, provided it has no media error and is outside its expiry window. **Retry** after a playback error restores the current video position even if Safari has reset its playback clock.
 
 ## Playback diagnostics
 

@@ -4922,3 +4922,55 @@ test.describe("playback resilience", () => {
     });
   }
 });
+test.describe("native stream recovery", () => {
+  test.use({ serviceWorkers: "block" });
+  for (const mode of ["unreachable", "slow", "resumed", "paused"])
+    test("stalled HLS with " + mode + " relay or player", async ({ page }) => {
+      await page.clock.install();
+      const { tick } = await fixture(page, "Off");
+      const video = page.locator("video");
+      await tick(64);
+      let attempts = 0;
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      await page.route("**/relay", async (r) => {
+        const { url } = r.request().postDataJSON();
+        if (!url.includes("sw.js_data")) return r.fallback();
+        attempts++;
+        if (mode === "unreachable") return r.fulfill({ status: 522 });
+        await gate;
+        return r.fallback();
+      });
+      await video.evaluate((v) => {
+        const load = v.load.bind(v);
+        v.dataset.resets = "0";
+        v.load = () => {
+          v.dataset.resets = String(Number(v.dataset.resets) + 1);
+          v.currentTime = 0;
+          load();
+        };
+      });
+      try {
+        await video.dispatchEvent("waiting");
+        await page.clock.fastForward(8100);
+        await expect.poll(() => attempts).toBeGreaterThan(0);
+        if (mode !== "unreachable")
+          await expect(video).toHaveAttribute("data-resets", "0");
+        if (mode === "resumed" || mode === "paused") {
+          await video.dispatchEvent(mode === "resumed" ? "playing" : "pause");
+          await tick(65);
+          await page.clock.fastForward(5000);
+          await expect(video).toHaveAttribute("data-resets", "0");
+          await expect(video).toHaveJSProperty("currentTime", 65);
+        } else {
+          if (mode === "slow") await page.clock.fastForward(4600);
+          await expect(video).toHaveAttribute("data-resets", "1");
+          await video.dispatchEvent("loadedmetadata");
+          await expect(video).toHaveJSProperty("currentTime", 64);
+        }
+        await expect(page.locator(".failure")).toHaveCount(0);
+      } finally {
+        release();
+      }
+    });
+});

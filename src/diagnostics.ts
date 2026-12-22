@@ -1,4 +1,4 @@
-import { version } from "../package.json";
+import pkg from "../package.json" with { type: "json" };
 import { codes, validReport } from "../reports.mjs";
 
 type Code = keyof typeof codes;
@@ -37,7 +37,7 @@ export function reportError(
     last.set(code, now);
     const body = {
       consent: true,
-      version,
+      version: pkg.version,
       code,
       standalone:
         matchMedia("(display-mode: standalone)").matches ||
@@ -155,12 +155,14 @@ function parseEntry(raw: string) {
     return null;
   }
 }
-window.addEventListener("online", flush);
-window.addEventListener("pageshow", flush);
-window.addEventListener("storage", (e) => {
-  if (e.key === key && !reportingEnabled()) stop();
-});
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) void flush();
-});
-void flush();
+if (typeof window !== "undefined") {
+  window.addEventListener("online", flush);
+  window.addEventListener("pageshow", flush);
+  window.addEventListener("storage", (e) => {
+    if (e.key === key && !reportingEnabled()) stop();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) void flush();
+  });
+  void flush();
+}

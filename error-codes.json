@@ -11,6 +11,8 @@
   "history_playback": "Watch history registration failed",
   "history_watchtime": "Watch time update failed",
   "history": "Progress sync failed",
+  "lookup_session": "Session request exhausted its transport retries",
+  "lookup_player": "Player request exhausted its transport retries",
   "resolve": "Stream lookup failed",
   "play": "Playback start failed",
   "media": "Media element error",
