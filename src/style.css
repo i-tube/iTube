@@ -3722,6 +3722,8 @@ video[data-cc-bg]::cue {
   border-radius: 14px;
 }
 .transcript time {
+  white-space: nowrap;
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
   color: light-dark(#055cb5, #88c6ff);
 }
