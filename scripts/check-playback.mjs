@@ -7,7 +7,7 @@ const browser = await { chromium, webkit }[name].launch({
 let phase = "launch",
   availability = "unknown",
   lookups = 0,
-  denials = 0,
+  http403Responses = 0,
   media = false,
   relayed = false;
 try {
@@ -17,6 +17,24 @@ try {
   });
   page.setDefaultTimeout(25000);
   await page.addInitScript(() => {
+    window.media403Errors = 0;
+    // Detached audio elements do not bubble error events to the document.
+    const m = HTMLMediaElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(m, "src");
+    const observed = new WeakSet();
+    Object.defineProperty(m, "src", {
+      ...desc,
+      set(value) {
+        if (!observed.has(this)) {
+          observed.add(this);
+          this.addEventListener("error", () => {
+            if (/\b403\b/.test(this.error?.message ?? ""))
+              window.media403Errors++;
+          });
+        }
+        desc.set.call(this, value);
+      },
+    });
     for (const name of ["previews", "prepare"])
       localStorage.setItem("itube:profile:guest:" + name, "false");
   });
@@ -69,7 +87,7 @@ try {
       r.status() === 403 &&
       new URL(r.url()).hostname.endsWith(".googlevideo.com")
     )
-      denials++;
+      http403Responses++;
   });
   await page.goto(process.env.APP || "http://127.0.0.1:4225/");
   phase = "guest home";
@@ -99,6 +117,17 @@ try {
   console.error(name, "failed at", phase);
   process.exitCode = 1;
 } finally {
-  console.log({ availability, lookups, media, denials });
+  const media403Errors = await browser
+    .contexts()[0]
+    ?.pages()[0]
+    ?.evaluate(() => window.media403Errors)
+    .catch(() => undefined);
+  console.log({
+    availability,
+    lookups,
+    media,
+    http403Responses,
+    media403Errors,
+  });
   await browser.close();
 }

@@ -7,6 +7,7 @@ for (const mode of [
   "native",
   "combined",
   "adaptive",
+  "video rejection",
   "recover",
   "denied",
 ]) {
@@ -122,7 +123,7 @@ for (const mode of [
         height: 720,
         qualityLabel: "720p",
         mimeType: 'video/mp4; codecs="avc1.4D401F"',
-        url: cdn + "video",
+        url: cdn + "video" + (lookups > 1 ? lookups : ""),
       };
       return r.fulfill({
         json: {
@@ -169,6 +170,28 @@ for (const mode of [
               : "video"),
     );
     expect(grants[0]).toBe(signed);
+    if (mode === "video rejection") {
+      for (const src of ["video2", "webm3"]) {
+        await video.evaluate((v: HTMLVideoElement) => {
+          v.currentTime = 41;
+          v.dispatchEvent(new Event("timeupdate"));
+          Object.defineProperty(v, "error", {
+            configurable: true,
+            value: { code: 4, message: "Received 403 HTTP error code" },
+          });
+          v.dispatchEvent(new Event("error"));
+          Reflect.deleteProperty(v, "error");
+        });
+        await expect(video).toHaveAttribute("data-src", cdn + src);
+        await expect(video).toHaveJSProperty("currentTime", 41);
+        await expect(video).toHaveJSProperty("paused", false);
+      }
+      expect(lookups).toBe(3);
+      expect(
+        await page.evaluate(() => localStorage.getItem("itube:formatHealth")),
+      ).toBeNull();
+      return;
+    }
     if (mode === "recover" || mode === "denied") {
       for (
         let attempt = 1;

@@ -192,7 +192,13 @@ export function Player({
   // WebKit can reset currentTime before dispatching error. The player is keyed by video ID.
   const checkpoint = useRef<number | undefined>(undefined);
   const retryAt = useRef<
-    | { time?: number; paused: boolean; replacement?: Stream; delay?: number }
+    | {
+        time?: number;
+        paused: boolean;
+        replacement?: Stream;
+        delay?: number;
+        rejectedFormat?: string;
+      }
     | undefined
   >(undefined);
   const recoveries = useRef(0);
@@ -562,9 +568,11 @@ export function Player({
       failed = false;
       retryAllowed.current = true;
     }
+    let rejectedFormat: string | undefined;
     function restart(replacement?: Stream, delay = 0) {
       retryAt.current = {
         delay,
+        rejectedFormat,
         replacement,
         time: position() || checkpoint.current,
         paused:
@@ -680,6 +688,8 @@ export function Player({
         // Treat video, audio and play() errors from one source as a
         // single incident. Always ask for fresh metadata after dropping it.
         if (directFailure && navigator.onLine && mediaRefreshes.current < 2) {
+          if (!companion && !listening)
+            rejectedFormat = activeStream?.file?.selected.format;
           const delay = mediaRefreshes.current++ === 0 ? 350 : 1500;
           return recover(false, delay);
         }
@@ -1038,10 +1048,23 @@ export function Player({
       const reused = warm.current;
       metrics.startFrames(screen.current!);
       warm.current = undefined;
-      const stream =
+      let stream =
         reused?.stream ??
         retryState?.replacement ??
         (resume && source ? source : await streamFor(id, !!retryState));
+      // Use only URLs from the fresh lookup. A CDN refusal is not a
+      // persistent codec preference and an audio error should not swap video.
+      const file = stream.file;
+      if (
+        file?.alternate &&
+        file.selected.format === retryState?.rejectedFormat
+      ) {
+        stream = {
+          ...stream,
+          url: file.alternate.url,
+          file: { ...file, selected: file.alternate, alternate: file.selected },
+        };
+      }
       const { url, language, audioURL } = stream;
       if (!alive) return;
       if (metrics.apiMs === undefined) {
