@@ -5,6 +5,7 @@ const browser = await { chromium, webkit }[name].launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
 });
 let phase = "launch",
+  availability = "unknown",
   lookups = 0,
   denials = 0,
   media = false,
@@ -32,7 +33,38 @@ try {
       if (new URL(url).pathname.endsWith("/player")) lookups++;
     }
   });
-  page.on("response", (r) => {
+  page.on("response", async (r) => {
+    const req = r.request();
+    if (
+      new URL(r.url()).pathname === "/relay" &&
+      req.method() === "POST" &&
+      new URL(req.postDataJSON().url).pathname.endsWith("/player")
+    ) {
+      try {
+        const data = await r.json();
+        const status = data?.playabilityStatus?.status;
+        availability = [
+          "OK",
+          "LOGIN_REQUIRED",
+          "UNPLAYABLE",
+          "ERROR",
+          "AGE_CHECK_REQUIRED",
+        ].includes(status)
+          ? status
+          : "unknown";
+        if (
+          availability === "OK" &&
+          !(
+            data.streamingData?.adaptiveFormats?.length ||
+            data.streamingData?.formats?.length ||
+            data.streamingData?.hlsManifestUrl
+          )
+        )
+          availability = "NO_STREAMS";
+      } catch {
+        availability = "lookup HTTP " + r.status();
+      }
+    }
     if (
       r.status() === 403 &&
       new URL(r.url()).hostname.endsWith(".googlevideo.com")
@@ -67,6 +99,6 @@ try {
   console.error(name, "failed at", phase);
   process.exitCode = 1;
 } finally {
-  console.log({ lookups, denials });
+  console.log({ availability, lookups, media, denials });
   await browser.close();
 }
