@@ -1,3 +1,4 @@
+import { cdnUrl, selectFile } from "./directMedia";
 import { markGuest, isGuest } from "./guest";
 import { reportError } from "./diagnostics";
 import { chapters } from "./chapters";
@@ -709,7 +710,8 @@ export async function watch(yt: Client, id: string) {
     comments:
       sorts[0]?.token ||
       (field(data, "reloadContinuationData")?.continuation as
-        string | undefined),
+        | string
+        | undefined),
     related: videos(data).filter((x) => x.id !== id),
   };
 }
@@ -763,9 +765,18 @@ export async function comments(yt: Client, token: string) {
 }
 export async function direct(yt: Client, id: string) {
   const info = await yt.getBasicInfo(id, { client: "VISIONOS" });
-  const url = new URL(info.streaming_data?.hls_manifest_url || "");
-  if (url.protocol !== "https:" || !url.hostname.endsWith(".googlevideo.com"))
-    throw Error();
+  const manifest = cdnUrl(info.streaming_data?.hls_manifest_url);
+  const file = info.basic_info.is_live
+    ? undefined
+    : selectFile(
+        [
+          ...(info.streaming_data?.adaptive_formats ?? []),
+          ...(info.streaming_data?.formats ?? []),
+        ],
+        manifest,
+      );
+  const url = file?.selected.url ?? manifest;
+  if (!url) throw Error("No playable stream");
   const track = info.streaming_data?.adaptive_formats?.find(
     (f) => f.has_audio && f.is_original && f.audio_track,
   );
@@ -801,7 +812,8 @@ export async function direct(yt: Client, id: string) {
     )
     .at(-1);
   return {
-    url: url.href,
+    url,
+    file,
     language,
     audioURL,
     board: board?.type === "vod" ? board : undefined,

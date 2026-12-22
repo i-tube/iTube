@@ -306,7 +306,9 @@ function prepareShort(id: string) {
     .then(async (stream) => {
       const deadline = streamDeadline(stream.url);
       const valid = () => active && allowMedia() && deadline > Date.now();
-      if (!valid()) return;
+      // A file preload can fetch an entire adjacent Short. Keep just its
+      // resolved URLs so it cannot starve the playing video and audio.
+      if (!valid() || stream.file) return;
       const el = document.createElement("video");
       el.muted = true;
       el.playsInline = true;

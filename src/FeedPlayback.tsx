@@ -1,3 +1,4 @@
+import { pairAudio } from "./directMedia";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Pause, Play, Volume2, VolumeX, Captions } from "lucide-react";
 import { offer } from "./handoff";
@@ -328,7 +329,20 @@ export function FeedPlayback({
       const { url, language } = stream;
       if (signal.aborted || !canLoadAhead()) return fallback();
       const audio = audioController({ current: null }, () => {}, language);
-      if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      if (stream.file) {
+        video.src = url;
+        if (!stream.file.selected.combined) {
+          const track = stream.file.tracks[0];
+          const attach = () => {
+            if (!video.muted) {
+              video.removeEventListener("volumechange", attach);
+              pairAudio(video, track.url, signal, fallback);
+            }
+          };
+          video.addEventListener("volumechange", attach, { signal });
+          attach();
+        }
+      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
         audio.native(video, signal);
         video.src = url;
       } else {

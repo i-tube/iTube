@@ -1,3 +1,4 @@
+import { pairAudio } from "./directMedia";
 import { isGuest } from "./guest";
 import { snapshot as localList, saveSnapshot } from "./session";
 import { Transcript, useCaptions } from "./Captions";
@@ -436,7 +437,15 @@ export function Player({
           if (alive && !document.hidden && (!started || !video.paused))
             broken("timeout");
         },
-        started ? 8000 : listening ? 10000 : 30000,
+        // A range seek may need a new CDN connection and a fresh buffer.
+        // Reopening too early restarts that work from scratch.
+        started
+          ? activeStream?.file && !listening
+            ? 20000
+            : 8000
+          : listening
+            ? 10000
+            : 30000,
       );
     }
     guard();
@@ -611,6 +620,7 @@ export function Player({
     }
     function broken(
       code: "media" | "timeout" | "hls" | "play" | "resolve" = "media",
+      companionFailed = false,
     ) {
       clearTimeout(watchdog);
       if (alive && !refreshing) {
@@ -624,6 +634,7 @@ export function Player({
         failed = true;
         if (suspended || document.hidden) return;
         const transient =
+          companionFailed ||
           code === "timeout" ||
           code === "hls" ||
           (code === "media" && [2, 4].includes(video.error?.code || 0));
@@ -957,7 +968,11 @@ export function Player({
         frozenSince = performance.now();
         return;
       }
-      if (performance.now() - frozenSince >= 9000) broken("timeout");
+      if (
+        performance.now() - frozenSince >=
+        (activeStream?.file && !listening ? 20000 : 9000)
+      )
+        broken("timeout");
     }, 3000);
     async function start() {
       const reused = warm.current;
@@ -990,6 +1005,32 @@ export function Player({
         if (!audioURL)
           return returnToVideo("No direct audio track. Returning to video.");
         video.src = audioURL;
+      } else if (stream.file) {
+        const { selected, variants, tracks: available } = stream.file;
+        engine = selected.combined ? "Direct file" : "Direct tracks";
+        if (!reused) video.src = url;
+        if (!selected.combined) {
+          const select = pairAudio(
+            video,
+            available[0].url,
+            controller.signal,
+            () => {
+              // Refresh the pair once if the audio URL fails independently.
+              broken("media", true);
+              if (!refreshing) video.pause();
+            },
+          );
+          tracks.direct(available, (i) => select(available[i].url));
+        }
+        choose(qualityPreference());
+        qualityMenu({
+          heights: variants.map((v) => v.height),
+          select() {
+            if (!alive) return;
+            retryAt.current = { time: position(), paused: video.paused };
+            again((n) => n + 1);
+          },
+        });
       } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
         tracks.native(screen.current!, controller.signal);
         if (!reused) video.src = url;
@@ -1238,7 +1279,8 @@ export function Player({
     };
   });
   const air = media.current as
-    (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void }) | null;
+    | (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void })
+    | null;
   const next = queued || details?.related[0];
   useNextLookup(
     media,

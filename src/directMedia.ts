@@ -1,0 +1,211 @@
+import { qualityPreference } from "./quality";
+
+type Format = {
+  url?: string;
+  mime_type: string;
+  has_audio: boolean;
+  has_video: boolean;
+  bitrate: number;
+  width?: number;
+  height?: number;
+  is_original?: boolean;
+  is_drc?: boolean;
+  language?: string | null;
+  audio_track?: { display_name: string; id: string; audio_is_default: boolean };
+};
+export function cdnUrl(value?: string) {
+  if (!value) return;
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      url.hostname.endsWith(".googlevideo.com")
+    )
+      return url.href;
+  } catch {
+    /* Ignore malformed optional formats. */
+  }
+}
+
+export function selectFile(formats: Format[], manifest?: string) {
+  const probe = document.createElement("video");
+  const hls = probe.canPlayType("application/vnd.apple.mpegurl");
+  // Chromium can answer "maybe" yet fail to demux YouTube HLS. Keep
+  // Apple's native path for Safari, Home Screen and embedded WebKit.
+  if (
+    manifest &&
+    (hls === "probably" ||
+      (hls &&
+        (navigator.vendor === "Apple Computer, Inc." ||
+          "webkitSetPresentationMode" in probe)))
+  )
+    return;
+  const playable = formats.filter(
+    (f) => cdnUrl(f.url) && probe.canPlayType(f.mime_type),
+  );
+  const audio = playable
+    .filter((f) => f.has_audio && !f.has_video)
+    .sort(
+      (a, b) =>
+        Number(!!b.is_original) - Number(!!a.is_original) ||
+        Number(!!a.is_drc) - Number(!!b.is_drc) ||
+        Number(!!b.audio_track?.audio_is_default) -
+          Number(!!a.audio_track?.audio_is_default) ||
+        Number(b.mime_type.startsWith("audio/mp4")) -
+          Number(a.mime_type.startsWith("audio/mp4")) ||
+        b.bitrate - a.bitrate,
+    );
+  const tracks = audio
+    .map((f) => ({
+      name: f.audio_track?.display_name || f.language || "Audio",
+      language: f.language || f.audio_track?.id?.split(".")[0] || "",
+      url: f.url!,
+    }))
+    .filter(
+      (t, i, all) =>
+        all.findIndex((x) => x.language === t.language && x.name === t.name) ===
+        i,
+    );
+  // On WebKitGTK/WPE without native HLS, WebM can begin playing
+  // progressively where the MP4 pipeline waits for most of a Short.
+  const preferWebM =
+    !hls && probe.canPlayType('video/webm; codecs="vp9"') === "probably";
+  const variants = playable
+    .filter(
+      (f) =>
+        f.has_video &&
+        (f.has_audio ? tracks.length < 2 : tracks.length > 0) &&
+        f.height &&
+        f.width,
+    )
+    .map((f) => ({
+      height: Math.min(f.height!, f.width!),
+      url: f.url!,
+      combined: f.has_audio,
+      preferred: preferWebM
+        ? f.mime_type.includes("vp9")
+        : f.mime_type.includes("avc1"),
+    }))
+    .sort(
+      (a, b) =>
+        a.height - b.height ||
+        Number(b.combined) - Number(a.combined) ||
+        Number(b.preferred) - Number(a.preferred),
+    )
+    .filter((f, i, all) => !i || f.height !== all[i - 1].height);
+  if (!variants.length) return;
+  const pref = qualityPreference();
+  const limit =
+    pref === "high" ? 1080 : pref === "save" ? 480 : Number(pref) || 720;
+  const selected =
+    variants.filter((f) => f.height <= limit).at(-1) ?? variants[0];
+  return { variants, selected, tracks };
+}
+
+// Native media elements can read the CDN directly without exposing bytes
+// to scripts. The visible video remains the clock and owns all user controls.
+export function pairAudio(
+  video: HTMLMediaElement,
+  url: string,
+  signal: AbortSignal,
+  fail: () => void,
+) {
+  const audio = new Audio();
+  const opts = { signal };
+  let active = false;
+  let generation = 0;
+  let lastTime = video.currentTime;
+  function volume() {
+    audio.muted = video.muted;
+    audio.volume = video.volume;
+  }
+  function pause() {
+    generation++;
+    active = false;
+    audio.pause();
+  }
+  function sync() {
+    if (signal.aborted || audio.readyState < 1) return;
+    const drift = video.currentTime - audio.currentTime;
+    if (Math.abs(drift) > 0.16) audio.currentTime = video.currentTime;
+    const rate = video.playbackRate;
+    audio.playbackRate =
+      rate *
+      (Math.abs(drift) > 0.055 && Math.abs(drift) <= 0.16
+        ? 1 + Math.sign(drift) * 0.04
+        : 1);
+  }
+  function play() {
+    if (
+      active ||
+      signal.aborted ||
+      video.paused ||
+      video.seeking ||
+      video.ended
+    )
+      return;
+    active = true;
+    volume();
+    sync();
+    const attempt = generation;
+    void audio.play().catch((e) => {
+      if (
+        attempt !== generation ||
+        !active ||
+        signal.aborted ||
+        e.name === "AbortError"
+      )
+        return;
+      if (e.name === "NotAllowedError") video.pause();
+      else fail();
+    });
+  }
+  for (const name of ["pause", "waiting", "seeking", "ended", "emptied"])
+    video.addEventListener(name, pause, opts);
+  video.addEventListener("playing", play, opts);
+  video.addEventListener(
+    "seeked",
+    () => {
+      lastTime = video.currentTime;
+      if (video.readyState >= 3) play();
+    },
+    opts,
+  );
+  video.addEventListener("volumechange", volume, opts);
+  video.addEventListener("ratechange", () => sync(), opts);
+  video.addEventListener(
+    "timeupdate",
+    () => {
+      if (active && !audio.seeking) sync();
+      // WebKit can resume its clock at HAVE_CURRENT_DATA after seeking
+      // without another playing event. Never infer progress from a seek.
+      else if (!active && video.currentTime > lastTime && video.readyState >= 2)
+        play();
+      lastTime = video.currentTime;
+    },
+    opts,
+  );
+  audio.addEventListener("loadedmetadata", () => sync(), opts);
+  audio.addEventListener("error", fail, opts);
+  signal.addEventListener(
+    "abort",
+    () => {
+      pause();
+      audio.removeAttribute("src");
+      audio.load();
+    },
+    { once: true },
+  );
+  function select(src: string) {
+    pause();
+    volume();
+    audio.preload = "auto";
+    audio.src = src;
+    if (video.readyState >= 3) play();
+  }
+  select(url);
+  return select;
+}
