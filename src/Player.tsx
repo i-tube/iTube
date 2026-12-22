@@ -90,12 +90,12 @@ type Props = {
   sleep: number;
   setSleep: (deadline: number) => void;
   queued?: Video;
-  advance: (listen: boolean) => void;
+  advance: (listen: boolean, target?: Video) => void;
   showQueue: () => void;
   firstShort: boolean;
   selectedAt: number;
   previewTime?: number;
-  previousVideo?: () => void;
+  previousVideo?: (listen: boolean) => void;
   previousShort?: Video;
   nextShort?: Video;
   startListening: boolean;
@@ -270,7 +270,11 @@ export function Player({
   const [error, fail] = useState("");
   const [status, say] = useState<"loading" | "Play" | "">("loading");
   const [retry, again] = useState(0);
-  const pip = usePip(screen, retry, notify);
+  const pip = usePip(screen, retry, () => {
+    notify("Picture in Picture unavailable. Try opening iTube in Safari.");
+    if (!document.hidden && !mini && !item.short && source?.audioURL)
+      show("Playback");
+  });
   useEffect(() => {
     if (!listening) return;
     const session = (
@@ -696,7 +700,7 @@ export function Player({
       waiting = false;
       metrics.stopWaiting();
       clearTimeout(watchdog);
-      if (!document.hidden && !suspended && !video.error) {
+      if (!video.error && (!suspended || video.readyState >= 2)) {
         wasPaused = true;
         clearTimeout(foregroundCheck);
       }
@@ -746,6 +750,7 @@ export function Player({
         savePosition();
       }
     });
+    let hadResource = false;
     function background() {
       if (pendingReplacement !== undefined) {
         cancelReplacement();
@@ -753,6 +758,7 @@ export function Player({
       }
       if (suspended) return;
       metrics.stopWaiting();
+      hadResource = video.readyState >= 1;
       suspended = true;
       resuming = false;
       clearTimeout(watchdog);
@@ -793,6 +799,19 @@ export function Player({
       suspended = false;
       if (video.ended) return;
       resuming = true;
+      // WebKit can evict a suspended media resource without an error event.
+      // Preserve a deliberate pause, including a lock-screen pause.
+      if (
+        hadResource &&
+        video.readyState === 0 &&
+        video.networkState === HTMLMediaElement.NETWORK_EMPTY &&
+        !video.currentSrc &&
+        !video.srcObject &&
+        !hls &&
+        activeStream
+      ) {
+        return recover();
+      }
       if (failed || video.error) return recover(!video.error);
       pause(video.paused);
       if (video.paused && (started || resume?.paused || retryState?.paused)) {
@@ -962,7 +981,9 @@ export function Player({
         return;
       }
       try {
-        await video.play();
+        // A playing preview already has a decoded frame. Avoid waiting for a
+        // redundant play promise, but restart if WebKit paused it on transfer.
+        if (!reused || video.paused || video.readyState < 3) await video.play();
         if (alive && reused && !started && !video.paused) playing();
       } catch (e) {
         if (!alive || refreshing || failed) return;
@@ -1068,7 +1089,8 @@ export function Player({
     el.hidden = listening;
     el.loop = !!item.short && sleep !== -1;
     el.muted = muted;
-    if (el.getAttribute("poster") !== poster) el.poster = poster;
+    if (el.readyState < 2 && el.getAttribute("poster") !== poster)
+      el.poster = poster;
     el.onvolumechange = () => mute(el.muted);
     el.onended = ended;
     el.ontimeupdate = () => {
@@ -1092,9 +1114,22 @@ export function Player({
   const skipNext = queued
     ? () => advance(listening)
     : next
-      ? () => play(next)
+      ? () => (listening && !next.short ? advance(true, next) : play(next))
       : undefined;
-  useRemote(media, item.short ? () => stepShort(1) : skipNext);
+  useRemote(
+    media,
+    item.short ? () => stepShort(1) : skipNext,
+    item.short
+      ? previousShort
+        ? () => stepShort(-1)
+        : undefined
+      : previousVideo
+        ? () => previousVideo(listening)
+        : undefined,
+    !listening && !item.short && pip.supported && !pip.active
+      ? pip.toggle
+      : undefined,
+  );
   const [minutesLeft, remaining] = useState(0);
   useEffect(() => {
     if (sleep <= 0) return;
@@ -1126,7 +1161,7 @@ export function Player({
     }
     if (item.short) return;
     if (queued) advance(listening);
-    else if (autoplay && next && !mini && !document.hidden) play(next);
+    else if (autoplay && next && !mini && !document.hidden) skipNext?.();
   }
   useEffect(() => {
     const video = media.current!;
@@ -1558,7 +1593,7 @@ export function Player({
                     <button
                       aria-label="Previous video"
                       disabled={!previousVideo}
-                      onClick={previousVideo}
+                      onClick={() => previousVideo?.(listening)}
                     >
                       <SkipBack fill="white" />
                     </button>
@@ -1888,6 +1923,19 @@ export function Player({
                     <button disabled={pip.active} onClick={switchMode}>
                       {listening ? <VideoIcon /> : <Headphones />}
                       {listening ? "Return to video" : "Listen in background"}
+                    </button>
+                  )}
+                  {pip.supported && !listening && (
+                    <button
+                      onClick={() => {
+                        show("");
+                        void pip.toggle();
+                      }}
+                    >
+                      <PictureInPicture2 />
+                      {pip.active
+                        ? "Exit Picture in Picture"
+                        : "Start Picture in Picture"}
                     </button>
                   )}
                   {!pip.supported && !listening && (

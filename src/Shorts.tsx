@@ -83,6 +83,7 @@ function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
     <div ref={ref} className="clip">
       <button
         className="clipOpen"
+        data-short-id={v.id}
         onPointerUp={(e) => {
           if (e.isPrimary && e.button === 0) prepareSelection(v.id);
         }}

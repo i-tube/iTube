@@ -4974,3 +4974,153 @@ test.describe("native stream recovery", () => {
       }
     });
 });
+
+test("settled Shorts grid transfers its first silent preload without a second lookup", async ({
+  page,
+}) => {
+  const ids = lookups(page);
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("/reel_watch_sequence"))
+      return r.fallback();
+    return r.fulfill({
+      json: {
+        entries: ["short000001", "short000002"].map((videoId) => ({
+          command: { reelWatchEndpoint: { videoId } },
+        })),
+      },
+    });
+  });
+  await page.evaluate(() => {
+    const create = document.createElement.bind(document);
+    document.createElement = ((name: string, ...args: any[]) => {
+      const el = create(name, ...args);
+      if (name === "video") (window as any).preparedClip = el;
+      return el;
+    }) as typeof document.createElement;
+  });
+  await page.getByRole("button", { name: "Shorts", exact: true }).click();
+  const tile = page.locator(".clipOpen").first();
+  await expect(tile).toBeVisible();
+  await page.waitForFunction(
+    () => {
+      const v = (window as any).preparedClip;
+      return v && !v.isConnected && v.muted && v.dataset.stream;
+    },
+    null,
+    { timeout: 4000 },
+  );
+  const prepared = await page.evaluateHandle(
+    () => (window as any).preparedClip,
+  );
+  expect(ids.filter((x) => x.startsWith("short"))).toEqual(["short000001"]);
+  await tile.click();
+  await expect(page.locator(".reel video")).toHaveJSProperty("muted", false);
+  expect(
+    await prepared.evaluate((v) => v === document.querySelector(".reel video")),
+  ).toBe(true);
+  expect(ids.filter((x) => x === "short000001")).toHaveLength(1);
+});
+
+test("system PiP refusal offers audio without interrupting playback and resyncs position on return", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(HTMLVideoElement.prototype, {
+      webkitSupportsPresentationMode: () => true,
+      webkitSetPresentationMode: () => {},
+    });
+    Object.defineProperty(navigator, "mediaSession", {
+      value: {
+        setActionHandler(name: string, fn: Function) {
+          Reflect.set(window, "remote" + name, fn);
+        },
+        setPositionState(state?: MediaPositionState) {
+          Reflect.set(window, "lastPosition", state?.position);
+        },
+      },
+    });
+  });
+  const { tick } = await fixture(page, "Off");
+  await tick(37);
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  expect(await page.evaluate(() => Reflect.get(window, "lastPosition"))).toBe(
+    37,
+  );
+  await page.evaluate(() =>
+    Reflect.get(window, "remoteenterpictureinpicture")(),
+  );
+  await expect(page.getByText("Listen in background")).toBeVisible();
+  await expect(page.locator(".watch video")).toHaveJSProperty(
+    "currentTime",
+    37,
+  );
+  await page.getByText("Listen in background").click();
+  await expect(page.locator("audio")).toHaveAttribute(
+    "data-stream",
+    /audio.m4a/,
+  );
+  expect(
+    await page.evaluate(() =>
+      Reflect.get(window, "remoteenterpictureinpicture"),
+    ),
+  ).toBeNull();
+});
+
+test("silent media eviction restores the playback checkpoint on app return", async ({
+  page,
+}) => {
+  const ids = lookups(page);
+  const { tick } = await fixture(page, "Off");
+  await tick(42);
+  await page.locator(".watch video").evaluate((v: HTMLVideoElement) => {
+    Object.defineProperty(v, "readyState", { value: 4, configurable: true });
+    window.dispatchEvent(new Event("pagehide"));
+    Object.defineProperty(v, "readyState", { value: 0, configurable: true });
+    v.currentTime = 0;
+    window.dispatchEvent(new Event("pageshow"));
+  });
+  await expect.poll(() => ids.length).toBe(2);
+  await expect
+    .poll(async () => {
+      await page.locator(".watch video").dispatchEvent("loadedmetadata");
+      return page.locator(".watch video").getAttribute("data-time");
+    })
+    .toBe("42");
+});
+
+test("remote track changes keep audio mode and only expose previous when available", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaSession", {
+      value: {
+        setActionHandler(name: string, fn: Function) {
+          Reflect.set(window, "remote" + name, fn);
+        },
+      },
+    });
+  });
+  await fixture(page, "Off");
+  await page.getByLabel("Playback settings").click();
+  await page.getByText("Listen in background").click();
+  const audio = page.locator("audio");
+  await expect(audio).toHaveAttribute("data-stream", /audio.m4a/);
+  const remote = (name: string) =>
+    page.evaluate((name) => Reflect.get(window, "remote" + name)(), name);
+  await page.waitForFunction(
+    () => Reflect.get(window, "remotenexttrack") instanceof Function,
+  );
+  await remote("nexttrack");
+  await page.waitForFunction(
+    () => Reflect.get(window, "remoteprevioustrack") instanceof Function,
+    null,
+    { timeout: 4000 },
+  );
+  await expect(audio).toHaveAttribute("data-stream", /audio.m4a/);
+  await remote("previoustrack");
+  await expect
+    .poll(() => page.evaluate(() => Reflect.get(window, "remoteprevioustrack")))
+    .toBeNull();
+  await expect(audio).toHaveAttribute("data-stream", /audio.m4a/);
+});

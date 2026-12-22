@@ -1,5 +1,5 @@
 import { networkProfile, qualityOptions, qualityPreference } from "./quality";
-import { offer, type WarmVideo } from "./handoff";
+import { hasOffer, offer, type WarmVideo } from "./handoff";
 import { thumbnails } from "./thumbnails";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { connect, direct } from "./browser";
@@ -13,11 +13,12 @@ type MediaRef = RefObject<HTMLMediaElement | null>;
 export function usePip(
   ref: RefObject<HTMLVideoElement | null>,
   retry: number,
-  notify: (message: string) => void,
+  unavailable: () => void,
 ) {
   const [supported, set] = useState(false),
     [active, change] = useState(false);
   const timer = useRef(0);
+  const attempt = useRef(0);
   useEffect(() => {
     const v = ref.current! as SafariVideo;
     const controller = new AbortController();
@@ -49,17 +50,26 @@ export function usePip(
       "leavepictureinpicture",
     ])
       v.addEventListener(name, check, { signal: controller.signal });
+    window.addEventListener("pageshow", check, { signal: controller.signal });
+    document.addEventListener("visibilitychange", check, {
+      signal: controller.signal,
+    });
     check();
     return () => {
+      attempt.current++;
       controller.abort();
       clearTimeout(timer.current);
     };
   }, [ref, retry]);
   async function toggle() {
     const v = ref.current as SafariVideo;
+    const token = ++attempt.current;
+    clearTimeout(timer.current);
     const fallback = () => {
+      if (token !== attempt.current) return;
+      attempt.current++;
       clearTimeout(timer.current);
-      notify("Picture in Picture unavailable. Try opening iTube in Safari.");
+      unavailable();
     };
     try {
       if (document.pictureInPictureElement === v)
@@ -85,7 +95,18 @@ export function usePip(
   return { supported, active, toggle };
 }
 
-export function useRemote(media: MediaRef, next: (() => void) | undefined) {
+export function useRemote(
+  media: MediaRef,
+  next?: () => void,
+  previous?: () => void,
+  enterPip?: () => void,
+) {
+  const back = useRef(previous);
+  back.current = previous;
+  const pip = useRef(enterPip);
+  pip.current = enterPip;
+  const hasPrevious = !!previous,
+    hasPip = !!enterPip;
   const advance = useRef(next);
   advance.current = next;
   const hasNext = !!next;
@@ -113,6 +134,11 @@ export function useRemote(media: MediaRef, next: (() => void) | undefined) {
     bind("seekforward", (e) => seek(el.currentTime + (e.seekOffset ?? 10)));
     bind("seekbackward", (e) => seek(el.currentTime - (e.seekOffset ?? 10)));
     if (hasNext) bind("nexttrack", () => advance.current?.());
+    if (hasPrevious) bind("previoustrack", () => back.current?.());
+    if (hasPip)
+      bind("enterpictureinpicture" as MediaSessionAction, () =>
+        pip.current?.(),
+      );
     function sync() {
       try {
         session.playbackState = el.paused ? "paused" : "playing";
@@ -132,8 +158,16 @@ export function useRemote(media: MediaRef, next: (() => void) | undefined) {
       "seeked",
       "ratechange",
       "durationchange",
+      "loadedmetadata",
+      "ended",
+      "webkitpresentationmodechanged",
+      "leavepictureinpicture",
     ])
       el.addEventListener(event, sync, { signal: controller.signal });
+    document.addEventListener("visibilitychange", sync, {
+      signal: controller.signal,
+    });
+    window.addEventListener("pageshow", sync, { signal: controller.signal });
     sync();
     return () => {
       controller.abort();
@@ -147,7 +181,7 @@ export function useRemote(media: MediaRef, next: (() => void) | undefined) {
         session.setPositionState?.();
       } catch {}
     };
-  }, [media, hasNext]);
+  }, [media, hasNext, hasPrevious, hasPip]);
 }
 
 type Link = EventTarget & { saveData?: boolean; effectiveType?: string };
@@ -230,7 +264,8 @@ export async function streamFor(id: string, fresh = false) {
 }
 let nextFeedRequest = 0;
 export function prepareSelection(id: string, settled = false) {
-  if (!canPrepare() || cached(id) || !/^[-\w]{11}$/.test(id)) return;
+  if (!canPrepare() || hasOffer(id) || cached(id) || !/^[-\w]{11}$/.test(id))
+    return;
   if (settled && Date.now() < nextFeedRequest) return;
   nextFeedRequest = Date.now() + 6000;
   void request(id)
@@ -256,36 +291,141 @@ export function prepareSelection(id: string, settled = false) {
     })
     .catch(() => {});
 }
-// Wait for scrolling to settle. Only prepare the one card near the center,
-// without sending history or requesting any media from the CDN.
-export function useFeedPreparation(enabled: boolean) {
+// A detached element never starts playback or contributes to watch history.
+function prepareShort(id: string) {
+  let active = true;
+  let release: (() => void) | undefined;
+  function dispose() {
+    active = false;
+    release?.();
+  }
+  void streamFor(id)
+    .then(async (stream) => {
+      const deadline = streamDeadline(stream.url);
+      const valid = () => active && allowMedia() && deadline > Date.now();
+      if (!valid()) return;
+      const el = document.createElement("video");
+      el.muted = true;
+      el.playsInline = true;
+      el.preload = "auto";
+      const slot: WarmVideo = { video: el, stream, deadline, kind: "short" };
+      if (el.canPlayType("application/vnd.apple.mpegurl")) {
+        el.src = stream.url;
+        // Safari decides whether to fetch frames for a detached video.
+        el.addEventListener(
+          "loadeddata",
+          () => {
+            if (!slot.claimed) el.preload = "metadata";
+          },
+          { once: true },
+        );
+      } else {
+        const { default: Hls } = await import("hls.js");
+        if (!valid() || !Hls.isSupported()) return;
+        const hls = (slot.hls = new Hls({
+          maxBufferLength: 3,
+          maxMaxBufferLength: 6,
+          backBufferLength: 0,
+        }));
+        const fail = (_: unknown, data: { fatal: boolean }) => {
+          if (data.fatal && !slot.claimed && valid()) {
+            dispose();
+          }
+        };
+        hls.on(Hls.Events.ERROR, fail);
+        slot.onTake = () => hls.off(Hls.Events.ERROR, fail);
+        hls.once(Hls.Events.MANIFEST_PARSED, () => {
+          if (!slot.claimed && qualityPreference() === "save")
+            qualityOptions(hls).select("save");
+        });
+        hls.attachMedia(el);
+        hls.loadSource(stream.url);
+      }
+      release = offer(id, slot);
+    })
+    .catch(() => {});
+  return dispose;
+}
+
+// Pick a single tile after scrolling settles. Leave regular videos to the
+// inline preview selector when previews are enabled.
+export function useFeedPreparation(enabled: boolean, inline: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let timer = 0;
+    let selected: HTMLElement | undefined;
+    let release: (() => void) | undefined;
+    function stop() {
+      clearTimeout(timer);
+      release?.();
+      selected = undefined;
+      release = undefined;
+    }
     function schedule() {
       clearTimeout(timer);
-      if (!canPrepare()) return;
-      timer = window.setTimeout(() => {
-        const card = document
-          .elementFromPoint(innerWidth / 2, innerHeight * 0.45)
-          ?.closest("article")
-          ?.querySelector<HTMLButtonElement>("[data-prepare]");
-        if (card?.dataset.prepare) prepareSelection(card.dataset.prepare, true);
-      }, 350);
+      if (!canPrepare()) return stop();
+      timer = window.setTimeout(
+        () => {
+          if (
+            !canPrepare() ||
+            document.querySelector("dialog[open], input[name=q]:focus")
+          )
+            return stop();
+          const target = document.elementFromPoint(
+            innerWidth / 4,
+            innerHeight * 0.45,
+          );
+          const tile = target?.closest<HTMLElement>("[data-short-id]");
+          if (
+            tile &&
+            tile === selected &&
+            !document.querySelector(".feedPlayback")
+          )
+            return;
+          stop();
+          if (
+            tile?.dataset.shortId &&
+            !document.querySelector(".feedPlayback")
+          ) {
+            selected = tile;
+            release = prepareShort(tile.dataset.shortId);
+          } else if (!inline) {
+            const card = document
+              .elementFromPoint(innerWidth / 2, innerHeight * 0.45)
+              ?.closest("article")
+              ?.querySelector<HTMLButtonElement>("[data-prepare]");
+            if (card?.dataset.prepare)
+              prepareSelection(card.dataset.prepare, true);
+          }
+        },
+        inline ? 650 : 350,
+      );
     }
-    // Slow or freshly refreshed feeds can populate after the initial timer.
     const resize = new ResizeObserver(schedule);
     resize.observe(document.body);
+    const controller = new AbortController();
+    const options = { signal: controller.signal, passive: true };
     schedule();
-    window.addEventListener("scroll", schedule, { passive: true });
-    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("scroll", schedule, options);
+    window.addEventListener("pagehide", stop, options);
+    window.addEventListener("pageshow", schedule, options);
+    window.addEventListener("offline", stop, options);
+    window.addEventListener("online", schedule, options);
+    connection?.addEventListener(
+      "change",
+      () => {
+        stop();
+        schedule();
+      },
+      options,
+    );
+    document.addEventListener("visibilitychange", schedule, options);
     return () => {
-      clearTimeout(timer);
+      stop();
       resize.disconnect();
-      window.removeEventListener("scroll", schedule);
-      document.removeEventListener("visibilitychange", schedule);
+      controller.abort();
     };
-  }, [enabled]);
+  }, [enabled, inline]);
 }
 function allowMedia() {
   return (
@@ -350,53 +490,7 @@ export function usePreload(
           if (!id || (id !== next && !allowMedia())) continue;
           const image = new Image();
           image.src = thumbnails(id, true)[0];
-          void streamFor(id)
-            .then(async (stream) => {
-              // Bound media preparation to one clip on either side.
-              const valid = () =>
-                run === generation && allowMedia() && !current.paused;
-              if (!valid()) return;
-              const el = document.createElement("video");
-              el.muted = true;
-              el.playsInline = true;
-              el.preload = "auto";
-              const slot: WarmVideo = { video: el, stream, kind: "short" };
-              if (el.canPlayType("application/vnd.apple.mpegurl")) {
-                el.src = stream.url;
-                // Safari decides whether to fetch frames for a detached video.
-                el.addEventListener(
-                  "loadeddata",
-                  () => {
-                    if (!slot.claimed) el.preload = "metadata";
-                  },
-                  { once: true },
-                );
-              } else {
-                const { default: Hls } = await import("hls.js");
-                if (!valid() || !Hls.isSupported()) return;
-                const hls = (slot.hls = new Hls({
-                  maxBufferLength: 3,
-                  maxMaxBufferLength: 6,
-                  backBufferLength: 0,
-                }));
-                const fail = (_: unknown, data: { fatal: boolean }) => {
-                  if (data.fatal && !slot.claimed && valid()) {
-                    releases.get(id)?.();
-                    releases.delete(id);
-                  }
-                };
-                hls.on(Hls.Events.ERROR, fail);
-                slot.onTake = () => hls.off(Hls.Events.ERROR, fail);
-                hls.once(Hls.Events.MANIFEST_PARSED, () => {
-                  if (!slot.claimed && qualityPreference() === "save")
-                    qualityOptions(hls).select("save");
-                });
-                hls.attachMedia(el);
-                hls.loadSource(stream.url);
-              }
-              releases.set(id, offer(id, slot));
-            })
-            .catch(() => {});
+          releases.set(id, prepareShort(id));
         }
       }, 110);
     }
