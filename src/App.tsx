@@ -1,3 +1,7 @@
+import { Inbox } from "./Inbox";
+import { EditPlaylist, NewPlaylist } from "./Playlists";
+import { clock as formatTime } from "./chapters";
+import { retitle } from "./navigation";
 import { sections } from "./browser";
 import { freshRecommendations, balanceHome } from "./refresh";
 import { HomeRows, mergeRows, useHomeHeader } from "./HomeRows";
@@ -83,6 +87,7 @@ import {
 import {
   browse,
   feedback,
+  historyRemoval,
   searchTypes,
   toggleFilter,
   cancelFeed,
@@ -229,6 +234,14 @@ function Profile({
     </section>
   );
 }
+function viewCount(v: Video) {
+  const match = v.stats.match(/([\d,]+(?:\.\d+)?)\s*([KMB]?)\s*views?/i);
+  if (!match) return -1;
+  return (
+    Number(match[1].replaceAll(",", "")) *
+    1000 ** " KMB".indexOf(match[2].toUpperCase() || " ")
+  );
+}
 function Feed({
   route,
   user,
@@ -237,6 +250,7 @@ function Feed({
   previews,
   mobile,
   hidden,
+  rename,
   covered,
   refresh,
 }: {
@@ -245,6 +259,7 @@ function Feed({
   open: (tab: string, arg?: string, title?: string, selection?: string) => void;
   saved: Video[];
   hidden: Set<string>;
+  rename: (name: string) => void;
   previews: boolean;
   mobile: boolean;
   covered: boolean;
@@ -255,6 +270,9 @@ function Feed({
   const local = tab === "Saved";
   const channel = tab === "Channel";
   const section = route.selection || "Featured";
+  const [query, search] = useState("");
+  const [sort, order] = useState("Default");
+  const needle = query.trim().toLowerCase();
   const channelKey = "Channel/" + arg;
   useHomeHeader(tab === "Home");
   const [page, set] = useState(() => cache.get(key));
@@ -364,6 +382,7 @@ function Feed({
           page,
           next,
           () => seq === current.current,
+          hidden,
         );
       if (prev) {
         next.links = [
@@ -374,6 +393,9 @@ function Feed({
             ]),
           ).values(),
         ];
+        next.editable = prev.editable;
+        next.canDelete = prev.canDelete;
+        next.canReorder = prev.canReorder;
         next.topics = prev.topics;
         next.channelInfo = prev.channelInfo;
       }
@@ -402,7 +424,7 @@ function Feed({
           (page?.items.length || page?.layout?.length)
         )
           throw Error();
-        if (mobile && filter === "All") balanceHome(next, page, progress);
+        if (mobile && filter === "All") balanceHome(next, page, progress, user);
         const unchanged =
           !!page && JSON.stringify(page.layout) === JSON.stringify(next.layout);
         if (
@@ -532,6 +554,7 @@ function Feed({
       (!page.token && !restored.has(page)) ||
       !end.current ||
       manual ||
+      !!needle ||
       filter !== "All"
     )
       return;
@@ -552,7 +575,7 @@ function Feed({
       active = false;
       observer.disconnect();
     };
-  }, [page, refresh, visible, manual, filter, busy, error]);
+  }, [page, refresh, visible, manual, needle, filter, busy, error]);
   if (searching) {
     const previews = read<[string, string][]>("searchPreviews", []);
     return (
@@ -623,11 +646,18 @@ function Feed({
   const items =
     tab === "Home"
       ? raw.filter((v) => !hidden.has(v.id) && !hidden.has(v.channel))
-      : raw;
+      : needle
+        ? raw.filter((v) =>
+            (v.title + " " + v.by).toLowerCase().includes(needle),
+          )
+        : raw;
   const info = channel
     ? cache.get(channelKey)?.channelInfo || page?.channelInfo
     : undefined;
-  const links = channel && section !== "Playlists" ? [] : page?.links;
+  const links =
+    channel && section !== "Playlists"
+      ? []
+      : page?.links?.filter((l) => l.title.toLowerCase().includes(needle));
   const shelf =
     tab === "Home" &&
     !route.selection &&
@@ -657,6 +687,9 @@ function Feed({
             ? !progress(v)
             : progress(v) > 0 && progress(v) < 98),
   );
+  if (channel && sort === "Reverse") list.reverse();
+  if (channel && sort === "Views")
+    list.sort((a, b) => viewCount(b) - viewCount(a));
   return (
     <>
       {channel && (
@@ -767,6 +800,53 @@ function Feed({
           ))}
         </div>
       )}
+      {(channel || tab === "History") && (
+        <div className="libraryTools">
+          <input
+            type="search"
+            aria-label={channel ? "Search channel" : "Search history"}
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            placeholder={
+              section === "Playlists"
+                ? "Search loaded playlists"
+                : "Search loaded videos"
+            }
+          />
+          {channel && section !== "Playlists" && (
+            <select
+              aria-label="Sort loaded videos"
+              value={sort}
+              onChange={(e) => order(e.target.value)}
+            >
+              <option value="Default">YouTube order</option>
+              <option value="Reverse">Reverse order</option>
+              <option value="Views">Most viewed</option>
+            </select>
+          )}
+          {tab === "History" && (
+            <button
+              aria-pressed={filter === "In progress"}
+              onClick={() => choose(filter === "All" ? "In progress" : "All")}
+            >
+              Unfinished
+            </button>
+          )}
+        </div>
+      )}
+      {tab === "Playlists" && (
+        <NewPlaylist done={(id, title) => open("Playlist", id, title)} />
+      )}
+      {tab === "Playlist" && page && (
+        <EditPlaylist
+          id={arg}
+          page={page}
+          title={route.title}
+          update={set}
+          rename={rename}
+          deleted={() => history.back()}
+        />
+      )}
       {remote && <Pull busy={busy} refresh={() => load()} />}
       {unchanged && !onlyShorts && (
         <p role="status" className="feedNote">
@@ -847,7 +927,7 @@ function Feed({
           <p className="empty">
             {local
               ? "Save videos from the ⋮ menu to find them here."
-              : items.length
+              : items.length || needle
                 ? "No matches in the videos loaded so far."
                 : "No results found."}
           </p>
@@ -873,7 +953,21 @@ function Feed({
   );
 }
 export function App({ user, logout }: { user: Client; logout: () => void }) {
-  const [hidden, hide] = useState(new Set<string>());
+  const [inbox, setInbox] = useState(false);
+  const [removed, revision] = useState(0);
+  const [link, setLink] = useState<{ v: Video; at: number }>();
+  const [dismissed, hide] = useState(() => snapshot("dismissed"));
+  const hidden = new Set(
+    dismissed.filter(([, until]) => until > Date.now()).map(([key]) => key),
+  );
+  function dismiss(key: string) {
+    const entries: [string, number][] = snapshot("dismissed")
+      .filter(([id, t]) => id !== key && t > Date.now())
+      .slice(-199);
+    entries.push([key, Date.now() + 86400000]);
+    hide(entries);
+    saveSnapshot("dismissed", entries);
+  }
   const [sending, send] = useState(false);
   const [route, go] = useState<Route>(begin);
   useLayoutEffect(attachHistory, []);
@@ -945,8 +1039,19 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     store("saved", next);
     notify(remove ? "Removed from saved" : "Saved on this device");
   }
-  async function share(v: Video) {
-    const url = "https://youtu.be/" + v.id;
+  function share(v: Video, time = 0) {
+    if (time >= 1 && Number.isFinite(time))
+      setLink({ v, at: Math.floor(time) });
+    else void shareLink(v);
+  }
+  async function shareLink(v: Video, at = 0) {
+    setLink(undefined);
+    const url =
+      (v.short && !at
+        ? "https://www.youtube.com/shorts/"
+        : "https://youtu.be/") +
+      v.id +
+      (at ? "?t=" + at : "");
     try {
       if (navigator.share) await navigator.share({ title: v.title, url });
       else {
@@ -1003,7 +1108,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   const [upNext, setQueue] = useState(() => snapshot("queue"));
   const [queueOpen, showQueue] = useState(false);
   const releaseStats = settings ? releases() : [];
-  const unobstructed = !video && !settings && !menu && !queueOpen;
+  const unobstructed =
+    !video && !settings && !menu && !queueOpen && !inbox && !link;
   const updates = useUpdates(
     unobstructed && !message && tab === "Home" && !route.selection,
   );
@@ -1248,6 +1354,13 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   </div>
                 )}
                 <div className="actions">
+                  {tab === "Home" && (
+                    <Inbox
+                      visible={inbox}
+                      toggle={setInbox}
+                      openChannel={(id) => open("Channel", id, "Channel")}
+                    />
+                  )}
                   {upNext.length > 0 && (
                     <button aria-label="Queue" onClick={() => showQueue(true)}>
                       <ListVideo />
@@ -1276,7 +1389,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             )}
           </header>
           <Feed
-            key={keyFor(route)}
+            key={keyFor(route) + (tab === "History" ? removed : "")}
+            rename={(title) => go(retitle({ ...route, title }))}
             route={route}
             open={open}
             user={user}
@@ -1387,9 +1501,85 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
           local={() => bookmark(saving)}
         />
       )}
+      {link && (
+        <Sheet title="Share video" close={() => setLink(undefined)}>
+          <div className="list">
+            <button onClick={() => void shareLink(link.v)}>
+              Share from beginning
+            </button>
+            <button onClick={() => void shareLink(link.v, link.at)}>
+              Share at {formatTime(link.at)}
+            </button>
+          </div>
+        </Sheet>
+      )}
       {menu && (
         <Sheet title="Video options" close={close}>
           <div className="list">
+            {tab === "Home" && (
+              <button
+                onClick={() => {
+                  dismiss(menu.id);
+                  close();
+                  notify("Hidden on this device for 24 hours");
+                }}
+              >
+                Hide for 24 hours
+              </button>
+            )}
+            {tab === "History" &&
+              (historyRemoval.has(menu) ? (
+                <button
+                  disabled={sending}
+                  onClick={async () => {
+                    const token = historyRemoval.get(menu);
+                    if (
+                      !token ||
+                      !window.confirm(
+                        "Remove this video from YouTube watch history?",
+                      )
+                    )
+                      return;
+                    send(true);
+                    try {
+                      const r = await user.actions.execute("/feedback", {
+                        client: "TV",
+                        feedbackTokens: [token],
+                      });
+                      if (
+                        !r.success ||
+                        r.data.error ||
+                        !r.data.feedbackResponses?.[0]?.isProcessed
+                      )
+                        throw Error();
+                      const page = cache.get("History/");
+                      if (page)
+                        cache.set("History/", {
+                          ...page,
+                          items: page.items.filter((v) => v.id !== menu.id),
+                        });
+                      store("pos:" + menu.id, null);
+                      revision((n) => n + 1);
+                      notify("Removed from watch history");
+                    } catch {
+                      notify("Couldn’t confirm history removal on YouTube.");
+                    } finally {
+                      send(false);
+                      close();
+                    }
+                  }}
+                >
+                  Remove from watch history
+                </button>
+              ) : (
+                <a
+                  href="https://www.youtube.com/feed/history"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Manage history on YouTube
+                </a>
+              ))}
             {tab === "Home" &&
               feedback.get(menu)?.map(({ title, token }) => (
                 <button
@@ -1408,13 +1598,10 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                         !r.data.feedbackResponses?.[0]?.isProcessed
                       )
                         throw Error();
-                      hide((prev) =>
-                        new Set(prev).add(
-                          title.toLowerCase().includes("channel") &&
-                            menu.channel
-                            ? menu.channel
-                            : menu.id,
-                        ),
+                      dismiss(
+                        title.toLowerCase().includes("channel") && menu.channel
+                          ? menu.channel
+                          : menu.id,
                       );
                       notify("Feedback sent to YouTube");
                     } catch {
@@ -1821,6 +2008,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   clearThumbnails();
                   clearPreviews();
                   clearNavigation();
+                  hide([]);
                   setQueue([]);
                   bookmarks([]);
                   notify("Local data cleared");

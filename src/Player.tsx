@@ -303,6 +303,10 @@ export function Player({
     frames: 0,
     engine: "",
   });
+  const [exceptions, except] = useState(() =>
+    read<string[]>("sponsorExceptions", []),
+  );
+  const [upcoming, countdown] = useState<{ part: Segment; seconds: number }>();
   const [notice, prompt] = useState<{ segment: Segment; undo: boolean }>();
   const [lookup, lookupStatus] = useState("");
   const ignored = useRef(new Set<string>());
@@ -1048,12 +1052,24 @@ export function Player({
       video.load();
     };
   }, [id, user, retry, media]);
+  const knownChannel = /^UC[-\w]{22}$/.test(v.channel);
+  const exempt = knownChannel && exceptions.includes(v.channel);
+  const resolvingChannel = exceptions.length > 0 && !knownChannel && !details;
   useEffect(() => {
     const video = media.current!;
+    countdown(undefined);
     prompt(undefined);
     mark({ parts: [] });
-    if (mode === "Off" || item.live) {
-      lookupStatus(item.live ? "Live video" : "Off");
+    if (mode === "Off" || item.live || exempt || resolvingChannel) {
+      lookupStatus(
+        exempt
+          ? "Off for this channel"
+          : resolvingChannel
+            ? "Checking channel…"
+            : item.live
+              ? "Live video"
+              : "Off",
+      );
       return;
     }
     const controller = new AbortController();
@@ -1064,6 +1080,22 @@ export function Player({
     function inspect() {
       if (video.paused || video.seeking || !Number.isFinite(video.duration))
         return;
+      const soon = parts.find(
+        (p) =>
+          p.auto &&
+          p.start > video.currentTime &&
+          p.start - video.currentTime <= 3 &&
+          p.end <= video.duration + 1 &&
+          !ignored.current.has(p.category + p.start),
+      );
+      const seconds = soon ? Math.ceil(soon.start - video.currentTime) : 0;
+      countdown((prev) =>
+        soon
+          ? prev?.part === soon && prev.seconds === seconds
+            ? prev
+            : { part: soon, seconds }
+          : undefined,
+      );
       const part = parts.find(
         (p) =>
           p.start <= video.currentTime &&
@@ -1111,7 +1143,7 @@ export function Player({
       clearTimeout(timer);
       video.removeEventListener("timeupdate", inspect);
     };
-  }, [mode, rules, id, retry, media]);
+  }, [mode, rules, id, retry, media, exempt, resolvingChannel]);
   const [shown, reveal] = useState(true);
   const [activity, wake] = useState(0);
   const [autoplay, auto] = useState(() => read("autoplay", false));
@@ -1363,7 +1395,10 @@ export function Player({
           <MessageSquareText />
         </button>
       )}
-      <button aria-label="Share" onClick={() => share(v)}>
+      <button
+        aria-label="Share"
+        onClick={() => share(v, media.current?.currentTime)}
+      >
         <Share2 />
       </button>
       <button
@@ -1519,7 +1554,7 @@ export function Player({
                   {marked ? <BookmarkCheck /> : <Bookmark />}
                   {marked ? "Saved" : "Save"}
                 </button>
-                <button onClick={() => share(v)}>
+                <button onClick={() => share(v, media.current?.currentTime)}>
                   <Share2 />
                   Share
                 </button>
@@ -1788,6 +1823,22 @@ export function Player({
                 <Thumbnail key={next.id} id={next.id} short={next.short} />
               </button>
             )}
+          </div>
+        )}
+        {upcoming && !notice && !mini && (
+          <div className="skip" role="status">
+            Skipping {categories[upcoming.part.category][0]} in{" "}
+            {upcoming.seconds}
+            <button
+              onClick={() => {
+                ignored.current.add(
+                  upcoming.part.category + upcoming.part.start,
+                );
+                countdown(undefined);
+              }}
+            >
+              Keep watching
+            </button>
           </div>
         )}
         {notice && !mini && (
@@ -2139,6 +2190,23 @@ export function Player({
               )}
               {speedControls}
               <SkipPreferences />
+              {knownChannel && (
+                <label className="row">
+                  Disable SponsorBlock for this channel
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={exempt}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                        ? [...exceptions, v.channel]
+                        : exceptions.filter((id) => id !== v.channel);
+                      store("sponsorExceptions", next);
+                      except(next);
+                    }}
+                  />
+                </label>
+              )}
               <small>{lookup}</small>
               <h2>Playback diagnostics</h2>
               <small>iTube {version}</small>

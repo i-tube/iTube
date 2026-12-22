@@ -137,6 +137,7 @@ export type Route = {
 };
 export type Visit = { route: Route; y: number; filter: string };
 type Data = {
+  dismissed: [string, number][];
   home: Video[];
   queue: Video[];
   visits: Visit[];
@@ -150,10 +151,10 @@ type Data = {
   }[];
 };
 type Slot = keyof Data;
-const slots = ["home", "queue", "visits", "feeds"] as const;
+const slots = ["home", "queue", "visits", "feeds", "dismissed"] as const;
 let localKey: CryptoKey | undefined;
 const snapshots: Partial<Data> = {};
-const revision = { home: 0, queue: 0, visits: 0, feeds: 0 };
+const revision = { dismissed: 0, home: 0, queue: 0, visits: 0, feeds: 0 };
 export function snapshot<K extends Slot>(slot: K): Data[K] {
   return snapshots[slot] ?? ([] as unknown as Data[K]);
 }

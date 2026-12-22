@@ -100,7 +100,7 @@ export async function connect() {
   });
 }
 // TV feeds contain several renderer shapes. Extract plain text only.
-function label(x: any): string {
+export function label(x: any): string {
   return String(
     x?.simpleText ||
       x?.content ||
@@ -108,7 +108,7 @@ function label(x: any): string {
       "",
   );
 }
-function field(node: any, key: string): any {
+export function field(node: any, key: string): any {
   if (!node || typeof node !== "object") return;
   if (Object.hasOwn(node, key)) return node[key];
   for (const child of Object.values(node)) {
@@ -200,6 +200,9 @@ function extraRow(n: any): HomeRow | undefined {
   };
 }
 
+// Only retain item-specific write handles in memory.
+export const playlistEntries = new WeakMap<Video, string>();
+export const historyRemoval = new WeakMap<Video, string>();
 export function videos(data: unknown, layout?: HomeRow[]) {
   const out = new Map<string, Video>();
   function visit(node: any, inShortShelf = false, group?: string[]) {
@@ -330,6 +333,10 @@ export function videos(data: unknown, layout?: HomeRow[]) {
         duration === "LIVE",
       progress: Number(field(v, "percentDurationWatched") || 0),
     });
+    const entry =
+      v.setVideoId ||
+      field(v, "playlistEditEndpoint")?.actions?.[0]?.setVideoId;
+    if (typeof entry === "string") playlistEntries.set(out.get(id)!, entry);
     if (
       v.menu ||
       v.onLongPressCommand ||
@@ -338,7 +345,15 @@ export function videos(data: unknown, layout?: HomeRow[]) {
       v.onSelectCommand
     ) {
       const options = choices(v);
-      if (options.length) feedback.set(out.get(id)!, options);
+      const removal = options.find((o) =>
+        /^remove from watch history$/i.test(o.title),
+      );
+      if (removal) historyRemoval.set(out.get(id)!, removal.token);
+      if (options.length)
+        feedback.set(
+          out.get(id)!,
+          options.filter((o) => o !== removal),
+        );
     }
   }
   visit(data);
@@ -433,6 +448,9 @@ function channelInfo(data: any, id: string): ChannelInfo {
 }
 export type Page = {
   channelInfo?: ChannelInfo;
+  editable?: boolean;
+  canDelete?: boolean;
+  canReorder?: boolean;
   authenticated?: boolean;
   extras?: number;
   layout?: HomeRow[];
@@ -539,8 +557,25 @@ export async function browse(
     (search && ["Channels", "Playlists"].includes(selection))
       ? []
       : videos(r.data, layout);
+  const header =
+    tab === "Playlist" ? field(r.data, "playlistHeaderRenderer") : undefined;
+  const playlist =
+    tab === "Playlist" ? field(r.data, "playlistVideoListRenderer") : undefined;
+  const deletion =
+    tab === "Playlist" &&
+    field(r.data, "deletePlaylistEndpoint")?.playlistId === arg;
   return {
     items,
+    canDelete: header?.editableDetails?.canDelete ?? deletion,
+    canReorder: playlist?.canReorder,
+    editable:
+      tab === "Playlist" &&
+      /^PL[-\w]+$/.test(arg) &&
+      (header?.isEditable === true ||
+        playlist?.isEditable === true ||
+        field(r.data, "playlistSidebarPrimaryInfoRenderer")?.isEditable ===
+          true ||
+        deletion),
     channelInfo: channel && !token ? channelInfo(r.data, arg) : undefined,
     layout,
     client,
@@ -866,16 +901,21 @@ function choices(v: any) {
     const option =
       n.menuServiceItemRenderer ||
       n.listItemViewModel ||
-      n.menuNavigationItemRenderer;
+      n.menuNavigationItemRenderer ||
+      n.buttonRenderer;
     if (!option) {
       Object.values(n).forEach(visit);
       return;
     }
-    const title = label(option.text || option.title).replace(/’/g, "'");
+    const title = (
+      label(option.text || option.title) || String(option.tooltip || "")
+    ).replace(/’/g, "'");
     const token = field(option, "feedbackEndpoint")?.feedbackToken;
     if (
       typeof token === "string" &&
-      /^(not interested|don't recommend channel)$/i.test(title) &&
+      /^(not interested|don't recommend channel|remove from watch history)$/i.test(
+        title,
+      ) &&
       !result.some((r) => r.title === title)
     )
       result.push({ title, token });

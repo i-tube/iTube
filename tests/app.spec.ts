@@ -4334,6 +4334,17 @@ test("channel header, featured feed, remote tab and local sections", async ({
     "https://yt3.ggpht.com/banner",
   );
   await expect(page.getByText("Featured upload")).toBeVisible();
+  await page
+    .getByLabel("Search channel", { exact: true })
+    .fill("not in these titles");
+  await expect(page.getByText("Featured upload", { exact: true })).toHaveCount(
+    0,
+  );
+  await page.getByLabel("Search channel", { exact: true }).fill("");
+  await page.getByLabel("Sort loaded videos").selectOption("Views");
+  await expect(
+    page.getByText("Featured upload", { exact: true }),
+  ).toBeVisible();
   for (const [section, label] of [
     ["Videos", "Remote sectionVideos"],
     ["Shorts", "Quick clip"],
@@ -5221,6 +5232,9 @@ test("remembered channel speed survives audio mode and a second visit", async ({
   const open = () => page.getByText("Ocean sunset").click();
   await open();
   await page.getByLabel("Playback settings").click();
+  await page
+    .getByRole("switch", { name: "Disable SponsorBlock for this channel" })
+    .check();
   const slider = page.getByRole("slider", { name: /Playback speed/ });
   await slider.press("ArrowRight");
   await page.getByRole("switch", { name: "Remember for this channel" }).check();
@@ -5237,6 +5251,9 @@ test("remembered channel speed survives audio mode and a second visit", async ({
     1.05,
   );
   await page.getByLabel("Playback settings").click();
+  await expect(
+    page.getByRole("switch", { name: "Disable SponsorBlock for this channel" }),
+  ).toBeChecked();
   await page
     .getByRole("switch", { name: "Remember for this channel" })
     .uncheck();
@@ -5302,4 +5319,189 @@ test("incoming Short keeps its image until the decoder has a frame", async ({
   await expect(layer).toHaveCSS("pointer-events", "none");
   await page.locator(".reel video").dispatchEvent("loadeddata");
   await expect(layer).toHaveCount(0, { timeout: 750 });
+});
+
+test("skip countdown can be canceled and native sharing keeps the playback second", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Auto");
+  await tick(8);
+  await expect(page.locator(".skip")).toContainText("in 2");
+  await page.getByText("Keep watching", { exact: true }).click();
+  expect(await tick(11)).toBe(11);
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "share", {
+      value: async ({ url }: ShareData) => (document.body.dataset.shared = url),
+    }),
+  );
+  await page.getByLabel("Share", { exact: true }).first().click();
+  await page.getByText("Share at 0:11").click();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-shared",
+    "https://youtu.be/abcdefghijk?t=11",
+  );
+});
+test("local dismissal survives refresh and the inbox opens a video", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page
+    .locator("article")
+    .filter({ hasText: "Ocean sunset" })
+    .getByLabel("Video options")
+    .click();
+  await page.getByText("Hide for 24 hours").click();
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.getByText("Lake", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ocean sunset")).toHaveCount(0);
+  await page.route("**/relay", (r) => {
+    const { url, headers } = r.request().postDataJSON();
+    if (!url.includes("get_notification_menu")) return r.fallback();
+    expect(headers.authorization).toBe("Bearer test");
+    return r.fulfill({
+      json: {
+        notificationRenderer: {
+          read: false,
+          shortMessage: { simpleText: "New on Blue" },
+          navigationEndpoint: { watchEndpoint: { videoId: "abcdefghijk" } },
+        },
+      },
+    });
+  });
+  await page.getByLabel("Notifications", { exact: true }).click();
+  await expect(page.locator(".noticeDot")).toHaveAttribute(
+    "data-unread",
+    "true",
+  );
+  await page.getByText("New on Blue").click();
+  await expect(page.locator("video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+});
+test("history filters unfinished videos and removes only via offered action", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const tokens: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (url.includes("/feedback")) {
+      tokens.push(...JSON.parse(body).feedbackTokens);
+      return r.fulfill({
+        json: { feedbackResponses: [{ isProcessed: true }] },
+      });
+    }
+    if (!url.includes("/browse") || JSON.parse(body).browseId !== "FEhistory")
+      return r.fallback();
+    return r.fulfill({
+      json: {
+        contents: [
+          {
+            videoRenderer: {
+              title: { simpleText: "Partially watched" },
+              videoId: "abcdefghijk",
+              percentDurationWatched: 35,
+              menu: {
+                buttonRenderer: {
+                  tooltip: "Remove from watch history",
+                  serviceEndpoint: {
+                    feedbackEndpoint: { feedbackToken: "remove-me" },
+                  },
+                },
+              },
+            },
+          },
+          {
+            videoRenderer: {
+              title: { simpleText: "Finished video" },
+              videoId: "11111111111",
+              percentDurationWatched: 100,
+            },
+          },
+        ],
+      },
+    });
+  });
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByLabel("Search history").fill("partially");
+  await expect(page.getByText("Partially watched")).toBeVisible();
+  await expect(page.getByText("Finished video")).toHaveCount(0);
+  await page.getByLabel("Search history").fill("");
+  await expect(page.getByText("Finished video")).toBeVisible();
+  await page.getByText("Unfinished", { exact: true }).click();
+  await expect(page.getByText("Finished video")).toHaveCount(0);
+  await page.getByLabel("Video options").click();
+  page.once("dialog", (d) => d.accept());
+  await page.getByText("Remove from watch history").click();
+  await expect(page.getByText("Partially watched")).toHaveCount(0);
+  expect(tokens).toEqual(["remove-me"]);
+});
+test("private playlist creation, order, rename and confirmed deletion", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const changes: any[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, body, headers } = r.request().postDataJSON();
+    const req = JSON.parse(body || "{}");
+    if (url.includes("/browse") && req.browseId === "VLPLtest")
+      return r.fulfill({
+        json: {
+          playlistHeaderRenderer: { editableDetails: { canDelete: true } },
+          playlistVideoListRenderer: {
+            isEditable: true,
+            contents: ["First", "Second"].map((name, i) => ({
+              playlistVideoRenderer: {
+                title: { simpleText: name },
+                videoId: i ? "abcdefghijk" : "00000000000",
+                setVideoId: "entry" + i,
+              },
+            })),
+          },
+        },
+      });
+    if (!/playlist\/(create|delete)|edit_playlist/.test(url))
+      return r.fallback();
+    expect(headers.authorization).toBe("Bearer test");
+    changes.push(req);
+    return r.fulfill({
+      json: { status: "STATUS_SUCCEEDED", playlistId: "PLtest" },
+    });
+  });
+  await page.getByRole("button", { name: "You", exact: true }).click();
+  await page.getByRole("button", { name: "Playlists", exact: true }).click();
+  await page.getByText("New playlist", { exact: true }).click();
+  await page.getByLabel("Playlist name").fill("Private set");
+  await page.getByText("Create playlist").click();
+  await page.getByText("Edit playlist").click();
+  await page.getByLabel("Move up Second").click();
+  await expect(page.locator(".moveItem").first()).toHaveText("Second");
+  await page.getByLabel("Playlist name").fill("Renamed");
+  await page.getByText("Rename playlist").click();
+  await expect(page.getByText("Playlist renamed")).toBeVisible();
+  page.once("dialog", (d) => d.dismiss());
+  await page.getByText("Delete playlist").click();
+  expect(changes).toHaveLength(3);
+  page.once("dialog", (d) => d.accept());
+  await page.getByText("Delete playlist").click();
+  await expect(page.getByText("New playlist", { exact: true })).toBeVisible();
+  expect(changes).toMatchObject([
+    { title: "Private set", privacyStatus: "PRIVATE" },
+    {
+      actions: [
+        {
+          action: "ACTION_MOVE_VIDEO_AFTER",
+          setVideoId: "entry0",
+          movedSetVideoIdPredecessor: "entry1",
+        },
+      ],
+    },
+    {
+      actions: [
+        { action: "ACTION_SET_PLAYLIST_NAME", playlistName: "Renamed" },
+      ],
+    },
+    { playlistId: "PLtest" },
+  ]);
 });

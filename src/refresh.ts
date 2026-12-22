@@ -8,18 +8,24 @@ export async function freshRecommendations(
   previous: Page,
   first: Page,
   active: () => boolean,
+  hidden: Set<string>,
 ) {
   const seen = new Set(recent.get(user));
   for (const v of previous.items) seen.add(v.id);
-  const videos = (page: Page) => page.items.filter((v) => !v.short);
+  const videos = (page: Page) =>
+    page.items.filter(
+      (v) => !v.short && !hidden.has(v.id) && !hidden.has(v.channel),
+    );
   if (previous.client && previous.client !== first.client) return first;
+  const returning = recent.has(user);
+  if (active()) recent.set(user, new Set([...seen].slice(-300)));
   const head = videos(first).slice(0, 3);
   if (!head.length || !head.every((v) => seen.has(v.id))) return first;
   const earlier = videos(previous);
   if (
     videos(first).length < 5 &&
     !head.every((v, i) => earlier[i]?.id === v.id) &&
-    !recent.has(user)
+    !returning
   )
     return first;
   const pages = [first];
@@ -27,7 +33,7 @@ export async function freshRecommendations(
   // Repeated pulls should advance past the last batch, even when the
   // server returns the same start token every time. Never persist tokens.
   let page =
-    recent.has(user) && previous.client === first.client && previous.token
+    returning && previous.client === first.client && previous.token
       ? { ...first, token: previous.token }
       : first;
   for (let i = 0; i < 2 && !videos(page).some((v) => !seen.has(v.id)); i++) {
@@ -49,7 +55,7 @@ export async function freshRecommendations(
     // Don't bounce back to the original batch on the next pull. Keep
     // genuinely changed shelves and non-video cards from the new response.
     if (
-      recent.has(user) &&
+      returning &&
       previous.layout &&
       first.items.every((v) => seen.has(v.id)) &&
       first.layout?.every(
@@ -77,7 +83,7 @@ export async function freshRecommendations(
       ? []
       : [row];
   });
-  recent.set(user, new Set([...seen].slice(-300)));
+
   return {
     ...first,
     token: tokens.has(page.token) ? "" : page.token,
@@ -94,9 +100,11 @@ export function balanceHome(
   next: Page,
   previous: Page | undefined,
   progress: (v: Page["items"][number]) => number,
+  user: Client,
 ) {
   if (!next.layout) return;
   const seen = new Set(previous?.items.slice(0, 120).map((v) => v.id));
+  for (const id of recent.get(user) || []) seen.add(id);
   const scores = new Map(
     next.items
       .filter((v) => !v.short && !v.live)

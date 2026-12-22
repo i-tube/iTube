@@ -65,7 +65,7 @@ export const Context = createContext<{
   channel: (v: Video) => void;
   saved: Video[];
   save: (v: Video) => void;
-  share: (v: Video) => void;
+  share: (v: Video, time?: number) => void;
   notify: (message: string) => void;
   branding: Branding;
   rules: Rules;

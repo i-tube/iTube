@@ -11,6 +11,15 @@ An independent, self-hosted YouTube client for iPhone Safari. YouTube.js runs in
 5. Swipe up for the next Short and down to revisit clips back to the one you opened. Tap to pause. The upper-left arrow returns to the feed from any Short.
 6. Swipe down on the video or tap the down arrow to keep watching in the mini-player. Tap the gear for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. If the signed-in TV lookup lacks tracking URLs, iTube tries a signed-in visionOS metadata lookup. Playback streams remain anonymous. Account actions depend on YouTube accepting the session.
 
+### Library and playback in 1.18
+
+- Open the Home bell for recent YouTube notifications. The badge uses YouTube’s unseen count while the app is open. The inbox depends on support for the current sign-in. There is no push subscription or background notification server.
+- Mobile Home remembers up to 300 recent video IDs in memory across refreshes. **Hide for 24 hours** suppresses a recommendation locally and saves the dismissal in encrypted session storage when available. It sends no feedback to YouTube.
+- Search the loaded pages of a channel or History, then tap **Load more** to extend the search. Channel videos can be sorted by reported views or viewed in reverse order. History’s **Unfinished** filter uses local positions and YouTube progress. Removal requires confirmation and a YouTube removal action for that item.
+- Create a private playlist from **You → Playlists** or **Save**. YouTube’s edit permissions determine whether you can rename, reorder or delete it. Reordering needs entry IDs for both adjacent videos. Deleting a playlist requires confirmation.
+- Automatic SponsorBlock skips have a three-second countdown when segments are known in advance. Tap **Keep watching** to cancel, or **Undo** after a skip. Playback settings can exempt the current channel on this device when the video has a channel ID.
+- Share from the player to choose the beginning or the current second. Short links use the Shorts page for untimed playback. Timed links use the watch player. When native sharing is unavailable, the link is copied or shown for manual copying.
+
 ### Browsing in 1.10
 
 Search filters request specific types, upload dates, duration or subtitles from YouTube. Channel and playlist results open in iTube. Home displays topics and offers Not interested and Don’t recommend channel in video options when YouTube supplies those actions. The previous button revisits up to 20 videos from the current playback session. A Short opened from a feed keeps the originating tab highlighted.

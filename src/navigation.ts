@@ -64,7 +64,11 @@ export function saveFeeds() {
     "feeds",
     keys.flatMap((key) => {
       const p = cache.get(key);
-      return p && !p.channelInfo && !p.links?.length
+      return p &&
+        !key.startsWith("Playlist/") &&
+        key !== "History/" &&
+        !p.channelInfo &&
+        !p.links?.length
         ? [
             {
               key,
@@ -106,4 +110,11 @@ export function clearNavigation() {
   scrolls.clear();
   filters.clear();
   trail = [trail.at(-1) || first];
+}
+
+export function retitle(route: Route) {
+  trail.splice(-1, 1, route);
+  history.replaceState({ ...history.state, route }, "");
+  saveVisits();
+  return route;
 }
