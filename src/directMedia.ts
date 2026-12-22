@@ -111,7 +111,7 @@ export function pairAudio(
   video: HTMLMediaElement,
   url: string,
   signal: AbortSignal,
-  fail: () => void,
+  fail: (element: HTMLAudioElement) => void,
 ) {
   const audio = new Audio();
   const opts = { signal };
@@ -160,7 +160,7 @@ export function pairAudio(
       )
         return;
       if (e.name === "NotAllowedError") video.pause();
-      else fail();
+      else fail(audio);
     });
   }
   for (const name of ["pause", "waiting", "seeking", "ended", "emptied"])
@@ -189,7 +189,7 @@ export function pairAudio(
     opts,
   );
   audio.addEventListener("loadedmetadata", () => sync(), opts);
-  audio.addEventListener("error", fail, opts);
+  audio.addEventListener("error", () => fail(audio), opts);
   signal.addEventListener(
     "abort",
     () => {

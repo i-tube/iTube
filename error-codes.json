@@ -18,6 +18,7 @@
   "lookup_player": "Player request exhausted its transport retries",
   "resolve": "Stream lookup failed",
   "play": "Playback start failed",
+  "cdn_denied": "Media server returned HTTP 403",
   "media": "Media element error",
   "hls": "Fatal HLS error",
   "timeout": "Playback watchdog expired",

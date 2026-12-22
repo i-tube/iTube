@@ -8,6 +8,7 @@ import {
   canLoadAhead,
   connection,
   streamFor,
+  discardPrepared,
   streamDeadline,
   prepareSelection,
 } from "./playback";
@@ -321,7 +322,12 @@ export function FeedPlayback({
       },
       { signal },
     );
-    video.addEventListener("error", fallback, { signal });
+    const rejected = () => {
+      if (signal.aborted) return;
+      discardPrepared(item.id);
+      fallback();
+    };
+    video.addEventListener("error", rejected, { signal });
     video.addEventListener("ended", fallback, { signal });
     guard();
     async function load() {
@@ -336,7 +342,7 @@ export function FeedPlayback({
           const attach = () => {
             if (!video.muted) {
               video.removeEventListener("volumechange", attach);
-              pairAudio(video, track.url, signal, fallback);
+              pairAudio(video, track.url, signal, rejected);
             }
           };
           video.addEventListener("volumechange", attach, { signal });
@@ -362,7 +368,7 @@ export function FeedPlayback({
           if (hls) audio.hls(hls);
         };
         const error = (_: unknown, data: { fatal: boolean }) => {
-          if (data.fatal) fallback();
+          if (data.fatal) rejected();
         };
         hls.on(Hls.Events.MANIFEST_PARSED, saveData);
         hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, tracksReady);

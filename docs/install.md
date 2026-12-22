@@ -9,7 +9,7 @@ iTube serves a web app and its relay from one container. It needs no database, p
 ```sh
 docker run -d --name itube --restart unless-stopped \
   --read-only --cap-drop ALL \
-  -p 127.0.0.1:8080:8080 ghcr.io/i-tube/itube:1.20.1
+  -p 127.0.0.1:8080:8080 ghcr.io/i-tube/itube:1.20.2
 curl -I http://127.0.0.1:8080/
 ```
 
@@ -27,7 +27,7 @@ docker compose ps
 curl -I http://127.0.0.1:8080/
 ```
 
-On the same computer, open [localhost:8080](http://localhost:8080) and choose **Continue as guest**. For a headless server, run `ssh -L 8080:127.0.0.1:8080 user@your-server` on your laptop. Leave the session open and visit that same address on the laptop.
+On the same computer, open [localhost:8080](http://localhost:8080) to browse as a guest. For a headless server, run `ssh -L 8080:127.0.0.1:8080 user@your-server` on your laptop. Leave the session open and visit that same address on the laptop.
 
 ### Use an iPhone on your home Wi-Fi
 
@@ -53,7 +53,7 @@ Use Helm 3.8 or newer and a configured Kubernetes context. The default Service i
 
 ```sh
 helm upgrade --install itube oci://ghcr.io/i-tube/charts/itube \
-  --version 1.20.1 --namespace itube --create-namespace --wait
+  --version 1.20.2 --namespace itube --create-namespace --wait
 kubectl -n itube port-forward service/itube 8080:8080
 ```
 
@@ -77,17 +77,17 @@ Each [release](https://github.com/i-tube/iTube/releases) includes a multi-platfo
 
 ```sh
 sha256sum -c SHA256SUMS
-skopeo copy oci-archive:itube-1.20.1.oci.tar:1.20.1 docker-daemon:itube:1.20.1
-docker run --rm -p 127.0.0.1:8080:8080 itube:1.20.1
+skopeo copy oci-archive:itube-1.20.2.oci.tar:1.20.2 docker-daemon:itube:1.20.2
+docker run --rm -p 127.0.0.1:8080:8080 itube:1.20.2
 ```
 
-To use a local chart and a registry you control, copy the image with `skopeo copy --all oci-archive:itube-1.20.1.oci.tar:1.20.1 docker://registry.example.org/itube:1.20.1`. Then run `helm upgrade --install itube ./itube-1.20.1.tgz --set image.repository=registry.example.org/itube`.
+To use a local chart and a registry you control, copy the image with `skopeo copy --all oci-archive:itube-1.20.2.oci.tar:1.20.2 docker://registry.example.org/itube:1.20.2`. Then run `helm upgrade --install itube ./itube-1.20.2.tgz --set image.repository=registry.example.org/itube`.
 
 ## HTTPS and iPhone
 
 1. Proxy the entire origin to port 8080. Forward GET and POST, preserve compression headers and never cache `/relay` or `/diagnostics`. Avoid recording request bodies.
 2. Use a trusted certificate. Apply access controls or rate limits to the relay before exposing it beyond your network. Anyone who can reach the app can use the relay. Review [the trust model](operations.md).
-3. Open the HTTPS address in Safari. Choose **Share → Add to Home Screen**, launch the installed app, then choose guest mode or sign in there.
+3. Open the HTTPS address in Safari. Choose **Share → Add to Home Screen**, launch the installed app, then browse as a guest or sign in there.
 
 ## Build from source
 

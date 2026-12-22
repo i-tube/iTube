@@ -21,6 +21,7 @@ test("browser loads authenticated TV feed and points video at CDN", async ({
   page,
 }) => {
   await page.addInitScript(() => {
+    localStorage.setItem("itube-guest", "1"); // Legacy preference must not hide a saved session.
     sessionStorage.setItem(
       "itube-session",
       JSON.stringify({
@@ -192,6 +193,7 @@ test.describe("device sign-in", () => {
         return r.fulfill({ json: { contents: [] } });
       });
       await page.goto("/");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await page.getByText("Sign in to YouTube").click();
 
       await expect(page.getByText("TEST-CODE")).toBeVisible();
@@ -692,6 +694,7 @@ test("migrates the tab grant, restores after a cold open and clears on logout", 
     if (path.endsWith("/reel_watch_sequence"))
       return r.fulfill({ json: { entries: [] } });
     expect(path).toBe("/youtubei/v1/browse");
+    if (!headers.authorization) return r.fulfill({ json: { contents: [] } });
     expect(headers.authorization).toBe("Bearer refreshed");
     const contents = ["abcdefghijk", "12345678901"].map((videoId) => ({
       videoRenderer: {
@@ -739,12 +742,16 @@ test("migrates the tab grant, restores after a cold open and clears on logout", 
   await reopened.getByLabel("Settings").click();
   await reopened.getByRole("switch", { name: "Share error reports" }).check();
   await reopened.getByText("Sign out of YouTube on this device").click();
-  await expect(reopened.getByText("Sign in to YouTube")).toBeVisible();
+  await expect(
+    reopened.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
   expect(
     await reopened.evaluate(() => localStorage.getItem("itube:reportErrors")),
   ).toBeNull();
   await reopened.reload();
-  await expect(reopened.getByText("Sign in to YouTube")).toBeVisible();
+  await expect(
+    reopened.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
 });
 
 test("chapter navigation, highlight and per-category skipping", async ({
@@ -1899,7 +1906,7 @@ test("fresh entry HTML wins over stale installed shell on launch", async ({
     .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
     .toBe(true);
   await page.reload();
-  await expect(page.locator(".connect")).toBeVisible();
+  await expect(page).toHaveTitle("iTube");
   await expect(page.locator("body")).not.toContainText("previous release");
 });
 test("launch mark is visible before the app loads and respects reduced motion", async ({
@@ -5595,7 +5602,9 @@ test("profile storage isolates searches, positions and preferences through accou
   await page.getByLabel("Back", { exact: true }).click();
   await page.getByLabel("Settings").click();
   await page.getByText("Sign out of YouTube on this device").click();
-  await expect(page.getByText("Sign in to YouTube")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
   await page.evaluate(() =>
     sessionStorage.setItem(
       "itube-session",
@@ -5969,7 +5978,10 @@ test("guest launch, public search, playback and local library never request acco
     return r.fulfill({ json: { responseContext } });
   });
   await page.goto("/");
-  await page.getByText("Continue as guest").click();
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".welcome")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Subscriptions" })).toHaveCount(
     0,
   );
@@ -5998,7 +6010,12 @@ test("guest launch, public search, playback and local library never request acco
   await expect(page.getByText("Public session")).toBeVisible();
   await page.getByLabel("Settings").click();
   await page.getByText("Sign in to YouTube", { exact: true }).click();
-  await expect(page.getByText("Continue as guest")).toBeVisible();
+  await page.getByText("Continue as guest").click();
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Explore", { exact: true })).toBeVisible();
   expect(
     requests.filter((p) =>
       /oauth|account|like|history|stats|feedback|subscription|playlist|notification/.test(
