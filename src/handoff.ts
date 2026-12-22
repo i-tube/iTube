@@ -6,6 +6,7 @@ export type WarmVideo = {
   hls?: Hls;
   stream: Awaited<ReturnType<typeof streamFor>>;
   kind: "preview" | "short";
+  deadline?: number;
   claimed?: boolean;
   onTake?: () => void;
 };
@@ -25,6 +26,15 @@ export function offer(id: string, slot: WarmVideo) {
     slot.video.load();
   };
 }
+export function hasOffer(id: string) {
+  const slot = offers.get(id);
+  return (
+    !!slot &&
+    !slot.video.error &&
+    !slot.video.ended &&
+    (slot.deadline ?? Infinity) > Date.now()
+  );
+}
 export function readyShort(id: string) {
   const slot = offers.get(id);
   if (slot?.kind === "short" && !slot.video.error && slot.video.readyState >= 2)
@@ -32,14 +42,7 @@ export function readyShort(id: string) {
 }
 export function take(id: string, kind: WarmVideo["kind"]) {
   const slot = offers.get(id);
-  if (
-    !slot ||
-    slot.kind !== kind ||
-    slot.video.error ||
-    slot.video.ended ||
-    document.hidden
-  )
-    return;
+  if (!slot || slot.kind !== kind || !hasOffer(id) || document.hidden) return;
   offers.delete(id);
   slot.claimed = true;
   slot.onTake?.();

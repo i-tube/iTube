@@ -1009,7 +1009,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
   );
   const inline =
     previews && unobstructed && (tab === "Home" || (tab === "Search" && !!arg));
-  useFeedPreparation(prepare && unobstructed && !inline);
+  useFeedPreparation(prepare && unobstructed, inline);
   function updateQueue(list: Video[]) {
     setQueue(list);
     saveSnapshot("queue", list);
@@ -1034,8 +1034,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     if (target.id !== video.id)
       previousVideos.current = [...previousVideos.current.slice(-19), video];
   }
-  function advance(listen: boolean) {
-    const target = upNext[0];
+  function advance(listen: boolean, target = upNext[0]) {
     if (!target) return;
     consume(target);
     setListenNext(listen);
@@ -1343,12 +1342,12 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
           }
           previousVideo={
             previousVideos.current.length
-              ? () => {
+              ? (listen) => {
                   const previous = previousVideos.current.pop();
                   if (previous) {
                     selectedAt.current = performance.now();
                     previewTime.current = undefined;
-                    setListenNext(false);
+                    setListenNext(listen);
                     watch(previous);
                   }
                 }
@@ -1662,9 +1661,9 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               />
             </label>
             <small>
-              Prepare likely selections and buffer adjacent Shorts when
-              supported. Uses extra data. Skipped when the browser signals
-              Save-Data.
+              Prepare likely selections and buffer a visible Short and adjacent
+              Shorts when supported. Uses extra data. Skipped when the browser
+              signals Save-Data.
             </small>
             <label className="row">
               Limit preload data
@@ -1680,9 +1679,9 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               />
             </label>
             <small>
-              Skip buffering adjacent Shorts. Use this on iPhone when Safari
-              cannot identify cellular data. Feed previews have a separate
-              switch.
+              Skip buffering Shorts ahead of playback. Use this on iPhone when
+              Safari cannot identify cellular data. Feed previews have a
+              separate switch.
             </small>
             <details className="releaseStats">
               <summary>Playback by release</summary>

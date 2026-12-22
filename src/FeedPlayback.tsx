@@ -7,6 +7,7 @@ import {
   canLoadAhead,
   connection,
   streamFor,
+  streamDeadline,
   prepareSelection,
 } from "./playback";
 import { qualityOptions } from "./quality";
@@ -365,7 +366,13 @@ export function FeedPlayback({
         hls.loadSource(url);
       }
       // Tapping during initial buffering must transfer the in-flight loader too.
-      release = offer(item.id, { video, hls, stream, kind: "preview" });
+      release = offer(item.id, {
+        video,
+        hls,
+        stream,
+        deadline: streamDeadline(url),
+        kind: "preview",
+      });
       await video.play();
     }
     void load().catch(fallback);
