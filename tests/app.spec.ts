@@ -1276,6 +1276,14 @@ test.describe("phone navigation", () => {
       };
     });
     await page.route("https://**/*", (r) => r.abort());
+    // The poster assertion requires a decodable portrait thumbnail. Aborting
+    // every image races the card's fallback chain against the opening tap.
+    await page.route("https://i.ytimg.com/vi_webp/*/oardefault.webp", (r) =>
+      r.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1280"/>',
+      }),
+    );
     await page.route("**/relay", (r) => {
       const { url, body, headers } = r.request().postDataJSON();
       if (url.includes("sw.js_data"))
