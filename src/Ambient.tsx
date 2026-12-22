@@ -5,9 +5,11 @@ import { useEffect, useRef, type RefObject } from "react";
 export function Ambient({
   screen,
   poster,
+  intensity,
 }: {
   screen: RefObject<HTMLVideoElement | null>;
   poster: string;
+  intensity: number;
 }) {
   const ref = useRef<HTMLCanvasElement>(null),
     blend = useRef<HTMLCanvasElement>(null);
@@ -26,18 +28,18 @@ export function Ambient({
       visible = true;
     function sample() {
       clearTimeout(timer);
-      if (
-        !visible ||
-        document.hidden ||
-        video.paused ||
-        video.ended ||
-        reduce.matches
-      )
-        return;
+      if (!visible || document.hidden || video.ended || reduce.matches) return;
       if (video.readyState >= 2 && video.videoWidth) {
         try {
+          // Project the lower edge onto the details area. The two buffers
+          // crossfade without sampling pixels back across the CDN boundary.
+          const h = Math.max(1, Math.floor(video.videoHeight * 0.32));
           (front ? ctx! : other!).drawImage(
             video,
+            0,
+            video.videoHeight - h,
+            video.videoWidth,
+            h,
             0,
             0,
             canvas.width,
@@ -50,7 +52,7 @@ export function Ambient({
           return;
         }
       }
-      timer = window.setTimeout(sample, 750);
+      if (!video.paused) timer = window.setTimeout(sample, 520);
     }
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
@@ -72,14 +74,17 @@ export function Ambient({
     <div
       className="ambient"
       aria-hidden="true"
-      style={{ backgroundImage: "url(" + JSON.stringify(poster) + ")" }}
+      style={{
+        opacity: intensity / 100,
+        backgroundImage: "url(" + JSON.stringify(poster) + ")",
+      }}
     >
-      <canvas width={12} height={6} ref={ref} />
+      <canvas width={24} height={5} ref={ref} />
       <canvas
-        width={12}
-        height={6}
+        width={24}
+        height={5}
         ref={blend}
-        style={{ opacity: 0, transition: "opacity 650ms linear" }}
+        style={{ opacity: 0, transition: "opacity 470ms linear" }}
       />
     </div>
   );

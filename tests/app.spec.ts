@@ -1674,7 +1674,7 @@ test("dragging previews frames, fine seeks and commits once on release", async (
     /M4.jpg/,
   );
   await page.mouse.move(r.x + r.width * 0.75, y - 55);
-  await expect(page.locator(".scrub")).toContainText("1:45 · Fine");
+  await expect(page.locator(".scrub")).toContainText("1:45.0 · Fine");
   await expect(page.locator(".storyStrip img")).toHaveCount(5);
   await expect(page.locator("video")).toHaveJSProperty("currentTime", 10);
   await page.mouse.up();
@@ -1723,13 +1723,18 @@ test("pinch fills the player and landscape swipe opens recommendations", async (
     });
   }
   await send("touchStart", [310, 150], [540, 150]);
-  await send("touchMove", [200, 150], [650, 150]);
+  await send("touchMove", [285, 150], [565, 150]);
   await send("touchEnd");
-  await expect(page.locator("video")).toHaveCSS("object-fit", "cover");
-  await send("touchStart", [200, 150], [650, 150]);
+  // The rendered 16:9 picture must reach both landscape edges.
+  await expect(page.getByLabel("Reset video zoom")).toContainText("Fill");
+  const scale = await page
+    .locator("video")
+    .evaluate((v) => new DOMMatrix(getComputedStyle(v).transform).a);
+  expect((scale * 393 * 16) / 9).toBeCloseTo(852, 1);
+  await send("touchStart", [285, 150], [565, 150]);
   await send("touchMove", [310, 150], [540, 150]);
   await send("touchEnd");
-  await expect(page.locator("video")).toHaveCSS("object-fit", "contain");
+  await expect(page.locator("video")).toHaveCSS("transform", "none");
   const rail = page.locator(".relatedVideos");
   const stage = page.locator(".stage");
   const media = await page.locator("video").elementHandle();
@@ -5123,4 +5128,178 @@ test("remote track changes keep audio mode and only expose previous when availab
     .poll(() => page.evaluate(() => Reflect.get(window, "remoteprevioustrack")))
     .toBeNull();
   await expect(audio).toHaveAttribute("data-stream", /audio.m4a/);
+});
+
+test("pinch zoom, pan and rotate preserve the player and its clock", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Off");
+  await tick(28);
+  const clip = page.locator(".watch video");
+  const original = await clip.elementHandle();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const fingers = (span: number) => [
+    { x: 195 - span, y: 150, id: 0 },
+    { x: 195 + span, y: 150, id: 1 },
+  ];
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: fingers(35),
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: fingers(85),
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  const reset = page.getByLabel("Reset video zoom");
+  await expect(reset).toBeVisible();
+  const transform = () => clip.evaluate((v) => v.style.transform);
+  await expect.poll(transform).toContain("scale(2.");
+  const initial = await transform();
+  await page.mouse.move(150, 145);
+  await page.mouse.down();
+  await page.mouse.move(205, 174);
+  await page.mouse.up();
+  expect(await transform()).not.toBe(initial);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator(".watch.cinema")).toBeVisible();
+  await expect.poll(transform).toContain("scale(2.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".watch.cinema")).toHaveCount(0);
+  expect(
+    await original!.evaluate(
+      (el) => el === document.querySelector(".watch video"),
+    ),
+  ).toBe(true);
+  await expect(clip).toHaveJSProperty("currentTime", 28);
+  await reset.click();
+  await expect.poll(transform).toBe("");
+});
+
+test("extra fine scrubbing shows tenths and cancels on rotation", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Off");
+  await tick(26);
+  const r = (await page.getByLabel("Seek", { exact: true }).boundingBox())!;
+  const y = r.y + r.height / 2;
+  await page.mouse.move(r.x + r.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.7, y - 110);
+  await expect(page.locator(".scrub")).toContainText("1:41.0 · Extra fine");
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator(".scrub")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.locator("video")).toHaveJSProperty("currentTime", 26);
+});
+
+test("remembered channel speed survives audio mode and a second visit", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("/next")) return r.fallback();
+    return r.fulfill({
+      json: {
+        videoMetadataRenderer: {
+          owner: {
+            videoOwnerRenderer: {
+              title: { simpleText: "Blue" },
+              navigationEndpoint: {
+                browseEndpoint: { browseId: "UCabcdefghijklmnopqrstuv" },
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+  const open = () => page.getByText("Ocean sunset").click();
+  await open();
+  await page.getByLabel("Playback settings").click();
+  const slider = page.getByRole("slider", { name: /Playback speed/ });
+  await slider.press("ArrowRight");
+  await page.getByRole("switch", { name: "Remember for this channel" }).check();
+  await expect(page.locator(".watch video")).toHaveJSProperty(
+    "playbackRate",
+    1.05,
+  );
+  await page.getByText("Listen in background").click();
+  await expect(page.locator("audio")).toHaveJSProperty("playbackRate", 1.05);
+  await page.reload();
+  await open();
+  await expect(page.locator(".watch video")).toHaveJSProperty(
+    "playbackRate",
+    1.05,
+  );
+  await page.getByLabel("Playback settings").click();
+  await page
+    .getByRole("switch", { name: "Remember for this channel" })
+    .uncheck();
+  await expect(
+    page.getByRole("switch", { name: "Remember for this channel" }),
+  ).not.toBeChecked();
+  await page
+    .getByRole("slider", { name: "Glow intensity" })
+    .press("ArrowRight");
+  await expect(page.locator(".ambient")).toHaveCSS("opacity", "0.4");
+});
+
+test("offline buffered playback survives a network switch and stalled events", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const ids = lookups(page);
+  const { tick } = await fixture(page, "Off");
+  await tick(17);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await expect(page.locator(".networkBadge")).toHaveText("Offline");
+  await tick(18);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator(".networkBadge")).toHaveCount(0);
+  await page.locator("video").dispatchEvent("stalled");
+  await tick(20);
+  await page.clock.fastForward(4100);
+  expect(ids).toHaveLength(1);
+  await page.locator("video").dispatchEvent("stalled");
+  await page.clock.fastForward(4100);
+  await expect.poll(() => ids.length).toBe(2);
+});
+
+test("incoming Short keeps its image until the decoder has a frame", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (route) => {
+    if (!route.request().postDataJSON().url.includes("/reel_watch_sequence"))
+      return route.fallback();
+    return route.fulfill({
+      json: {
+        entries: ["abcdefghijk", "12345678901"].map((videoId) => ({
+          command: { reelWatchEndpoint: { videoId } },
+        })),
+      },
+    });
+  });
+  await page.getByLabel("Watch Shorts").click();
+  await expect(page.locator(".swipePreview.ahead")).toHaveAttribute(
+    "data-clip",
+    "12345678901",
+  );
+  await page.evaluate(() => {
+    HTMLMediaElement.prototype.play = () => new Promise<void>(() => {});
+  });
+  await page.mouse.move(160, 450);
+  await page.mouse.down();
+  await page.mouse.move(160, 200);
+  await page.mouse.up();
+  const layer = page.locator(".shortBridge");
+  await expect(layer).toHaveCSS("background-image", /12345678901/);
+  await expect(layer).toHaveCSS("pointer-events", "none");
+  await page.locator(".reel video").dispatchEvent("loadeddata");
+  await expect(layer).toHaveCount(0, { timeout: 750 });
 });

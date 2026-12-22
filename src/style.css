@@ -2224,9 +2224,6 @@ body:has(.cinema) {
   }
 }
 
-.watch video.zoomFill {
-  object-fit: cover;
-}
 .reel .stage {
   isolation: isolate;
   color: #fff;
@@ -3453,4 +3450,85 @@ main.readingHome::before {
 .recent button[aria-label^="Remove search"] {
   font-size: 22px;
   color: var(--dim);
+}
+
+.zoomReset[hidden] {
+  display: none;
+}
+.zoomReset:not([hidden]) {
+  position: absolute;
+  top: 24%;
+  z-index: 6;
+  background: #101010c9;
+  color: white;
+  padding: 8px 14px;
+  min-height: 36px;
+  border-radius: 22px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.quiet .zoomReset {
+  visibility: hidden;
+}
+.speedControls input,
+.list .row input[type="range"] {
+  accent-color: var(--red);
+}
+.speedControls {
+  padding: 4px 0 12px;
+}
+.speedControls strong {
+  font-variant-numeric: tabular-nums;
+}
+.speedControls input[type="range"] {
+  width: 100%;
+  margin: 0;
+  height: 40px;
+}
+.speedControls > div {
+  display: flex;
+  gap: 6px;
+}
+.list .speedControls button {
+  justify-content: center;
+  flex: 1;
+  min-height: 38px;
+  padding: 4px;
+  background: var(--soft);
+  border-radius: 12px;
+  font-size: 14px;
+}
+.list .speedControls button[aria-pressed="true"] {
+  background: var(--fg, white);
+  color: var(--bg);
+}
+.networkBadge {
+  position: absolute;
+  z-index: 4;
+  top: 28%;
+  padding: 6px 12px;
+  border-radius: 18px;
+  background: #101010db;
+  color: white;
+  font-size: 13px;
+  pointer-events: none;
+}
+.shortBridge {
+  position: absolute;
+  inset: 0;
+  background: black center/cover no-repeat;
+  pointer-events: none;
+}
+.shortBridge canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media (min-aspect-ratio: 3/4) {
+  .shortBridge {
+    background-size: contain;
+  }
+  .shortBridge canvas {
+    object-fit: contain;
+  }
 }

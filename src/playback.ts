@@ -469,30 +469,31 @@ export function usePreload(
     if (!next && !previous) return;
     const current = video.current!;
     let timer = 0,
-      generation = 0;
+      backTimer = 0;
     const releases = new Map<string, () => void>();
     let scheduled = false;
     function stop() {
       scheduled = false;
-      generation++;
       clearTimeout(timer);
+      clearTimeout(backTimer);
       for (const dispose of releases.values()) dispose();
       releases.clear();
+    }
+    function warm(id: string) {
+      if (!canPrepare() || current.paused) return;
+      const image = new Image();
+      image.src = thumbnails(id, true)[0];
+      releases.set(id, prepareShort(id));
     }
     function schedule() {
       stop();
       if (!canPrepare() || current.paused) return;
       scheduled = true;
-      const run = generation;
-      timer = window.setTimeout(() => {
-        if (!canPrepare() || current.paused) return;
-        for (const id of new Set([next, previous])) {
-          if (!id || (id !== next && !allowMedia())) continue;
-          const image = new Image();
-          image.src = thumbnails(id, true)[0];
-          releases.set(id, prepareShort(id));
-        }
-      }, 110);
+      // Give the forward swipe first access to the connection. During a
+      // run of quick flicks, don't fetch the back buffer on every clip.
+      if (next) timer = window.setTimeout(() => warm(next), 40);
+      if (previous && previous !== next && allowMedia())
+        backTimer = window.setTimeout(() => warm(previous), next ? 380 : 60);
     }
     const controller = new AbortController();
     const options = { signal: controller.signal };
