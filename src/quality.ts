@@ -1,3 +1,4 @@
+import { profileKey } from "./profileStorage";
 import type Hls from "hls.js";
 
 export function qualityOptions(hls: Hls) {
@@ -32,13 +33,15 @@ export function networkProfile() {
 }
 export function qualityPreference() {
   try {
-    return localStorage.getItem("itube:quality:" + networkProfile()) || "auto";
+    return (
+      localStorage.getItem(profileKey("quality:" + networkProfile())) || "auto"
+    );
   } catch {
     return "auto";
   }
 }
 export function rememberQuality(value: string) {
   try {
-    localStorage.setItem("itube:quality:" + networkProfile(), value);
+    localStorage.setItem(profileKey("quality:" + networkProfile()), value);
   } catch {}
 }

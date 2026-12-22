@@ -1,0 +1,295 @@
+import {
+  useEffect,
+  useState,
+  useContext,
+  useMemo,
+  type RefObject,
+} from "react";
+import { Context, read, store } from "./library";
+import { field, label } from "./browser";
+import { clock } from "./chapters";
+
+type Media = RefObject<HTMLMediaElement | null>;
+type Preferences = {
+  language: string;
+  visible?: boolean;
+  size: string;
+  background: string;
+};
+export function useCaptions(media: Media, transcript: boolean) {
+  const [pref, set] = useState(() =>
+    read<Preferences>("captions", { language: "", size: "", background: "" }),
+  );
+  const [tracks, list] = useState<TextTrack[]>([]);
+  const [cc, select] = useState<TextTrack>();
+  const [subtitles, display] = useState(false);
+  function change(part: Partial<Preferences>) {
+    const next = { ...pref, ...part };
+    store("captions", next);
+    set(next);
+  }
+  useEffect(() => {
+    const el = media.current!;
+    function update() {
+      const available = Array.from(el.textTracks).filter(
+        (t) => t.kind === "captions" || t.kind === "subtitles",
+      );
+      const current = available.find((t) => t.mode === "showing");
+      const active =
+        available.find((t) => pref.language && t.language === pref.language) ||
+        available.find(
+          (t) =>
+            pref.language &&
+            t.language.split("-")[0] === pref.language.split("-")[0],
+        ) ||
+        current ||
+        available[0];
+      const visible = pref.visible ?? !!current;
+      for (const t of available) {
+        const mode =
+          t === active
+            ? visible
+              ? "showing"
+              : transcript
+                ? "hidden"
+                : "disabled"
+            : "disabled";
+        if (t.mode !== mode) t.mode = mode;
+      }
+      list(available);
+      select(active);
+      display(visible && !!active);
+    }
+    update();
+    const controller = new AbortController();
+    for (const name of ["addtrack", "removetrack", "change"])
+      el.textTracks.addEventListener(name, update, {
+        signal: controller.signal,
+      });
+    el.addEventListener("loadedmetadata", update, {
+      signal: controller.signal,
+    });
+    return () => controller.abort();
+  }, [media, pref, transcript]);
+  const languages = [
+    ...new Set(
+      [
+        ...tracks.map((t) => t.language).filter(Boolean),
+        pref.language,
+        "en",
+        "de",
+        "fr",
+        "es",
+        "it",
+        "ja",
+      ].filter(Boolean),
+    ),
+  ];
+  const controls = (
+    <details className="captionOptions">
+      <summary>Caption preferences</summary>
+      <label className="row">
+        Show captions
+        <input
+          type="checkbox"
+          role="switch"
+          checked={pref.visible ?? subtitles}
+          onChange={(e) => change({ visible: e.target.checked })}
+        />
+      </label>
+      <label className="row">
+        Preferred language
+        <select
+          value={pref.language}
+          onChange={(e) => change({ language: e.target.value })}
+        >
+          <option value="">Automatic</option>
+          {languages.map((lang) => (
+            <option key={lang} value={lang}>
+              {lang.toUpperCase()}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="row">
+        Text size
+        <select
+          value={pref.size}
+          onChange={(e) => change({ size: e.target.value })}
+        >
+          <option value="">Automatic</option>
+          <option value="14px">Small</option>
+          <option value="18px">Medium</option>
+          <option value="24px">Large</option>
+        </select>
+      </label>
+      <label className="row">
+        Background
+        <select
+          value={pref.background}
+          onChange={(e) => change({ background: e.target.value })}
+        >
+          <option value="">Automatic</option>
+          <option value="#000">Black</option>
+          <option value="#0009">Translucent</option>
+          <option value="transparent">None</option>
+        </select>
+      </label>
+      <small>
+        Available tracks and styling depend on the stream and system player.
+      </small>
+    </details>
+  );
+  useEffect(() => {
+    const el = media.current!;
+    el.style.setProperty("--cc-size", pref.size);
+    el.style.setProperty("--cc-bg", pref.background);
+    el.toggleAttribute("data-cc-size", !!pref.size);
+    el.toggleAttribute("data-cc-bg", !!pref.background);
+  }, [media, pref]);
+  return {
+    cc,
+    subtitles,
+    controls,
+    toggleCaptions: () => change({ visible: !subtitles }),
+  };
+}
+type Line = { start: number; end: number; text: string };
+function lines(data: any) {
+  const result: Line[] = [];
+  function visit(n: any) {
+    if (!n || typeof n !== "object") return;
+    const r = n.transcriptSegmentRenderer;
+    if (!r) return Object.values(n).forEach(visit);
+    const start = Number(r.startMs) / 1000,
+      end = Number(r.endMs) / 1000,
+      text = label(r.snippet);
+    if (text && Number.isFinite(start) && start >= 0 && end > start)
+      result.push({ start, end, text });
+  }
+  visit(data);
+  return result.sort((a, b) => a.start - b.start);
+}
+export function Transcript({
+  media,
+  track,
+  id,
+  params,
+}: {
+  media: Media;
+  track?: TextTrack;
+  id: string;
+  params?: string;
+}) {
+  const { user } = useContext(Context);
+  const [rows, load] = useState<Line[]>([]),
+    [native, cues] = useState<Line[]>([]);
+  const [busy, wait] = useState(true);
+  const [query, search] = useState("");
+  const source =
+    native.length && track?.language ? native : rows.length ? rows : native;
+  const hits = useMemo(
+    () =>
+      source.filter((r) =>
+        r.text.toLowerCase().includes(query.trim().toLowerCase()),
+      ),
+    [source, query],
+  );
+  const [activeLine, highlight] = useState<Line>();
+  useEffect(() => {
+    const el = media.current!;
+    function update() {
+      const time = el.currentTime;
+      highlight(source.find((line) => line.start <= time && time < line.end));
+    }
+    update();
+    el.addEventListener("timeupdate", update);
+    return () => el.removeEventListener("timeupdate", update);
+  }, [source, media]);
+  useEffect(() => {
+    let previous: TextTrackCue | undefined;
+    let count = -1;
+    function refresh() {
+      const items = track?.cues;
+      if (count === (items?.length ?? 0) && previous === items?.[0]) return;
+      previous = items?.[0];
+      count = items?.length ?? 0;
+      cues(
+        Array.from(items || []).flatMap((c) => {
+          const cue = c as VTTCue;
+          const text = cue.getCueAsHTML?.().textContent || cue.text;
+          return text ? [{ start: c.startTime, end: c.endTime, text }] : [];
+        }),
+      );
+    }
+    refresh();
+    const timer = setInterval(refresh, 1000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [track, media]);
+  useEffect(() => {
+    let active = true;
+    async function fetchLines() {
+      let token = params;
+      if (!token) {
+        const next = await user.actions.execute("/next", {
+          client: "WEB",
+          videoId: id,
+        });
+        token = field(
+          next.data.engagementPanels,
+          "getTranscriptEndpoint",
+        )?.params;
+      }
+      if (!active || typeof token !== "string" || !token) return;
+      const r = await user.actions.execute("/get_transcript", {
+        client: "WEB",
+        params: token,
+      });
+      if (active && r.success) load(lines(r.data));
+    }
+    void fetchLines()
+      .catch(() => {})
+      .finally(() => {
+        if (active) wait(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, id, params]);
+
+  return (
+    <div className="transcript list">
+      <input
+        aria-label="Search transcript"
+        type="search"
+        placeholder="Search transcript"
+        value={query}
+        onChange={(e) => search(e.target.value)}
+      />
+      {!hits.length && (
+        <p role="status">
+          {source.length
+            ? "No matching lines"
+            : busy
+              ? "Loading transcript…"
+              : "No readable transcript available for this video."}
+        </p>
+      )}
+      {hits.map((line, i) => (
+        <button
+          key={line.start + ":" + i}
+          aria-current={activeLine === line ? "true" : undefined}
+          onClick={() => {
+            media.current!.currentTime = line.start;
+            highlight(line);
+          }}
+        >
+          <time>{clock(line.start)}</time>
+          {line.text}
+        </button>
+      ))}
+    </div>
+  );
+}

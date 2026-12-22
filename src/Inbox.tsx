@@ -1,3 +1,5 @@
+import { reportError } from "./diagnostics";
+import { accepted } from "./browser";
 import { useContext, useState, useEffect } from "react";
 import { Bell, RotateCw } from "lucide-react";
 import { Context, Sheet, Thumbnail } from "./library";
@@ -52,7 +54,7 @@ function entries(data: any) {
   visit(data);
   return [...rows.values()];
 }
-async function inbox(user: Client) {
+export async function inbox(user: Client) {
   for (const client of ["TV", "WEB"] as const) {
     try {
       const r = await user.actions.execute(
@@ -62,17 +64,12 @@ async function inbox(user: Client) {
           notificationsMenuRequestType: "NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX",
         },
       );
-      if (
-        !r.success ||
-        r.data.error ||
-        r.data.responseContext?.mainAppWebResponseContext?.loggedOut === true
-      )
-        continue;
+      if (!accepted(r)) continue;
       const notices = entries(r.data);
       if (
         notices.length ||
-        field(r.data, "multiPageMenuRenderer") ||
-        field(r.data, "messageRenderer")
+        (field(r.data, "multiPageMenuRenderer") &&
+          field(r.data, "sectionListRenderer"))
       )
         return notices;
     } catch {}
@@ -106,7 +103,10 @@ export function Inbox({
           }
         })
         .catch(() => {
-          if (active) fail(true);
+          if (active) {
+            reportError("inbox");
+            fail(true);
+          }
         });
     }
     return () => {
@@ -126,7 +126,7 @@ export function Inbox({
           r.data?.unseenCount ??
             field(r.data, "updateNotificationsUnseenCountAction")?.unseenCount,
         );
-        if (active && Number.isInteger(n) && n >= 0) count(n);
+        if (accepted(r) && active && Number.isInteger(n) && n >= 0) count(n);
       } catch {}
     }
     const timer = setTimeout(check, 4000);

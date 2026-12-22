@@ -1,3 +1,5 @@
+import { reportError } from "./diagnostics";
+import { accepted } from "./browser";
 import { useState, useContext } from "react";
 import { ArrowUp, ArrowDown, Plus, ListVideo, Trash2 } from "lucide-react";
 import { playlistEntries, type Page, type Video } from "./browser";
@@ -33,14 +35,14 @@ export function NewPlaylist({
             ...(video ? { videoIds: [video.id] } : {}),
           });
           const id = r.data?.playlistId;
-          if (!id || !r.success || r.data.error || !/^PL[-\w]+$/.test(id))
-            throw Error();
+          if (!id || !accepted(r) || !/^PL[-\w]+$/.test(id)) throw Error();
           cache.delete("Playlists/");
           saveFeeds();
           notify("Private playlist created");
           create(false);
           done(id, title);
         } catch {
+          reportError("playlist_write");
           fail(true);
         } finally {
           wait(false);
@@ -117,19 +119,16 @@ export function EditPlaylist({
           })
         : await user.actions.execute("/playlist/delete", { playlistId: id });
       if (
-        !r.success ||
-        r.data.error ||
-        r.data.alerts?.some((a: any) => a.alertRenderer?.type === "ERROR") ||
-        (action
-          ? r.data.status !== "STATUS_SUCCEEDED"
-          : (!r.data.responseContext && r.data.status !== "STATUS_SUCCEEDED") ||
-            (r.data.status && r.data.status !== "STATUS_SUCCEEDED"))
+        !accepted(r) ||
+        (r.data.status !== "STATUS_SUCCEEDED" &&
+          (action || !r.data.actions?.length))
       )
         throw Error();
       cache.delete("Playlists/");
       done();
       saveFeeds();
     } catch {
+      reportError("playlist_write");
       fail(true);
     } finally {
       wait(false);

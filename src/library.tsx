@@ -1,3 +1,4 @@
+import { profileKey } from "./profileStorage";
 import { reportError } from "./diagnostics";
 import { rateVideo, useRating } from "./ratings";
 import { FeedPlayback } from "./FeedPlayback";
@@ -39,7 +40,7 @@ import { useBranding, type Branding } from "./branding";
 export function read<T>(key: string, fallback: T): T {
   try {
     return (
-      JSON.parse(localStorage.getItem("itube:" + key) || "null") ?? fallback
+      JSON.parse(localStorage.getItem(profileKey(key)) || "null") ?? fallback
     );
   } catch {
     return fallback;
@@ -47,7 +48,7 @@ export function read<T>(key: string, fallback: T): T {
 }
 export function store(key: string, value: unknown) {
   try {
-    localStorage.setItem("itube:" + key, JSON.stringify(value));
+    localStorage.setItem(profileKey(key), JSON.stringify(value));
   } catch {}
 }
 export type Position = { time: number; length: number };

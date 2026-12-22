@@ -99,6 +99,22 @@ export async function connect() {
     },
   });
 }
+// A successful HTTP status can still carry an account error or signed-out shell.
+export function accepted(r: { success: boolean; data: any }) {
+  const data = r.data;
+  return !!(
+    r.success &&
+    data &&
+    !data.error &&
+    data.responseContext?.mainAppWebResponseContext?.loggedOut !== true &&
+    (!data.status || data.status === "STATUS_SUCCEEDED") &&
+    !data.alerts?.some(
+      (a: any) =>
+        a.alertRenderer?.type === "ERROR" ||
+        a.alertWithButtonRenderer?.type === "ERROR",
+    )
+  );
+}
 // TV feeds contain several renderer shapes. Extract plain text only.
 export function label(x: any): string {
   return String(
@@ -320,7 +336,13 @@ export function videos(data: unknown, layout?: HomeRow[]) {
       short,
       by,
       stats,
-      channel: field(v, "browseId") || "",
+      channel:
+        field(
+          v.shortBylineText || v.longBylineText || v.ownerText,
+          "browseId",
+        ) ||
+        field(v, "browseId") ||
+        "",
       duration: duration || badge,
       avatar:
         stackedAvatars(field(v, "avatarStackViewModel")) ||
@@ -338,6 +360,7 @@ export function videos(data: unknown, layout?: HomeRow[]) {
       field(v, "playlistEditEndpoint")?.actions?.[0]?.setVideoId;
     if (typeof entry === "string") playlistEntries.set(out.get(id)!, entry);
     if (
+      v.buttons ||
       v.menu ||
       v.onLongPressCommand ||
       v.metadata?.lockupMetadataViewModel?.menuButton ||
@@ -633,6 +656,8 @@ export async function watch(yt: Client, id: string) {
   rememberLogo(creator);
   return {
     ...creator,
+    transcript: field(data.engagementPanels, "getTranscriptEndpoint")
+      ?.params as string | undefined,
     music:
       label(
         field(data, "reelPlayerOverlayRenderer")
@@ -767,7 +792,8 @@ export async function playlistOptions(user: Client, id: string) {
     "/playlist/get_add_to_playlist",
     { videoIds: [id], excludeWatchLater: false },
   );
-  if (!success || data.error || !Array.isArray(data.playlists)) throw Error();
+  if (!accepted({ success, data }) || !Array.isArray(data.playlists))
+    throw Error();
   const lists = new Map<
     string,
     { id: string; title: string; selected: boolean }
@@ -908,17 +934,28 @@ function choices(v: any) {
       return;
     }
     const title = (
-      label(option.text || option.title) || String(option.tooltip || "")
+      label(option.text || option.title) ||
+      String(
+        option.tooltip ||
+          option.accessibilityData?.accessibilityData?.label ||
+          "",
+      )
     ).replace(/’/g, "'");
     const token = field(option, "feedbackEndpoint")?.feedbackToken;
+    const removal =
+      /^(?:aus (?:dem )?wiedergabeverlauf entfernen|aus verlauf entfernen|remove from watch history)$/i.test(
+        title,
+      );
     if (
       typeof token === "string" &&
-      /^(not interested|don't recommend channel|remove from watch history)$/i.test(
-        title,
-      ) &&
+      token.length > 0 &&
+      (removal || /^(not interested|don't recommend channel)$/i.test(title)) &&
       !result.some((r) => r.title === title)
     )
-      result.push({ title, token });
+      result.push({
+        title: removal ? "Remove from watch history" : title,
+        token,
+      });
   }
   visit(v);
   return result;

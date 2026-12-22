@@ -1,9 +1,11 @@
+import { snapshot as localList, saveSnapshot } from "./session";
+import { Transcript, useCaptions } from "./Captions";
 import { useSpeed } from "./speed";
 import { watchHistory } from "./watchHistory";
 import { flushSync } from "react-dom";
 import { rateVideo, recordRating, useRating } from "./ratings";
 import { Ambient } from "./Ambient";
-import { openingPoster, useOpening } from "./motion";
+import { openingPoster, useOpening, pageShort } from "./motion";
 import { PlaybackMetrics } from "./performance";
 import { reportError } from "./diagnostics";
 import { version } from "../package.json";
@@ -368,7 +370,7 @@ export function Player({
   }, [id, v.title, v.by, poster]);
   const marked = saved.some((x) => x.id === id);
   useLayoutEffect(() => {
-    if (!mini && !item.short) window.scrollTo(0, 0);
+    if (!mini) window.scrollTo(0, 0);
   }, [mini, item.short]);
   useEffect(() => {
     let active = true;
@@ -471,6 +473,17 @@ export function Player({
       const t = video.currentTime;
       if (force || Date.now() - lastSave > 4000) {
         store("pos:" + id, { time: t, length: video.duration });
+        if (!item.short && video.duration > 0) {
+          const previous = localList("resume");
+          const keep =
+            t >= 10 && t < video.duration - 10 && t / video.duration < 0.98;
+          if (
+            keep ? previous[0]?.id !== id : previous.some((x) => x.id === id)
+          ) {
+            const rest = previous.filter((x) => x.id !== id);
+            saveSnapshot("resume", keep ? [item, ...rest].slice(0, 12) : rest);
+          }
+        }
         lastSave = Date.now();
       }
       if (
@@ -1148,13 +1161,47 @@ export function Player({
   const [activity, wake] = useState(0);
   const [autoplay, auto] = useState(() => read("autoplay", false));
   const [muted, mute] = useState(false);
-  const [cc, caption] = useState<TextTrack>();
-  const [subtitles, display] = useState(false);
+  const {
+    cc,
+    subtitles,
+    controls: captionOptions,
+    toggleCaptions,
+  } = useCaptions(media, sheet === "Transcript");
+  const [automatic, advanceShorts] = useState(() => read("autoShorts", false));
+  const shortLoop = !!item.short && !automatic && sleep !== -1;
+  const shortTap = useRef(0);
+  const [heart, pulse] = useState(false);
+  useEffect(() => () => clearTimeout(shortTap.current), []);
+  useEffect(() => {
+    if (!heart) return;
+    const t = setTimeout(() => pulse(false), 650);
+    return () => clearTimeout(t);
+  }, [heart]);
+  function tapShort() {
+    if (shortTap.current) {
+      clearTimeout(shortTap.current);
+      shortTap.current = 0;
+      if (rating === "LIKE") pulse(true);
+      else if (details && !busy)
+        void interact("LIKE").then((ok) => {
+          if (ok) pulse(true);
+        });
+      else notify("Like unavailable while loading");
+      return;
+    }
+    // A paused video needs the tap itself to satisfy WebKit's play policy.
+    const paused = media.current!.paused;
+    if (paused) toggle();
+    shortTap.current = window.setTimeout(() => {
+      shortTap.current = 0;
+      if (!paused) toggle();
+    }, 255);
+  }
   const miniBar = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const el = screen.current!;
     el.hidden = listening;
-    el.loop = !!item.short && sleep !== -1;
+    el.loop = shortLoop;
     el.muted = muted;
     if (el.readyState < 2 && el.getAttribute("poster") !== poster)
       el.poster = poster;
@@ -1226,28 +1273,27 @@ export function Player({
       setSleep(0);
       return;
     }
-    if (item.short) return;
+    if (item.short) {
+      if (
+        automatic &&
+        !document.hidden &&
+        !sheet &&
+        !document.querySelector("dialog[open]")
+      ) {
+        if (
+          nextShort &&
+          dock.current &&
+          screen.current &&
+          !matchMedia("(prefers-reduced-motion: reduce)").matches
+        )
+          pageShort(dock.current, screen.current, -1, 2.4);
+        stepShort(1);
+      }
+      return;
+    }
     if (queued) advance(listening);
     else if (autoplay && next && !mini && !document.hidden) skipNext?.();
   }
-  useEffect(() => {
-    const video = media.current!;
-    function tracks() {
-      const available = Array.from(video.textTracks).filter(
-        (t) => t.kind === "captions" || t.kind === "subtitles",
-      );
-      const selected = available.find((t) => t.mode === "showing");
-      caption(selected || available[0]);
-      display(!!selected);
-    }
-    tracks();
-    const controller = new AbortController();
-    for (const name of ["addtrack", "removetrack", "change"])
-      video.textTracks.addEventListener(name, tracks, {
-        signal: controller.signal,
-      });
-    return () => controller.abort();
-  }, [media]);
   useEffect(() => {
     if (item.short || !shown || paused || sheet || mini) return;
     const t = setTimeout(() => {
@@ -1322,6 +1368,7 @@ export function Player({
         set({ ...details, subscribed: !sub });
       } else {
         await rateVideo(user, id, rating === action ? "INDIFFERENT" : action);
+        return true;
       }
     } catch {
       reportError("action");
@@ -1483,7 +1530,7 @@ export function Player({
         >
           <audio
             ref={sound}
-            loop={!!item.short && sleep !== -1}
+            loop={shortLoop}
             muted={muted}
             onEnded={ended}
             preload="none"
@@ -1516,8 +1563,13 @@ export function Player({
               <button
                 className="shortSurface"
                 aria-label={paused ? "Play Short" : "Pause Short"}
-                onClick={toggle}
+                onClick={(e) => (e.detail === 0 ? toggle() : tapShort())}
               />
+              {heart && (
+                <div className="shortHeart" aria-hidden="true">
+                  <Heart fill="currentColor" size={88} />
+                </div>
+              )}
               {flash && !error && (!status || status === "Play") && (
                 <div className="transport" aria-hidden="true">
                   <span className="tapFlash" key={flash.at}>
@@ -1656,10 +1708,7 @@ export function Player({
                   <button
                     aria-label="Captions"
                     aria-pressed={subtitles}
-                    onClick={() => {
-                      cc.mode = subtitles ? "disabled" : "showing";
-                      display(!subtitles);
-                    }}
+                    onClick={toggleCaptions}
                   >
                     <Captions />
                   </button>
@@ -1763,6 +1812,10 @@ export function Player({
                 Retry
               </button>
             </div>
+          ) : status === "Play" && item.short && !flash ? (
+            <span className="shortPrompt" role="status">
+              Tap to play
+            </span>
           ) : status && status !== "Play" ? (
             <span
               role="status"
@@ -1969,7 +2022,14 @@ export function Player({
       )}
       {sheet && sheet !== "Comments" && sheet !== "More videos" && (
         <Sheet title={sheet} close={() => show("")}>
-          {sheet === "Chapters" ? (
+          {sheet === "Transcript" ? (
+            <Transcript
+              id={id}
+              media={media}
+              track={cc}
+              params={details?.transcript}
+            />
+          ) : sheet === "Chapters" ? (
             <div className="list chapters">
               {details?.chapters.map((c) => (
                 <button
@@ -1987,6 +2047,9 @@ export function Player({
           ) : sheet === "Description" ? (
             <section className="copy">
               <h2>{v.title}</h2>
+              <button onClick={() => show("Transcript")}>
+                Show transcript
+              </button>
               {branding !== "Off" &&
                 (alt.title || alt.image || originals.has(id)) && (
                   <>
@@ -2188,6 +2251,24 @@ export function Player({
                   />
                 </label>
               )}
+              {item.short && (
+                <label className="row">
+                  Auto-advance Shorts
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={automatic}
+                    onChange={(e) => {
+                      advanceShorts(e.target.checked);
+                      store("autoShorts", e.target.checked);
+                    }}
+                  />
+                </label>
+              )}
+              <button onClick={() => show("Transcript")}>
+                Show transcript
+              </button>
+              {captionOptions}
               {speedControls}
               <SkipPreferences />
               {knownChannel && (

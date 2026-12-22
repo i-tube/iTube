@@ -1,3 +1,9 @@
+import {
+  identify,
+  profileKey,
+  restoreProfile,
+  profileState,
+} from "./profileStorage";
 import { setPerformanceSharing } from "./performance";
 import { setReporting } from "./diagnostics";
 import type { Client } from "./browser";
@@ -47,9 +53,25 @@ async function record(
     db.close();
   }
 }
+let restoredProfile = false;
+function decode(raw: string) {
+  const data = JSON.parse(raw);
+  restoredProfile = restoreProfile(data);
+  const { profile, legacyOwner, ...grant } = data;
+  return grant;
+}
+export async function bindProfile(user: Client, restore: boolean) {
+  if (restore && restoredProfile) return;
+  if (!restore) {
+    localKey = undefined;
+    setReporting(false);
+    setPerformanceSharing(false);
+  }
+  await identify(user, restore);
+}
 export async function savedGrant(): Promise<Grant | undefined> {
   const previous = sessionStorage.getItem(legacy);
-  if (previous) return JSON.parse(previous);
+  if (previous) return decode(previous);
   const data = await record();
   if (!data || data.epoch !== started) return;
   const bytes = await crypto.subtle.decrypt(
@@ -59,14 +81,14 @@ export async function savedGrant(): Promise<Grant | undefined> {
   );
   localKey = data.key;
   await recover(data);
-  return JSON.parse(new TextDecoder().decode(bytes));
+  return decode(new TextDecoder().decode(bytes));
 }
 export async function remember(yt: Client) {
   const grant = yt.session.oauth.oauth2_tokens;
   if (!grant?.access_token || !grant.refresh_token || !grant.expiry_date)
     throw Error("Missing credentials");
   if (stopped) return;
-  const json = JSON.stringify(grant);
+  const json = JSON.stringify({ ...grant, ...profileState() });
   try {
     const key =
       localKey ??
@@ -106,7 +128,7 @@ window.addEventListener("pageshow", (e) => {
 export async function forget() {
   stopped = true;
   try {
-    localStorage.removeItem("itube:previewHistory");
+    localStorage.removeItem(profileKey("previewHistory"));
   } catch {}
   try {
     await record(null);
@@ -140,6 +162,7 @@ type Data = {
   dismissed: [string, number][];
   home: Video[];
   queue: Video[];
+  resume: Video[];
   visits: Visit[];
   feeds: {
     key: string;
@@ -151,10 +174,24 @@ type Data = {
   }[];
 };
 type Slot = keyof Data;
-const slots = ["home", "queue", "visits", "feeds", "dismissed"] as const;
+const slots = [
+  "home",
+  "queue",
+  "resume",
+  "visits",
+  "feeds",
+  "dismissed",
+] as const;
 let localKey: CryptoKey | undefined;
 const snapshots: Partial<Data> = {};
-const revision = { dismissed: 0, home: 0, queue: 0, visits: 0, feeds: 0 };
+const revision = {
+  resume: 0,
+  dismissed: 0,
+  home: 0,
+  queue: 0,
+  visits: 0,
+  feeds: 0,
+};
 export function snapshot<K extends Slot>(slot: K): Data[K] {
   return snapshots[slot] ?? ([] as unknown as Data[K]);
 }
@@ -195,7 +232,7 @@ async function recover(data: RecordData) {
         if (
           !stopped &&
           Array.isArray(items) &&
-          (slot === "queue" || Date.now() - at < 86400000)
+          (slot === "queue" || slot === "resume" || Date.now() - at < 86400000)
         )
           Object.assign(snapshots, { [slot]: items });
       } catch {

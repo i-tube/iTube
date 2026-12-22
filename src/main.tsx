@@ -10,6 +10,7 @@ import {
   clearSnapshots,
   snapshot,
   savedGrant,
+  bindProfile,
   remember,
   forget,
 } from "./session";
@@ -145,6 +146,8 @@ function Root() {
       else await activate(yt, signal, prompt, say);
       signal.throwIfAborted();
       prompt(undefined);
+      await bindProfile(yt, !!saved);
+      signal.throwIfAborted();
       temp(!(await remember(yt)));
       yt.session.on("update-credentials", () => {
         void remember(yt)

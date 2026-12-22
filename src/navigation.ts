@@ -1,3 +1,4 @@
+import { profilePrefix } from "./profileStorage";
 import { snapshot, saveSnapshot, type Visit, type Route } from "./session";
 import type { Page } from "./browser";
 export type { Route };
@@ -34,11 +35,18 @@ export function begin() {
 export function attachHistory() {
   history.scrollRestoration = "manual";
   // A reload can already have our back stack. Only recreate it on cold launch.
-  if (history.state?.depth === trail.length && !history.state.watch) {
-    history.replaceState({ route: trail.at(-1), depth: trail.length }, "");
+  if (
+    history.state?.profile === profilePrefix() &&
+    history.state.depth === trail.length &&
+    !history.state.watch
+  ) {
+    history.replaceState(
+      { profile: profilePrefix(), route: trail.at(-1), depth: trail.length },
+      "",
+    );
   } else {
     trail.forEach((route, i) => {
-      const state = { route, depth: i + 1 };
+      const state = { profile: profilePrefix(), route, depth: i + 1 };
       if (i) history.pushState(state, "");
       else history.replaceState(state, "");
     });
@@ -85,7 +93,7 @@ export function saveFeeds() {
 }
 export function navigate(route: Route, replace: boolean) {
   trail.push(route);
-  const state = { route, depth: trail.length };
+  const state = { profile: profilePrefix(), route, depth: trail.length };
   if (replace) history.replaceState(state, "");
   else history.pushState(state, "");
   saveVisits();
