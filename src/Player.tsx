@@ -24,6 +24,7 @@ import {
   useNextLookup,
   usePreload,
   streamFor,
+  streamDeadline,
 } from "./playback";
 import {
   PictureInPicture2,
@@ -167,8 +168,8 @@ export function Player({
     };
   }, []);
   const [listening, listen] = useState(startListening);
-  const [source, rememberSource] =
-    useState<Awaited<ReturnType<typeof streamFor>>>();
+  type Stream = Awaited<ReturnType<typeof streamFor>>;
+  const [source, rememberSource] = useState<Stream>();
   const [flash, flashIcon] = useState<{ playing: boolean; at: number }>();
   useEffect(() => {
     if (!flash) return;
@@ -181,9 +182,9 @@ export function Player({
   const playRequest = useRef(0);
   // WebKit can reset currentTime before dispatching error. The player is keyed by video ID.
   const checkpoint = useRef<number | undefined>(undefined);
-  const retryAt = useRef<{ time?: number; paused: boolean } | undefined>(
-    undefined,
-  );
+  const retryAt = useRef<
+    { time?: number; paused: boolean; replacement?: Stream } | undefined
+  >(undefined);
   const recoveries = useRef(0);
   const retryAllowed = useRef(true);
   const [metrics] = useState(
@@ -504,7 +505,48 @@ export function Player({
       notify(message);
       listen(false);
     }
-    function recover() {
+    let activeStream: Stream | undefined;
+    let pendingReplacement: number | undefined;
+    function cancelReplacement() {
+      if (pendingReplacement === undefined) return;
+      clearTimeout(pendingReplacement);
+      pendingReplacement = undefined;
+      refreshing = false;
+      failed = false;
+      retryAllowed.current = true;
+    }
+    function restart(replacement?: Stream) {
+      retryAt.current = {
+        replacement,
+        time: position() || checkpoint.current,
+        paused:
+          wasPaused ||
+          (sleepDeadline.current > 0 && Date.now() >= sleepDeadline.current),
+      };
+      again((n) => n + 1);
+    }
+    // A native HLS stall does not invalidate the current manifest. Leave the
+    // element attached until a replacement is ready in case Safari catches up.
+    function replaceStalledStream(previous: Stream) {
+      const timer = window.setTimeout(() => finish(), 4500);
+      pendingReplacement = timer;
+      function finish(next?: Stream) {
+        if (!alive || pendingReplacement !== timer) return;
+        clearTimeout(timer);
+        pendingReplacement = undefined;
+        if (
+          !next &&
+          (video.error || streamDeadline(previous.url) <= Date.now())
+        ) {
+          refreshing = false;
+          broken("resolve");
+          return;
+        }
+        restart(next ?? previous);
+      }
+      void streamFor(id, true).then(finish, () => finish());
+    }
+    function recover(stalled = false) {
       if (!alive || refreshing || suspended || document.hidden || video.ended)
         return;
       if (!navigator.onLine) {
@@ -519,13 +561,18 @@ export function Player({
       clearTimeout(foregroundCheck);
       recoveries.current++;
       metrics.recoveries++;
-      retryAt.current = {
-        time: position() || checkpoint.current,
-        paused:
-          wasPaused ||
-          (sleepDeadline.current > 0 && Date.now() >= sleepDeadline.current),
-      };
-      again((n) => n + 1);
+      if (
+        stalled &&
+        started &&
+        activeStream &&
+        !listening &&
+        !item.live &&
+        !hls &&
+        !video.error &&
+        streamDeadline(activeStream.url) > Date.now()
+      ) {
+        replaceStalledStream(activeStream);
+      } else restart();
     }
     function broken(
       code: "media" | "timeout" | "hls" | "play" | "resolve" = "media",
@@ -550,7 +597,7 @@ export function Player({
           !navigator.onLine ||
           (transient && retryAllowed.current)
         )
-          return recover();
+          return recover(code === "timeout");
         if (listening)
           return returnToVideo("Audio couldn’t play. Returning to video.");
         say("");
@@ -601,6 +648,7 @@ export function Player({
       snapshot();
     });
     function playing() {
+      cancelReplacement();
       failed = false;
       wasPaused = false;
       waiting = false;
@@ -644,6 +692,7 @@ export function Player({
       metrics.stopWaiting();
     });
     on("pause", () => {
+      if (!video.error) cancelReplacement();
       waiting = false;
       metrics.stopWaiting();
       clearTimeout(watchdog);
@@ -656,6 +705,7 @@ export function Player({
       savePosition(true);
     });
     on("ended", () => {
+      cancelReplacement();
       metrics.stopWaiting();
       pause(true);
       savePosition(true);
@@ -678,6 +728,8 @@ export function Player({
       if (started && !video.seeking && dt > 0 && dt < 3) {
         frozenSince = performance.now();
         if (!video.paused) {
+          if (pendingReplacement !== undefined && video.readyState >= 3)
+            playing();
           progressed += dt;
           if (progressed >= 20) retryAllowed.current = true;
           if (!document.hidden) metrics.played += dt;
@@ -695,6 +747,10 @@ export function Player({
       }
     });
     function background() {
+      if (pendingReplacement !== undefined) {
+        cancelReplacement();
+        failed = true;
+      }
       if (suspended) return;
       metrics.stopWaiting();
       suspended = true;
@@ -728,7 +784,7 @@ export function Player({
         }
         if (!video.seeking) {
           reportError("frozen", video, true, engine);
-          recover();
+          recover(true);
         } else guard();
       }, 4000);
     }
@@ -737,7 +793,7 @@ export function Player({
       suspended = false;
       if (video.ended) return;
       resuming = true;
-      if (failed || video.error) return recover();
+      if (failed || video.error) return recover(!video.error);
       pause(video.paused);
       if (video.paused && (started || resume?.paused || retryState?.paused)) {
         say("Play");
@@ -821,6 +877,7 @@ export function Player({
       warm.current = undefined;
       const stream =
         reused?.stream ??
+        retryState?.replacement ??
         (resume && source ? source : await streamFor(id, !!retryState));
       const { url, language, audioURL } = stream;
       if (!alive) return;
@@ -837,6 +894,7 @@ export function Player({
           }
         });
       }
+      activeStream = stream;
       rememberSource(stream);
       setAudio(undefined);
       const tracks = audioController(audioChoice, setAudio, language);
@@ -918,6 +976,7 @@ export function Player({
     return () => {
       savePosition(true);
       alive = false;
+      cancelReplacement();
       metrics.sampleFrames(screen.current!);
       metrics.stopWaiting();
       if (frameHandle !== undefined)

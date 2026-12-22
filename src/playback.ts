@@ -188,6 +188,13 @@ function cached(id: string) {
   if (entry && entry.expires > Date.now()) return entry;
   prepared.delete(id);
 }
+export function streamDeadline(url: string) {
+  const expiry = Number(
+    new URL(url).searchParams.get("expire") ||
+      url.match(/\/expire\/(\d+)/)?.[1],
+  );
+  return expiry > 0 ? expiry * 1000 - 30000 : Infinity;
+}
 function request(id: string, fresh = false) {
   const start = performance.now();
   const client = playbackClient(fresh);
@@ -202,12 +209,7 @@ function request(id: string, fresh = false) {
   prepared.set(id, entry);
   void stream
     .then(({ url }) => {
-      const expiry = Number(
-        new URL(url).searchParams.get("expire") ||
-          url.match(/\/expire\/(\d+)/)?.[1],
-      );
-      if (expiry > 0)
-        entry.expires = Math.min(entry.expires, expiry * 1000 - 30000);
+      entry.expires = Math.min(entry.expires, streamDeadline(url));
     })
     .catch(() => {
       if (guest?.client === client) guest = undefined;
