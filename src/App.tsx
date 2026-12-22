@@ -1786,8 +1786,9 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             <small>
               Optional on this device. Send error codes, iTube version, app
               mode, connection and playback state to this server’s logs. No
-              video IDs, links, messages or credentials. Turn off anytime to
-              stop future reports.
+              video IDs, links, messages or credentials. Unsent reports retry
+              for up to 24 hours. Turn off to delete pending reports and stop
+              sharing.
             </small>
             <button
               onClick={() => {
