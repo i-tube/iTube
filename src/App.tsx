@@ -58,6 +58,7 @@ import {
   clearPrepared,
   limitedPreload,
   canPrepare,
+  shortStep,
   canLoadAhead,
 } from "./playback";
 import { reportError, reportingEnabled, setReporting } from "./diagnostics";
@@ -374,8 +375,6 @@ function Feed({
   const home = tab === "Home" && !route.selection;
   function commitHome(next: Page) {
     stage(undefined);
-    if (cache.size >= 12 && !cache.has(key))
-      cache.delete(cache.keys().next().value!);
     renew((n) => n + 1);
     pause(false);
     saveSnapshot("home", next.items.slice(0, 16));
@@ -528,8 +527,6 @@ function Feed({
       if (next.token === prev?.token) next.token = "";
       next.items = [...unique.values()];
       if (prev) next.shelf = prev.shelf;
-      if (cache.size >= 12 && !cache.has(key))
-        cache.delete(cache.keys().next().value!);
       if (!prev) renew((n) => n + 1);
       if (!prev && tab === "Search" && next.items[0]) {
         const prior = read<[string, string][]>("searchPreviews", []);
@@ -1350,7 +1347,10 @@ export function App({
     : -1;
   const originTab = useRef("Shorts");
   function play(v: Video, list?: Page, time?: number) {
-    if (v.short) originTab.current = tab;
+    if (v.short) {
+      originTab.current = tab;
+      shortStep(0);
+    }
     if (v.short) {
       // A feed tap starts a new session, even halfway through a shelf.
       const offset = list?.items.findIndex((c) => c.id === v.id) ?? -1;
@@ -1442,6 +1442,7 @@ export function App({
     if (target) {
       // Invalidate any outstanding sequence request from the clip we left.
       queue.current = { ...current };
+      shortStep(direction);
       return showVideo(target);
     }
     if (pendingShort.current === current) return;
@@ -1462,6 +1463,7 @@ export function App({
         items: [...current.items, ...extra],
         token: batch.token,
       };
+      shortStep(direction);
       showVideo(extra[0]);
     } catch {
       if (queue.current === current)

@@ -7,6 +7,7 @@ type NativeVideo = HTMLVideoElement & {
 };
 export type AudioMenu = {
   labels: string[];
+  languages: string[];
   current: number;
   choose: (index: number) => void;
 };
@@ -37,6 +38,7 @@ export function audioController(
   choice: { current: Track | null },
   display: (menu?: AudioMenu) => void,
   language?: string,
+  savedLanguage?: string,
 ) {
   function sync(tracks: Track[], current: number, select: (i: number) => void) {
     if (!tracks.length) {
@@ -45,11 +47,15 @@ export function audioController(
     }
     const original = originalIndex(tracks, language);
     const preferred = choice.current;
-    const target = preferred
+    const match = preferred
       ? tracks.findIndex(
           (t) => t.name === preferred.name && t.language === preferred.language,
         )
-      : original;
+      : tracks.findIndex(
+          (t) => !!savedLanguage && t.language === savedLanguage,
+        );
+    const target = match < 0 ? original : match;
+    const languages = tracks.map((t) => t.language);
     if (target >= 0 && target !== current) {
       try {
         select(target);
@@ -68,9 +74,9 @@ export function audioController(
       if (!tracks[index]) return;
       select(index);
       choice.current = tracks[index];
-      display({ labels, current: index, choose });
+      display({ languages, labels, current: index, choose });
     };
-    display({ labels, current, choose });
+    display({ languages, labels, current, choose });
   }
   return {
     direct(tracks: Track[], select: (i: number) => void) {

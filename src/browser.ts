@@ -774,6 +774,7 @@ export async function direct(yt: Client, id: string) {
           ...(info.streaming_data?.formats ?? []),
         ],
         manifest,
+        info.basic_info.channel_id,
       );
   const url = file?.selected.url ?? manifest;
   if (!url) throw Error("No playable stream");
@@ -813,6 +814,7 @@ export async function direct(yt: Client, id: string) {
     .at(-1);
   return {
     url,
+    channel: info.basic_info.channel_id,
     file,
     language,
     audioURL,

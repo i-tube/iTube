@@ -30,7 +30,7 @@ export function mobileFeed(page: Page, index: Map<string, Video>) {
     const channel = (row: HomeRow) => {
       if (row.kind !== "video") return "";
       const v = index.get(row.id);
-      return v?.channel || v?.by || "";
+      return v?.channel || v?.by?.trim().toLowerCase() || "";
     };
     let videos = regular.filter((r) => r.kind === "video").length;
     let emitted = 0;
@@ -51,7 +51,7 @@ export function mobileFeed(page: Page, index: Map<string, Video>) {
       const id = channel(regular[i]);
       if (id && channels.includes(id)) {
         const offset = regular
-          .slice(i + 1, i + 5)
+          .slice(i + 1, i + 9)
           .findIndex((r) => channel(r) && !channels.includes(channel(r)));
         if (offset >= 0) {
           // Move a different creator forward but keep posts in their slots.

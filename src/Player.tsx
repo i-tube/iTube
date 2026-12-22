@@ -1,3 +1,4 @@
+import { defaults, validChannel, saveDefaults } from "./channelDefaults";
 import { pairAudio } from "./directMedia";
 import { FollowButton } from "./guestHome";
 import { learn } from "./reliability";
@@ -176,6 +177,7 @@ export function Player({
       el.remove();
     };
   }, []);
+  const [covered, cover] = useState(true);
   const [listening, listen] = useState(startListening);
   type Stream = Awaited<ReturnType<typeof streamFor>>;
   const [source, rememberSource] = useState<Stream>();
@@ -352,10 +354,14 @@ export function Player({
       active = false;
     };
   }, [item.id, alt.image]);
-  const { speed, controls: speedControls } = useSpeed(
-    media,
-    details?.channel || item.channel,
-  );
+  const creator = source?.channel || details?.channel || item.channel || "";
+  const [preferences, updatePreferences] = useState(() => defaults(creator));
+  useLayoutEffect(() => updatePreferences(defaults(creator)), [creator]);
+  function remember(patch: Parameters<typeof saveDefaults>[1]) {
+    if (saveDefaults(creator, patch)) updatePreferences(defaults(creator));
+    else notify("Couldn’t save channel preferences.");
+  }
+  const { speed, controls: speedControls } = useSpeed(media, creator);
   const id = item.id;
   const v = {
     ...item,
@@ -410,6 +416,7 @@ export function Player({
   }, [id, user]);
   useEffect(() => {
     const video = media.current!;
+    if (!listening) cover(video.readyState < 2);
     const resume = switched.current;
     const retryState = retryAt.current;
     const restoreTime = retryState?.time;
@@ -1072,9 +1079,29 @@ export function Player({
         metrics.prepared = !!reused || stream.prepared;
         metrics.reused = reused?.kind;
       }
-      if (!listening && metrics.firstFrame === undefined) {
+      if (!listening) {
+        const revealFrame = () => {
+          video.removeEventListener("timeupdate", ready);
+          cover(false);
+        };
+        const ready = () => {
+          if (alive && video.readyState >= 2) revealFrame();
+        };
+        // A paused restore may have data but no compositor callback.
+        video.addEventListener(
+          "loadeddata",
+          () => {
+            if (!screen.current?.requestVideoFrameCallback || video.paused)
+              ready();
+          },
+          { signal: controller.signal },
+        );
+        video.addEventListener("timeupdate", ready, {
+          signal: controller.signal,
+        });
         frameHandle = screen.current?.requestVideoFrameCallback?.(() => {
           if (alive) {
+            revealFrame();
             metrics.frame();
             snapshot();
           }
@@ -1083,7 +1110,13 @@ export function Player({
       activeStream = stream;
       rememberSource(stream);
       setAudio(undefined);
-      const tracks = audioController(audioChoice, setAudio, language);
+      const owner = stream.channel || creator;
+      const tracks = audioController(
+        audioChoice,
+        setAudio,
+        language,
+        defaults(owner).audio,
+      );
       if (listening) {
         if (!audioURL)
           return returnToVideo("No direct audio track. Returning to video.");
@@ -1104,7 +1137,13 @@ export function Player({
           );
           tracks.direct(available, (i) => select(available[i].url));
         }
-        choose(qualityPreference());
+        const preferred = qualityPreference(owner);
+        choose(
+          Number(preferred) &&
+            !variants.some((v) => v.height === Number(preferred))
+            ? String(selected.height)
+            : preferred,
+        );
         qualityMenu({
           heights: variants.map((v) => v.height),
           select() {
@@ -1135,7 +1174,7 @@ export function Player({
           if (!alive || !hls || !hls.levels.length) return;
           const options = qualityOptions(hls);
           qualityMenu(options);
-          const pref = qualityPreference();
+          const pref = qualityPreference(owner);
           const value =
             ["auto", "save", "high"].includes(pref) ||
             options.heights.includes(Number(pref))
@@ -1316,7 +1355,7 @@ export function Player({
     subtitles,
     controls: captionOptions,
     toggleCaptions,
-  } = useCaptions(media, sheet === "Transcript");
+  } = useCaptions(media, sheet === "Transcript", creator);
   const [automatic, advanceShorts] = useState(() => read("autoShorts", false));
   const shortLoop = !!item.short && !automatic && sleep !== -1;
   const shortTap = useRef(0);
@@ -1706,6 +1745,9 @@ export function Player({
             style={{ display: "contents" }}
             onClick={item.short ? undefined : () => reveal(!shown)}
           />
+          {covered && !listening && !error && !item.short && (
+            <img className="frameCover" alt="" src={poster} />
+          )}
           {listening && (
             <div className="listenPoster" onClick={() => reveal(!shown)}>
               <img src={poster} alt="" />
@@ -2299,7 +2341,10 @@ export function Player({
                     value={audio.current}
                     onChange={(e) => {
                       try {
-                        audio.choose(Number(e.target.value));
+                        const index = Number(e.target.value);
+                        audio.choose(index);
+                        if (preferences.audio && audio.languages[index])
+                          remember({ audio: audio.languages[index] });
                       } catch {
                         notify("Couldn’t switch audio tracks.");
                       }
@@ -2318,10 +2363,48 @@ export function Player({
                   </select>
                 </label>
               )}
+              {validChannel(creator) &&
+                audio &&
+                (audio.languages[audio.current] || preferences.audio) && (
+                  <label className="row">
+                    Remember audio language for this channel
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={!!preferences.audio}
+                      onChange={(e) =>
+                        remember({
+                          audio: e.target.checked
+                            ? audio.languages[audio.current]
+                            : undefined,
+                        })
+                      }
+                    />
+                  </label>
+                )}
               <small>
-                Original audio is preferred when available. A different track
-                applies only to this video.
+                Original audio is preferred unless a saved channel language is
+                available.
               </small>
+              {validChannel(creator) &&
+                !listening &&
+                !!quality?.heights.length && (
+                  <label className="row">
+                    Remember quality for this channel
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={!!preferences.quality}
+                      onChange={(e) =>
+                        remember({
+                          quality: e.target.checked
+                            ? { [networkProfile()]: choice }
+                            : undefined,
+                        })
+                      }
+                    />
+                  </label>
+                )}
               {!listening &&
                 (quality?.heights.length ? (
                   <label className="row">
@@ -2330,7 +2413,7 @@ export function Player({
                       aria-label="Quality"
                       value={choice}
                       onChange={(e) => {
-                        rememberQuality(e.target.value);
+                        rememberQuality(e.target.value, creator);
                         choose(e.target.value);
                         quality.select(e.target.value);
                       }}
