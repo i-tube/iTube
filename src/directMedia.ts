@@ -74,7 +74,7 @@ export function selectFile(formats: Format[], manifest?: string) {
   // progressively where the MP4 pipeline waits for most of a Short.
   const preferWebM =
     !hls && probe.canPlayType('video/webm; codecs="vp9"') === "probably";
-  const variants = playable
+  const candidates = playable
     .filter(
       (f) =>
         f.has_video &&
@@ -99,8 +99,10 @@ export function selectFile(formats: Format[], manifest?: string) {
         formatScore(b.format, scores) - formatScore(a.format, scores) ||
         Number(b.combined) - Number(a.combined) ||
         Number(b.preferred) - Number(a.preferred),
-    )
-    .filter((f, i, all) => !i || f.height !== all[i - 1].height);
+    );
+  const variants = candidates.filter(
+    (f, i, all) => !i || f.height !== all[i - 1].height,
+  );
   if (!variants.length) return;
   const pref = qualityPreference();
   const limit =
@@ -112,7 +114,16 @@ export function selectFile(formats: Format[], manifest?: string) {
     formatScore(selected.format, scores) <= formatScore("Native HLS", scores)
   )
     return;
-  return { variants, selected, tracks };
+  // Retain one browser-supported alternative at the same resolution.
+  // Never trade the selected audio track for a muxed file on retry.
+  const alternate = candidates.find(
+    (f) =>
+      f.height === selected.height &&
+      f.combined === selected.combined &&
+      f.format !== selected.format &&
+      f.url !== selected.url,
+  );
+  return { variants, selected, tracks, alternate };
 }
 
 // Native media elements can read the CDN directly without exposing bytes
