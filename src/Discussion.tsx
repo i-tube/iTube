@@ -1,3 +1,4 @@
+import { isGuest } from "./guest";
 import { CommentActions } from "./CommentActions";
 import { reportError } from "./diagnostics";
 import { useSheetGesture } from "./sheetGesture";
@@ -166,7 +167,9 @@ function Comment({
             {full ? "Show less" : "Read more"}
           </button>
         )}
-        <CommentActions row={row} id={props.id} user={props.user} url={url} />
+        {!isGuest(props.user) && (
+          <CommentActions row={row} id={props.id} user={props.user} url={url} />
+        )}
         {expanded && row.replyToken && (
           <Thread token={row.replyToken} parent={row.id} props={props} />
         )}
@@ -484,7 +487,9 @@ export function Discussion({
           </p>
         )}
       </div>
-      {ready && token && <Composer id={id} user={user} focus={compose} />}
+      {!isGuest(user) && ready && token && (
+        <Composer id={id} user={user} focus={compose} />
+      )}
     </dialog>
   );
 }

@@ -5914,3 +5914,96 @@ test("transcript reads a YouTube endpoint on demand when native tracks are absen
   );
   expect(requests).toBe(1);
 });
+test("guest launch, public search, playback and local library never request account endpoints", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.addInitScript(() => {
+    HTMLMediaElement.prototype.canPlayType = () => "probably";
+    Object.defineProperty(HTMLMediaElement.prototype, "src", {
+      set(value) {
+        this.setAttribute("data-stream", value);
+      },
+    });
+    HTMLMediaElement.prototype.play = async function () {
+      this.dispatchEvent(new Event("playing"));
+    };
+  });
+  await page.route("https://**/*", (r) => r.abort());
+  await page.route("**/relay", (r) => {
+    const { url, headers } = r.request().postDataJSON();
+    requests.push(new URL(url).pathname);
+    expect(headers.authorization).toBeUndefined();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    const responseContext = { mainAppWebResponseContext: { loggedOut: true } };
+    if (url.includes("/search"))
+      return r.fulfill({
+        json: {
+          responseContext,
+          contents: [
+            {
+              videoRenderer: {
+                title: { simpleText: "Public session" },
+                videoId: "abcdefghijk",
+                ownerText: { simpleText: "Studio" },
+              },
+            },
+          ],
+        },
+      });
+    if (url.includes("/player"))
+      return r.fulfill({
+        json: {
+          playabilityStatus: { status: "OK" },
+          videoDetails: { videoId: "abcdefghijk", title: "Public session" },
+          streamingData: {
+            formats: [],
+            adaptiveFormats: [],
+            hlsManifestUrl: "https://test.googlevideo.com/test.m3u8",
+          },
+        },
+      });
+    return r.fulfill({ json: { responseContext } });
+  });
+  await page.goto("/");
+  await page.getByText("Continue as guest").click();
+  await expect(page.getByRole("button", { name: "Subscriptions" })).toHaveCount(
+    0,
+  );
+  await page.getByText("Music", { exact: true }).click();
+  await page.getByLabel("Save video", { exact: true }).click();
+  await page.getByText("Public session").click();
+  await expect(page.locator(".watch video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+  await expect(
+    page.getByRole("button", { name: "Like", exact: true }),
+  ).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("itube:profile:guest:history")),
+    )
+    .toContain("Public session");
+  await page.reload();
+  await page.getByRole("button", { name: "You", exact: true }).click();
+  await expect(page.getByText("Guest", { exact: true })).toBeVisible();
+  await expect(page.locator(".historyStrip").first()).toContainText(
+    "Public session",
+  );
+  await page.getByRole("button", { name: /Saved.*On this device/ }).click();
+  await expect(page.getByText("Public session")).toBeVisible();
+  await page.getByLabel("Settings").click();
+  await page.getByText("Sign in to YouTube", { exact: true }).click();
+  await expect(page.getByText("Continue as guest")).toBeVisible();
+  expect(
+    requests.filter((p) =>
+      /oauth|account|like|history|stats|feedback|subscription|playlist|notification/.test(
+        p,
+      ),
+    ),
+  ).toEqual([]);
+});

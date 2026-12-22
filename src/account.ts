@@ -1,3 +1,4 @@
+import { isGuest } from "./guest";
 import { useEffect, useState } from "react";
 import type { Client } from "./browser";
 import { imageUrl } from "./logos";
@@ -22,7 +23,7 @@ export function useProfile(user: Client, enabled = true) {
     profiles.get(user),
   );
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || isGuest(user)) return;
     let active = true;
     const job = cache.get(user) || selected(user).catch(() => undefined);
     cache.set(user, job);

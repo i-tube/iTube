@@ -1,3 +1,4 @@
+import { isGuest } from "./guest";
 import { snapshot as localList, saveSnapshot } from "./session";
 import { Transcript, useCaptions } from "./Captions";
 import { useSpeed } from "./speed";
@@ -148,6 +149,7 @@ export function Player({
     notify,
   } = useContext(Context);
 
+  const guest = isGuest(user);
   const [audio, setAudio] = useState<AudioMenu>();
   const audioChoice = useRef<{ name: string; language: string } | null>(null);
   const screen = useRef<HTMLVideoElement>(null),
@@ -439,7 +441,9 @@ export function Player({
     }
     guard();
     const tracker = watchHistory(user, id);
-    historyStatus("Waiting for 10 seconds of playback");
+    historyStatus(
+      guest ? "History on this device" : "Waiting for 10 seconds of playback",
+    );
     const controller = new AbortController();
     const on = (event: string, handler: () => void) =>
       video.addEventListener(event, handler, { signal: controller.signal });
@@ -487,6 +491,7 @@ export function Player({
         lastSave = Date.now();
       }
       if (
+        guest ||
         sending ||
         watched < 10 ||
         watched - lastSent < (lastSent ? (force ? 2 : 30) : 0)
@@ -677,7 +682,19 @@ export function Player({
         video.currentTime = t;
       snapshot();
     });
+    let recorded = false;
     function playing() {
+      if (guest && !recorded) {
+        recorded = true;
+        store(
+          "history",
+          [
+            item,
+            ...read<Video[]>("history", []).filter((v) => v.id !== item.id),
+          ].slice(0, 100),
+        );
+      }
+
       cancelReplacement();
       failed = false;
       wasPaused = false;
@@ -1181,6 +1198,10 @@ export function Player({
     if (shortTap.current) {
       clearTimeout(shortTap.current);
       shortTap.current = 0;
+      if (guest) {
+        notify("Sign in to like videos");
+        return;
+      }
       if (rating === "LIKE") pulse(true);
       else if (details && !busy)
         void interact("LIKE").then((ok) => {
@@ -1411,7 +1432,7 @@ export function Player({
   }, [wide, mini]);
   const actions = (
     <>
-      {details && (
+      {!guest && details && (
         <>
           <button
             disabled={busy}
@@ -1582,7 +1603,7 @@ export function Player({
                 </div>
               )}
               <div className="shortActions">
-                {details && (
+                {!guest && details && (
                   <button
                     aria-label="Like"
                     disabled={busy}
@@ -1623,7 +1644,8 @@ export function Player({
                     <Avatar name={v.by} url={v.avatar} />
                     <span>{v.by}</span>
                   </button>
-                  {details?.subscribed !== undefined &&
+                  {!guest &&
+                    details?.subscribed !== undefined &&
                     /^UC[\w-]{22}$/.test(v.channel) && (
                       <button
                         className="subscribe"
@@ -1937,7 +1959,8 @@ export function Player({
               >
                 <Avatar name={v.by} url={v.avatar} />
               </button>
-              {details?.subscribed !== undefined &&
+              {!guest &&
+                details?.subscribed !== undefined &&
                 /^UC[\w-]{22}$/.test(v.channel) && (
                   <button
                     className="subscribe"
@@ -1975,7 +1998,7 @@ export function Player({
                     </span>
                   )}
                 </button>
-                {!details.comment && (
+                {!guest && !details.comment && (
                   <button
                     className="prompt"
                     onClick={() => {

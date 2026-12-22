@@ -1,3 +1,13 @@
+import {
+  Compass,
+  Music2,
+  Telescope,
+  Mountain,
+  ChefHat,
+  Gamepad2,
+  Bike,
+} from "lucide-react";
+import { isGuest } from "./guest";
 import { AccountCheck } from "./AccountCheck";
 import { Channels, PlaylistPlay, sourceId } from "./Collections";
 import { profilePrefix, unclaimed, importPrevious } from "./profileStorage";
@@ -170,11 +180,16 @@ function Profile({
   open: (tab: string, arg?: string, title?: string, selection?: string) => void;
 }) {
   const { user, saved } = useContext(Context);
+  const guest = isGuest(user);
   const profile = useProfile(user);
   const [section, select] = useState("All");
   const [history, show] = useState<Video[]>([]);
   useEffect(() => {
     let active = true;
+    if (guest) {
+      show(read<Video[]>("history", []).slice(0, 12));
+      return;
+    }
     void browse(user, "History", "")
       .then((page) => {
         if (active) show(page.items.slice(0, 12));
@@ -189,8 +204,12 @@ function Profile({
       <div className="identity">
         <Avatar name={profile?.name || "You"} url={profile?.url} />
         <div>
-          <h1>{profile?.name || "Your library"}</h1>
-          <small>{profile?.handle || "Connected to YouTube"}</small>
+          <h1>{guest ? "Guest" : profile?.name || "Your library"}</h1>
+          <small>
+            {guest
+              ? "Only on this device"
+              : profile?.handle || "Connected to YouTube"}
+          </small>
         </div>
       </div>
       {profile?.handle?.startsWith("@") && (
@@ -216,17 +235,19 @@ function Profile({
         ))}
       </div>
       <h2>Library</h2>
-      <div className="libraryTabs">
-        {["All", "YouTube", "On device"].map((x) => (
-          <button
-            key={x}
-            aria-pressed={section === x}
-            onClick={() => select(x)}
-          >
-            {x}
-          </button>
-        ))}
-      </div>
+      {!guest && (
+        <div className="libraryTabs">
+          {["All", "YouTube", "On device"].map((x) => (
+            <button
+              key={x}
+              aria-pressed={section === x}
+              onClick={() => select(x)}
+            >
+              {x}
+            </button>
+          ))}
+        </div>
+      )}
       {(
         [
           ["Watch later", Clock3],
@@ -235,10 +256,11 @@ function Profile({
           ["Saved", Bookmark],
         ] as const
       )
-        .filter(
-          ([name]) =>
-            section === "All" ||
-            (section === "On device") === (name === "Saved"),
+        .filter(([name]) =>
+          guest
+            ? name === "Saved"
+            : section === "All" ||
+              (section === "On device") === (name === "Saved"),
         )
         .map(([name, Icon]) => (
           <button key={name} onClick={() => open(name)}>
@@ -296,7 +318,9 @@ function Feed({
 }) {
   const { tab, arg } = route,
     key = keyFor(route);
-  const local = tab === "Saved";
+  const guest = isGuest(user);
+  const localHistory = guest && tab === "History";
+  const local = tab === "Saved" || localHistory;
   const channel = tab === "Channel";
   const section = route.selection || "Featured";
   const [query, search] = useState("");
@@ -690,9 +714,13 @@ function Feed({
     );
   }
   if (tab === "You") return <Profile open={open} />;
-  const raw = local
-    ? saved
-    : page?.items || (tab === "Home" ? snapshot("home") : []);
+  const raw = localHistory
+    ? read<Video[]>("history", [])
+    : local
+      ? saved
+      : page?.items || (tab === "Home" ? snapshot("home") : []);
+  const explore =
+    guest && home && !page?.layout?.length && !busy && !error && !!page;
   const items =
     tab === "Home"
       ? raw.filter((v) => !hidden.has(v.id) && !hidden.has(v.channel))
@@ -819,7 +847,40 @@ function Feed({
       {tab === "History" && !needle && filter === "All" && (
         <ContinueWatching history={raw} />
       )}
-      {["Home", "Subscriptions"].includes(tab) && (
+      {explore && (
+        <section className="guestExplore">
+          <h2>
+            <Compass /> Explore
+          </h2>
+          <button className="guestSearch" onClick={() => open("Search")}>
+            <Search size={20} />
+            Search YouTube
+          </button>
+          <div>
+            {(
+              [
+                ["Music", "Live music sessions", Music2],
+                ["Science", "Space and science", Telescope],
+                ["Travel", "Travel documentaries", Mountain],
+                ["Cooking", "Cooking recipes", ChefHat],
+                ["Gaming", "Gaming highlights", Gamepad2],
+                ["Sport", "Sport highlights", Bike],
+              ] as const
+            ).map(([label, term, Icon]) => (
+              <button key={label} onClick={() => open("Search", term)}>
+                <Icon />
+                {label}
+              </button>
+            ))}
+          </div>
+          <small>
+            Pick a topic to search public videos. Sign in for personal
+            recommendations.
+          </small>
+          <ContinueWatching history={read<Video[]>("history", [])} />
+        </section>
+      )}
+      {!explore && ["Home", "Subscriptions"].includes(tab) && (
         <div className="chips">
           {tab === "Home" && route.selection && (
             <button aria-pressed onClick={() => open("Home")}>
@@ -916,7 +977,7 @@ function Feed({
       {tab === "Playlists" && (
         <NewPlaylist done={(id, title) => open("Playlist", id, title)} />
       )}
-      {tab === "Playlist" && page && (
+      {!guest && tab === "Playlist" && page && (
         <EditPlaylist
           id={arg}
           page={page}
@@ -997,23 +1058,28 @@ function Feed({
         {busy && !items.length && <Skeletons />}
       </div>
       {!busy &&
+        !explore &&
         !error &&
         !links?.length &&
         !structured?.length &&
         !list.length &&
         !onlyShorts &&
         !clips.length && (
-          <p className="empty">
-            {local
-              ? "Save videos from the ⋮ menu to find them here."
-              : items.length || needle
-                ? "No matches in the videos loaded so far."
-                : "No results found."}
-          </p>
+          <div className="empty">
+            {localHistory
+              ? "Videos you play as a guest appear here."
+              : local
+                ? "Save videos from the ⋮ menu to find them here."
+                : items.length || needle
+                  ? "No matches in the videos loaded so far."
+                  : "No results found."}
+          </div>
         )}
       {error && (
         <p role="alert">
-          Couldn’t load videos. Reload the page if your session expired.
+          {guest
+            ? "Couldn’t load public videos. Try searching or refresh."
+            : "Couldn’t load videos. Reload the page if your session expired."}
         </p>
       )}
       {(error ||
@@ -1047,6 +1113,7 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
     hide(entries);
     saveSnapshot("dismissed", entries);
   }
+  const guest = isGuest(user);
   const [sending, send] = useState(false);
   const [route, go] = useState<Route>(begin);
   useLayoutEffect(attachHistory, []);
@@ -1400,11 +1467,11 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       value={{
         user,
         play,
-        previewHistory,
+        previewHistory: !guest && previewHistory,
         menu: options,
         channel,
         saved,
-        save,
+        save: guest ? bookmark : save,
         share,
         notify,
         branding,
@@ -1445,7 +1512,12 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   </div>
                 )}
                 <div className="actions">
-                  {tab === "Home" && (
+                  {guest && tab === "Home" && (
+                    <button className="guestBadge" onClick={logout}>
+                      Sign in
+                    </button>
+                  )}
+                  {!guest && tab === "Home" && (
                     <Inbox
                       visible={inbox}
                       toggle={setInbox}
@@ -1457,18 +1529,20 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                       <ListVideo />
                     </button>
                   )}
-                  {tab !== "You" && tab !== "Saved" && (
-                    <button
-                      className="feed-refresh"
-                      aria-label="Refresh"
-                      onClick={() => {
-                        window.scrollTo(0, 0);
-                        update((n) => n + 1);
-                      }}
-                    >
-                      <RotateCw size={20} />
-                    </button>
-                  )}
+                  {tab !== "You" &&
+                    tab !== "Saved" &&
+                    !(guest && tab === "History") && (
+                      <button
+                        className="feed-refresh"
+                        aria-label="Refresh"
+                        onClick={() => {
+                          window.scrollTo(0, 0);
+                          update((n) => n + 1);
+                        }}
+                      >
+                        <RotateCw size={20} />
+                      </button>
+                    )}
                   <button aria-label="Search" onClick={() => open("Search")}>
                     <Search />
                   </button>
@@ -1506,36 +1580,38 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
       )}
       {(!full || video?.short) && (
         <nav>
-          {(Object.keys(tabs) as (keyof typeof tabs)[]).map((t) => {
-            const Icon = tabs[t];
-            return (
-              <button
-                key={t}
-                aria-label={t === "Shorts" ? "Watch Shorts" : t}
-                aria-current={
-                  (full ? originTab.current : tab) === t ? "page" : undefined
-                }
-                onClick={() =>
-                  t === "Shorts"
-                    ? ((originTab.current = "Shorts"), stepShort(1))
-                    : open(t)
-                }
-              >
-                {t === "You" && account ? (
-                  <Avatar name={account.name} url={account.url} />
-                ) : (
-                  <Icon
-                    fill={
-                      (full ? originTab.current : tab) === t
-                        ? "currentColor"
-                        : "none"
-                    }
-                  />
-                )}
-                {!full && t}
-              </button>
-            );
-          })}
+          {(Object.keys(tabs) as (keyof typeof tabs)[])
+            .filter((t) => !guest || t !== "Subscriptions")
+            .map((t) => {
+              const Icon = tabs[t];
+              return (
+                <button
+                  key={t}
+                  aria-label={t === "Shorts" ? "Watch Shorts" : t}
+                  aria-current={
+                    (full ? originTab.current : tab) === t ? "page" : undefined
+                  }
+                  onClick={() =>
+                    t === "Shorts"
+                      ? ((originTab.current = "Shorts"), stepShort(1))
+                      : open(t)
+                  }
+                >
+                  {t === "You" && account ? (
+                    <Avatar name={account.name} url={account.url} />
+                  ) : (
+                    <Icon
+                      fill={
+                        (full ? originTab.current : tab) === t
+                          ? "currentColor"
+                          : "none"
+                      }
+                    />
+                  )}
+                  {!full && t}
+                </button>
+              );
+            })}
         </nav>
       )}
       {video && (
@@ -1630,7 +1706,29 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                 Hide for 24 hours
               </button>
             )}
-            {tab === "History" &&
+            {guest && tab === "History" && (
+              <button
+                onClick={() => {
+                  store(
+                    "history",
+                    read<Video[]>("history", []).filter(
+                      (v) => v.id !== menu.id,
+                    ),
+                  );
+                  store("pos:" + menu.id, null);
+                  saveSnapshot(
+                    "resume",
+                    snapshot("resume").filter((v) => v.id !== menu.id),
+                  );
+                  close();
+                  revision((x) => x + 1);
+                }}
+              >
+                Remove from local history
+              </button>
+            )}
+            {!guest &&
+              tab === "History" &&
               (historyRemoval.has(menu) ? (
                 <button
                   disabled={sending}
@@ -1687,7 +1785,8 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
                   Manage history on YouTube
                 </a>
               ))}
-            {tab === "Home" &&
+            {!guest &&
+              tab === "Home" &&
               feedback.get(menu)?.map(({ title, token }) => (
                 <button
                   key={title}
@@ -1744,12 +1843,17 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             </button>
             <button
               onClick={() => {
-                save(menu);
+                if (guest) bookmark(menu);
+                else save(menu);
                 close();
               }}
             >
               <ListVideo />
-              Save to playlist
+              {guest
+                ? saved.some((v) => v.id === menu.id)
+                  ? "Remove from saved"
+                  : "Save on this device"
+                : "Save to playlist"}
             </button>
             {branding !== "Off" && (
               <>
@@ -1850,8 +1954,12 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               Space out Shorts, group mixes and live streams, and vary repeated
               channels. Turn off to follow the source order on the next refresh.
             </small>
-            <CompareFeeds user={user} />
-            <AccountCheck />
+            {!guest && (
+              <>
+                <CompareFeeds user={user} />
+                <AccountCheck />
+              </>
+            )}
             <label className="row">
               DeArrow
               <select
@@ -1922,23 +2030,28 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
               Play muted videos on Home and in search results. Uses mobile data
               and Wi-Fi.
             </small>
-            <label className="row">
-              Preview watch history
-              <input
-                type="checkbox"
-                role="switch"
-                disabled={!previews}
-                checked={previewHistory}
-                onChange={(e) => {
-                  syncPreviews(e.target.checked);
-                  store("previewHistory", e.target.checked);
-                }}
-              />
-            </label>
-            <small>
-              When enabled, Home and Search previews watched for 10 seconds are
-              added to your YouTube history and can influence recommendations.
-            </small>
+            {!guest && (
+              <>
+                <label className="row">
+                  Preview watch history
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    disabled={!previews}
+                    checked={previewHistory}
+                    onChange={(e) => {
+                      syncPreviews(e.target.checked);
+                      store("previewHistory", e.target.checked);
+                    }}
+                  />
+                </label>
+                <small>
+                  When enabled, Home and Search previews watched for 10 seconds
+                  are added to your YouTube history and can influence
+                  recommendations.
+                </small>
+              </>
+            )}
             <label className="row">
               Prepare playback
               <input
@@ -2144,7 +2257,9 @@ export function App({ user, logout }: { user: Client; logout: () => void }) {
             </button>
             <button onClick={logout}>
               <LogOut />
-              Sign out of YouTube on this device
+              {guest
+                ? "Sign in to YouTube"
+                : "Sign out of YouTube on this device"}
             </button>
           </div>
         </Sheet>
