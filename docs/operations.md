@@ -19,7 +19,7 @@ The service worker caches up to 96 public YouTube thumbnails under 1 MiB each. I
 
 ## Live playback checks
 
-The **Public playback** GitHub workflow runs daily at 06:23 UTC and supports manual runs. Each browser opens a clean guest session on a local build, searches for a public Blender film, verifies direct playback and prints only counts and test phases. A search failure can indicate changed availability. A failure from a hosted runner can also reflect YouTube restrictions on that network. Playwright WebKit runs on Linux and cannot verify iPhone hardware decoding, AirPlay or iOS suspension.
+The **Public playback** GitHub workflow supports manual runs. Set the repository variable `LIVE_PLAYBACK=true` to opt into daily checks at 06:23 UTC. YouTube can require login on hosted runners, so test manually first. For repeatable checks on your own network, schedule the commands below with `APP` set to your instance URL. Each browser opens a clean guest session on a local build, searches for a public Blender film, verifies direct playback and prints counts, test phases and a limited set of playback status codes. A search failure can indicate changed availability. A failure from a hosted runner can also reflect YouTube restrictions on that network. Playwright WebKit runs on Linux and cannot verify iPhone hardware decoding, AirPlay or iOS suspension.
 
 To run locally, install the Playwright browsers and start the built server with `PORT=4225 node server.mjs`. In another terminal run `node scripts/check-playback.mjs chromium` and `node scripts/check-playback.mjs webkit`.
 

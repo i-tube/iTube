@@ -5735,11 +5735,17 @@ test("playlist queue supports drag and automatic repeat", async ({ page }) => {
   const queue = page.getByRole("button", { name: "Queue", exact: true });
   await queue.click();
   await page.getByLabel("Repeat queue").click();
+  await page.getByLabel("Drag Two").hover();
   const a = await page.getByLabel("Drag Two").boundingBox(),
     b = await page.getByLabel("Drag Three").boundingBox();
-  await page.mouse.move(a!.x + 5, a!.y + 6);
+  await page.mouse.move(a!.x + a!.width / 2, a!.y + a!.height / 2);
   await page.mouse.down();
-  await page.mouse.move(b!.x + 5, b!.y + 12, { steps: 10 });
+  await page.mouse.move(b!.x + b!.width / 2, b!.y + b!.height / 2, {
+    steps: 10,
+  });
+  await expect(
+    page.locator('.queueItem[data-target="true"] strong'),
+  ).toHaveText("Three");
   await page.mouse.up();
   await expect(page.locator(".queueItem strong")).toHaveText(["Three", "Two"]);
   await page.getByLabel("Close", { exact: true }).click();
