@@ -1,5 +1,5 @@
 import { version } from "../package.json";
-import type codes from "../error-codes.json";
+import { codes, validReport } from "../reports.mjs";
 
 type Code = keyof typeof codes;
 const key = "itube:reportErrors";
@@ -13,7 +13,12 @@ export function reportingEnabled() {
 }
 export function setReporting(enabled: boolean) {
   if (enabled) localStorage.setItem(key, "true");
-  else localStorage.removeItem(key);
+  else {
+    localStorage.removeItem(key);
+    stop();
+    for (const code of Object.keys(codes))
+      localStorage.removeItem(prefix + code);
+  }
   last.clear();
 }
 
@@ -56,18 +61,106 @@ export function reportError(
           }
         : {}),
     };
-    void fetch("/diagnostics", {
-      method: "POST",
-      headers: { "X-iTube": "1", "Content-Type": "application/json" },
-      credentials: "omit",
-      mode: "same-origin",
-      referrerPolicy: "no-referrer",
-      redirect: "error",
-      cache: "no-store",
-      keepalive: true,
-      body: JSON.stringify(body),
-    }).catch(() => {});
+    if (!validReport(body)) return;
+    try {
+      localStorage.setItem(
+        prefix + code,
+        JSON.stringify({ expires: now + 86400000, body }),
+      );
+    } catch {
+      // Storage full: keep best-effort delivery without evicting user data.
+      void post(body).catch(() => {});
+      return;
+    }
+    void flush();
   } catch {
     /* Reporting must not cause another error. */
   }
 }
+
+// One pending report per code. Timestamps are local expiry data only.
+const prefix = "itube:pendingError:";
+let sending: AbortController | undefined;
+let retryTimer = 0;
+let delay = 15000;
+function stop() {
+  clearTimeout(retryTimer);
+  sending?.abort();
+  delay = 15000;
+}
+function post(body: unknown, signal?: AbortSignal) {
+  return fetch("/diagnostics", {
+    method: "POST",
+    headers: { "X-iTube": "1", "Content-Type": "application/json" },
+    credentials: "omit",
+    mode: "same-origin",
+    referrerPolicy: "no-referrer",
+    redirect: "error",
+    cache: "no-store",
+    keepalive: true,
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+async function flush() {
+  if (sending || !reportingEnabled()) return;
+  clearTimeout(retryTimer);
+  const controller = new AbortController();
+  sending = controller;
+  try {
+    for (const code of Object.keys(codes)) {
+      if (controller.signal.aborted || !reportingEnabled()) return;
+      const name = prefix + code;
+      const raw = localStorage.getItem(name);
+      if (!raw) continue;
+      const entry = parseEntry(raw);
+      if (
+        entry?.expires > Date.now() &&
+        entry.body?.code === code &&
+        validReport(entry.body)
+      ) {
+        if (!navigator.onLine) return;
+        const timeout = window.setTimeout(() => controller.abort(), 10000);
+        const res = await post(entry.body, controller.signal).finally(() =>
+          clearTimeout(timeout),
+        );
+        if (res.status === 408 || res.status === 429 || res.status >= 500)
+          return;
+      }
+      if (localStorage.getItem(name) === raw) localStorage.removeItem(name);
+    }
+  } catch {
+    // A transport failure leaves the unsent entry in storage.
+  } finally {
+    sending = undefined;
+    try {
+      if (
+        reportingEnabled() &&
+        Object.keys(codes).some((code) => localStorage.getItem(prefix + code))
+      ) {
+        if (navigator.onLine) {
+          retryTimer = window.setTimeout(flush, delay);
+          delay = Math.min(300000, delay * 2);
+        }
+      } else delay = 15000;
+    } catch {
+      /* Storage may be disabled. */
+    }
+  }
+}
+function parseEntry(raw: string) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+window.addEventListener("online", flush);
+window.addEventListener("pageshow", flush);
+window.addEventListener("storage", (e) => {
+  if (e.key === key && !reportingEnabled()) stop();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void flush();
+});
+void flush();

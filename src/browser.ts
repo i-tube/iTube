@@ -20,6 +20,38 @@ export function cancelFeed() {
   feedRequest?.abort();
   feedRequest = undefined;
 }
+// Retry only read-only playback lookups. A dropped connection to the origin
+// can otherwise hold the player until the edge returns 522 after about 19s.
+async function lookup(body: string, signal?: AbortSignal | null) {
+  for (const timeout of [4000, 9000]) {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (signal?.aborted) cancel();
+    signal?.addEventListener("abort", cancel, { once: true });
+    const timer = setTimeout(cancel, timeout);
+    try {
+      const response = await relay(body, controller.signal);
+      if (response.status < 500 && response.status !== 408) return response;
+      void response.body?.cancel().catch(() => {});
+    } catch (error) {
+      if (signal?.aborted || !navigator.onLine) throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
+    }
+  }
+  throw Error("Playback lookup unavailable");
+}
+function relay(body: string, signal?: AbortSignal | null) {
+  return fetch("/relay", {
+    method: "POST",
+    headers: { "X-iTube": "1", "Content-Type": "application/json" },
+    redirect: "error",
+    signal,
+    cache: "no-store",
+    body,
+  });
+}
 export async function connect() {
   return Innertube.create({
     retrieve_player: false,
@@ -44,19 +76,22 @@ export async function connect() {
         cancelFeed();
         feedRequest = new AbortController();
       }
-      const response = await fetch("/relay", {
-        method: "POST",
-        headers: { "X-iTube": "1", "Content-Type": "application/json" },
-        redirect: "error",
-        signal: feed ? feedRequest?.signal : init?.signal,
-        cache: "no-store",
-        body: JSON.stringify({
-          url: url.href,
-          method,
-          headers,
-          body: init?.body,
-        }),
+      const body = JSON.stringify({
+        url: url.href,
+        method,
+        headers,
+        body: init?.body,
       });
+      if (
+        !headers.authorization &&
+        (url.pathname === "/sw.js_data" ||
+          url.pathname === "/youtubei/v1/player")
+      )
+        return lookup(body, init?.signal);
+      const response = await relay(
+        body,
+        feed ? feedRequest?.signal : init?.signal,
+      );
       if (response.status >= 500) throw Error("Relay unavailable");
       return response;
     },

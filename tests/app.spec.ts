@@ -2241,6 +2241,12 @@ test("error reports are opt-in, redact exceptions and stop immediately when disa
     online: true,
     hidden: false,
   });
+  // Wait for acknowledgement before navigating. An interrupted delivery is retried.
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("itube:pendingError:runtime")),
+    )
+    .toBeNull();
   await page.reload();
   await page.getByLabel("Settings").click();
   await expect(toggle).toBeChecked();
@@ -4796,4 +4802,123 @@ test.describe("account history", () => {
     await expect.poll(() => stats.writes).toBe(2);
     expect(tries).toBe(2);
   });
+});
+test.describe("playback resilience", () => {
+  test.use({ serviceWorkers: "block" });
+  for (const failure of ["network", "522", "hang"]) {
+    test(
+      "retry anonymous player request once after " + failure,
+      async ({ page }) => {
+        await fixture(page, "Off", false, "", false);
+        let attempts = 0;
+        await page.route("**/relay", async (r) => {
+          const { url, headers } = r.request().postDataJSON();
+          if (
+            !url.includes("/player") ||
+            headers.authorization ||
+            ++attempts !== 1
+          )
+            return r.fallback();
+          if (failure === "network") return r.abort();
+          if (failure === "hang") return;
+          return r.fulfill({ status: 522 });
+        });
+        await page.getByText("Ocean sunset").click();
+        await expect(page.locator("video")).toHaveAttribute(
+          "data-stream",
+          /googlevideo/,
+          { timeout: 8500 },
+        );
+        expect(attempts).toBe(2);
+        await expect(page.locator(".failure")).toHaveCount(0);
+      },
+    );
+  }
+  test("manual Retry remembers the last position when WebKit resets the clock", async ({
+    page,
+  }) => {
+    const { tick } = await fixture(page, "Off");
+    const video = page.locator("video");
+    await tick(61);
+    await tick(63);
+    await tick(0);
+    await video.dispatchEvent("error");
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.locator(".failure")).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        await video.dispatchEvent("loadedmetadata");
+        return video.getAttribute("data-time");
+      })
+      .toBe("63");
+  });
+  test("startup lookup failure keeps the stored resume point through manual retry", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "itube:pos:abcdefghijk",
+        JSON.stringify({ time: 72, length: 200 }),
+      );
+      localStorage.setItem("itube:previews", "false");
+      localStorage.setItem("itube:prepare", "false");
+    });
+    await fixture(page, "Off", false, "", false);
+    let calls = 0;
+    await page.route("**/relay", (r) => {
+      const { url, headers } = r.request().postDataJSON();
+      if (url.includes("/player") && !headers.authorization && ++calls <= 2)
+        return r.fulfill({ status: 522 });
+      return r.fallback();
+    });
+    await page.getByText("Ocean sunset").click();
+    await expect(page.locator(".failure")).toBeVisible();
+    expect(calls).toBe(2);
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    const video = page.locator("video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await video.dispatchEvent("loadedmetadata");
+    await expect(video).toHaveAttribute("data-time", "72");
+  });
+  for (const mode of ["online", "restart", "disable", "expire"]) {
+    test("queued error reports · " + mode, async ({ page }) => {
+      const key = "itube:pendingError:runtime";
+      const reports: any[] = [];
+      await page.route("**/diagnostics", (r) => {
+        reports.push(r.request().postDataJSON());
+        return r.fulfill({ status: reports.length === 1 ? 522 : 204 });
+      });
+      await fixture(page, "Off", false, "", false);
+      await page.getByLabel("Settings").click();
+      const toggle = page.getByRole("switch", { name: "Share error reports" });
+      await toggle.check();
+      await page.evaluate(() =>
+        dispatchEvent(new ErrorEvent("error", { message: "private message" })),
+      );
+      await expect.poll(() => reports.length).toBe(1);
+      const pending = () => page.evaluate((k) => localStorage.getItem(k), key);
+      await expect.poll(pending).not.toBeNull();
+      expect(await pending()).not.toContain("private message");
+      if (mode === "disable") await toggle.uncheck();
+      if (mode === "expire")
+        await page.evaluate(
+          (k) =>
+            localStorage.setItem(
+              k,
+              JSON.stringify({
+                ...JSON.parse(localStorage.getItem(k)!),
+                expires: 1,
+              }),
+            ),
+          key,
+        );
+      if (mode === "restart") await page.reload();
+      else await page.evaluate(() => dispatchEvent(new Event("online")));
+      await expect.poll(pending).toBeNull();
+      if (mode === "disable" || mode === "expire")
+        expect(reports).toHaveLength(1);
+      else expect(reports).toEqual([reports[0], reports[0]]);
+      expect(reports[0]).not.toHaveProperty("expires");
+    });
+  }
 });

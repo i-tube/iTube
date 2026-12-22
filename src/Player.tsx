@@ -179,7 +179,9 @@ export function Player({
   const [choice, choose] = useState("auto");
   const [height, resolution] = useState(0);
   const playRequest = useRef(0);
-  const retryAt = useRef<{ time: number; paused: boolean } | undefined>(
+  // WebKit can reset currentTime before dispatching error. The player is keyed by video ID.
+  const checkpoint = useRef<number | undefined>(undefined);
+  const retryAt = useRef<{ time?: number; paused: boolean } | undefined>(
     undefined,
   );
   const recoveries = useRef(0);
@@ -208,7 +210,10 @@ export function Player({
   function switchMode() {
     const current = media.current!;
     switched.current = {
-      time: current.currentTime || (listening ? (audioStart.current ?? 0) : 0),
+      time:
+        current.currentTime ||
+        checkpoint.current ||
+        (listening ? (audioStart.current ?? 0) : 0),
       paused: current.paused && !error,
     };
     audioStart.current = listening ? undefined : current.currentTime;
@@ -475,6 +480,7 @@ export function Player({
     function position() {
       return (
         video.currentTime ||
+        checkpoint.current ||
         savedTime ||
         last ||
         (listening ? audioStart.current : 0) ||
@@ -514,7 +520,7 @@ export function Player({
       recoveries.current++;
       metrics.recoveries++;
       retryAt.current = {
-        time: position(),
+        time: position() || checkpoint.current,
         paused:
           wasPaused ||
           (sleepDeadline.current > 0 && Date.now() >= sleepDeadline.current),
@@ -531,6 +537,7 @@ export function Player({
           video.error?.code === 2
         )
           metrics.failures++;
+        if (position() > 0) checkpoint.current = position();
         reportError(code, video, resuming || suspended, engine);
         failed = true;
         if (suspended || document.hidden) return;
@@ -547,7 +554,11 @@ export function Player({
         if (listening)
           return returnToVideo("Audio couldn’t play. Returning to video.");
         say("");
-        fail("This stream couldn’t play. Retry or open in Safari.");
+        fail(
+          code === "resolve"
+            ? "Couldn’t load the stream. Retry or open in Safari."
+            : "This stream couldn’t play. Retry or open in Safari.",
+        );
         pause(true);
       }
     }
@@ -613,6 +624,14 @@ export function Player({
       }
     });
     on("seeked", () => {
+      if (
+        !failed &&
+        !video.error &&
+        !suspended &&
+        video.readyState >= 1 &&
+        Number.isFinite(video.currentTime)
+      )
+        checkpoint.current = video.currentTime;
       if (listening && !video.seeking) audioStart.current = undefined;
       if (started && !video.paused) {
         if (video.readyState < 3 || waiting) guard();
@@ -643,6 +662,13 @@ export function Player({
     });
     on("error", () => broken("media"));
     on("timeupdate", () => {
+      if (
+        !failed &&
+        !video.error &&
+        video.currentTime > 0 &&
+        Number.isFinite(video.currentTime)
+      )
+        checkpoint.current = video.currentTime;
       if ((suspended || resuming) && video.currentTime > 0)
         savedTime = video.currentTime;
       if (listening && started && !video.seeking && video.currentTime > 0)
@@ -1074,7 +1100,10 @@ export function Player({
   function reloadStream() {
     const el = media.current!;
     retryAllowed.current = true;
-    retryAt.current = { time: el.currentTime, paused: false };
+    retryAt.current = {
+      time: el.currentTime || checkpoint.current,
+      paused: false,
+    };
     again((n) => n + 1);
   }
   function toggle() {
@@ -1990,7 +2019,7 @@ export function Player({
               </details>
               <button
                 onClick={() => {
-                  again((n) => n + 1);
+                  reloadStream();
                   show("");
                 }}
               >

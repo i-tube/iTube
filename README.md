@@ -93,6 +93,8 @@ When the app returns to the foreground, iTube checks whether playback advances. 
 
 A playback wait of eight seconds, a startup timeout of 30 seconds or a transient media failure can trigger a fresh stream lookup. A second failure requires manual retry until 20 seconds of healthy playback. When offline, the player waits for reconnection. A network change checks for progress before interrupting an active stream.
 
+Anonymous session setup and player lookups retry once after a connection failure, HTTP 408, a server error or four seconds without response headers. The second attempt waits up to nine seconds. Account writes are never retried by this mechanism. **Retry** after a playback error restores the current video position even if Safari has reset its playback clock.
+
 ## Playback diagnostics
 
 The player gear shows time from selection to the first video frame (or the playing event when frame timing is unavailable), stream lookup and video details latency, and buffering count, duration and frequency. The lookup duration includes session setup and may precede selection for prepared streams. Frequency appears after ten seconds of playback.
@@ -103,7 +105,7 @@ The player gear shows time from selection to the first video frame (or the playi
 
 ## Optional error reports
 
-**Settings → Share error reports** is off by default. This device preference survives reopening and resets on sign-out or clearing local data. Turning it off stops future reports. There is no offline queue or backfill.
+**Settings → Share error reports** is off by default. This device preference survives reopening and resets on sign-out or clearing local data. Turning it off clears pending reports and stops future delivery. While enabled, iTube keeps the latest unsent report per error code on this device. It retries after temporary errors, on reconnect, on return and at startup. Reports expire after 24 hours and are discarded on the next queue check. A lost acknowledgement can cause duplicate delivery. Expiry times stay local.
 
 After opt-in, the browser sends predefined [error codes](error-codes.json), app version, standalone mode, online status and page visibility to same-origin `POST /diagnostics`. Media errors can also include playback engine, resume status, paused and seeking flags, media error code and browser readiness and network states. Reports omit raw exceptions, stacks, links, video and account identifiers, credentials and playback positions. Requests omit cookies and referrers. As with other requests, the transport and reverse proxy can still see connection metadata such as IP addresses.
 
