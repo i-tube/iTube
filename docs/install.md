@@ -39,15 +39,17 @@ See [chart values](../charts/itube/values.yaml) for replicas, resources, registr
 
 ## Downloadable packages
 
-Each [release](https://github.com/i-tube/iTube/releases) includes a multi-platform OCI image archive, the packaged chart and SHA-256 checksums. Download all three files from the same release. Verify them and import the image with a tool that reads OCI archives.
+Use this method if registry pulls require authentication. The release files are public and can be downloaded without a GitHub account.
+
+Each [release](https://github.com/i-tube/iTube/releases) includes a multi-platform OCI image archive, the packaged chart and SHA-256 checksums. Download all three files from the same release. Verify them and import the image with Skopeo. Select the version tag after the archive name because the archive contains multiple references.
 
 ```sh
 sha256sum -c SHA256SUMS
-skopeo copy oci-archive:itube-1.20.0.oci.tar docker-daemon:itube:1.20.0
+skopeo copy oci-archive:itube-1.20.0.oci.tar:1.20.0 docker-daemon:itube:1.20.0
 docker run --rm -p 127.0.0.1:8080:8080 itube:1.20.0
 ```
 
-To use a local chart and a registry you control, copy the image with `skopeo copy --all oci-archive:itube-1.20.0.oci.tar docker://registry.example.org/itube:1.20.0`. Then run `helm upgrade --install itube ./itube-1.20.0.tgz --set image.repository=registry.example.org/itube`.
+To use a local chart and a registry you control, copy the image with `skopeo copy --all oci-archive:itube-1.20.0.oci.tar:1.20.0 docker://registry.example.org/itube:1.20.0`. Then run `helm upgrade --install itube ./itube-1.20.0.tgz --set image.repository=registry.example.org/itube`.
 
 ## HTTPS and iPhone
 
