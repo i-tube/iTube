@@ -33,7 +33,7 @@ import {
   usePreload,
   streamFor,
   discardPrepared,
-  streamDeadline,
+  mediaDeadline,
 } from "./playback";
 import {
   PictureInPicture2,
@@ -599,7 +599,7 @@ export function Player({
         pendingReplacement = undefined;
         if (
           !next &&
-          (video.error || streamDeadline(previous.url) <= Date.now())
+          (video.error || mediaDeadline(previous, listening) <= Date.now())
         ) {
           refreshing = false;
           broken("resolve");
@@ -634,7 +634,7 @@ export function Player({
         !item.live &&
         !hls &&
         !video.error &&
-        streamDeadline(activeStream.url) > Date.now()
+        mediaDeadline(activeStream, listening) > Date.now()
       ) {
         replaceStalledStream(activeStream);
       } else restart(undefined, delay);
@@ -676,7 +676,11 @@ export function Player({
           element.error?.code !== 2
         )
           observeFormat(false);
-        if (directFailure) discardPrepared(id);
+        if (directFailure) {
+          discardPrepared(id);
+          if (!companion && !listening)
+            rejectedFormat = activeStream?.file?.selected.format;
+        }
         if (
           directFailure ||
           ["resolve", "hls", "timeout"].includes(code) ||
@@ -695,9 +699,12 @@ export function Player({
         // Treat video, audio and play() errors from one source as a
         // single incident. Always ask for fresh metadata after dropping it.
         if (directFailure && navigator.onLine && mediaRefreshes.current < 2) {
-          if (!companion && !listening)
-            rejectedFormat = activeStream?.file?.selected.format;
-          const delay = mediaRefreshes.current++ === 0 ? 350 : 1500;
+          const delay =
+            mediaRefreshes.current++ === 0
+              ? denied && activeStream?.file?.alternate
+                ? 0
+                : 350
+              : 1500;
           return recover(false, delay);
         }
         const transient =
@@ -808,6 +815,17 @@ export function Player({
         Number.isFinite(video.currentTime)
       )
         checkpoint.current = video.currentTime;
+      if (
+        item.short &&
+        video.loop &&
+        video.readyState >= 3 &&
+        !video.paused &&
+        !failed
+      ) {
+        waiting = false;
+        metrics.stopWaiting();
+        say("");
+      }
       if (listening && !video.seeking) audioStart.current = undefined;
       if (started && !video.paused) {
         if (video.readyState < 3 || waiting) guard();
@@ -815,6 +833,16 @@ export function Player({
       }
     });
     on("seeking", () => {
+      // A native loop can enter waiting before seeked without a new playing event.
+      if (
+        item.short &&
+        video.loop &&
+        video.currentTime < 0.25 &&
+        !video.paused
+      ) {
+        waiting = false;
+        if (video.readyState >= 2) say("");
+      }
       // Restoring the position can stall without a seeked or playing event.
       if (started && !video.paused) guard();
       metrics.stopWaiting();
@@ -949,6 +977,18 @@ export function Player({
         return recover();
       }
       if (failed || video.error) return recover(!video.error);
+      // A waiting player can spend the entire watchdog interval on expired
+      // URLs. Preserve healthy playback, including already buffered frames.
+      if (
+        activeStream &&
+        video.readyState < 3 &&
+        !item.live &&
+        mediaDeadline(activeStream, listening) <= Date.now() &&
+        retryAllowed.current
+      ) {
+        discardPrepared(id);
+        return recover();
+      }
       pause(video.paused);
       if (video.paused && (started || resume?.paused || retryState?.paused)) {
         say("Play");
@@ -1058,7 +1098,9 @@ export function Player({
       let stream =
         reused?.stream ??
         retryState?.replacement ??
-        (resume && source ? source : await streamFor(id, !!retryState));
+        (resume && source && mediaDeadline(source, listening) > Date.now()
+          ? source
+          : await streamFor(id, !!retryState || !!resume));
       // Use only URLs from the fresh lookup. A CDN refusal is not a
       // persistent codec preference and an audio error should not swap video.
       const file = stream.file;
@@ -1745,7 +1787,7 @@ export function Player({
             style={{ display: "contents" }}
             onClick={item.short ? undefined : () => reveal(!shown)}
           />
-          {covered && !listening && !error && !item.short && (
+          {covered && !listening && !error && (
             <img className="frameCover" alt="" src={poster} />
           )}
           {listening && (
@@ -1780,6 +1822,18 @@ export function Player({
                 </div>
               )}
               <div className="shortActions">
+                {automatic && (
+                  <button
+                    aria-label="Stop auto-advance"
+                    onClick={() => {
+                      advanceShorts(false);
+                      store("autoShorts", false);
+                    }}
+                  >
+                    <SkipForward />
+                    Auto
+                  </button>
+                )}
                 {!guest && details && (
                   <button
                     aria-label="Like"
@@ -1979,6 +2033,16 @@ export function Player({
               step={seek}
               single={() => reveal(!shown)}
             />
+          )}
+          {!item.short && !mini && !listening && (
+            <button
+              type="button"
+              className="zoomFill"
+              aria-label="Zoom to fill"
+              hidden
+            >
+              <Maximize2 size={17} /> Fill
+            </button>
           )}
           {!item.short && !mini && !listening && (
             <button

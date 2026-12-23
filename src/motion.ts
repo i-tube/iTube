@@ -368,6 +368,12 @@ export function pageShort(
     next ? ".swipePreview.ahead" : ".swipePreview.behind",
   );
   if (!preview || !offset) return;
+  // A second flick can finish before the first animation. Never leave a
+  // stale full-screen layer above the active Short.
+  document.querySelectorAll(".pagingShort").forEach((old) => {
+    old.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+    old.remove();
+  });
   const bounds = root.getBoundingClientRect();
   const layer = document.createElement("div");
   layer.className = "pagingShort";
@@ -428,7 +434,7 @@ export function pageShort(
     incoming.style.backgroundImage = preview.style.backgroundImage;
     stage.insertBefore(incoming, stage.querySelector(".shortSurface"));
     const controller = new AbortController();
-    const timer = setTimeout(clear, 1500);
+    const timer = setTimeout(clear, 6000);
     function clear() {
       clearTimeout(timer);
       controller.abort();

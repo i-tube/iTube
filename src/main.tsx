@@ -182,9 +182,9 @@ function Root() {
       }
     }
   }
-  async function browseGuest() {
+  async function browseGuest(loaded = false) {
     guestStorage();
-    loadGuestPages();
+    if (!loaded) loadGuestPages();
     wait(true);
     say("");
     try {
@@ -206,6 +206,12 @@ function Root() {
     wait(true);
     try {
       const showLogin = requestedSignIn();
+      // Start loading the UI while IndexedDB opens. Never start a guest
+      // request until we know which profile owns this launch.
+      if (navigator.onLine && !showLogin)
+        void Promise.all([import("./browser"), import("./App")]).catch(
+          () => {},
+        );
       const saved = await savedGrant();
       const activation = !saved && restoreActivation();
       if (!saved && !activation && !showLogin) {
@@ -226,7 +232,7 @@ function Root() {
       }
       if (saved || activation) await signIn(saved);
       else if (showLogin) wait(false);
-      else await browseGuest();
+      else await browseGuest(true);
     } catch {
       reportError("session");
       failed(true);

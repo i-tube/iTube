@@ -3,9 +3,20 @@ import { snapshot } from "./session";
 import { Thumbnail } from "./thumbnails";
 export function Offline({ loading }: { loading: boolean }) {
   const feeds = snapshot("feeds");
-  const [selected, select] = useState(0);
+  const [selected, select] = useState(() => {
+    const route = snapshot("visits").at(-1)?.route;
+    if (!route || !loading) return 0;
+    const key = route.selection
+      ? JSON.stringify([route.tab, route.arg, route.selection])
+      : route.tab + "/" + route.arg;
+    return Math.max(
+      0,
+      feeds.findIndex((p) => p.key === key),
+    );
+  });
   const current = feeds[selected];
-  const videos = current?.items ?? snapshot("home");
+  const videos = current?.items?.length ? current.items : snapshot("home");
+  const displayed = loading ? videos.slice(0, 8) : videos;
   const title = (i: number) =>
     feeds[i]?.channelInfo?.name || feeds[i]?.key.split("/")[0] || "Home";
   return (
@@ -43,14 +54,15 @@ export function Offline({ loading }: { loading: boolean }) {
         </div>
       )}
       <div className="grid">
-        {videos.map((v) => (
+        {displayed.map((v) => (
           <article key={v.id}>
             <div className="thumb">
               <Thumbnail id={v.id} short={v.short} />
+              {v.duration && <b>{v.duration}</b>}
             </div>
             <div className="caption">
               <strong>{v.title}</strong>
-              <small>{v.by}</small>
+              <small>{[v.by, v.stats].filter(Boolean).join(" · ")}</small>
             </div>
           </article>
         ))}

@@ -532,10 +532,12 @@ function Feed({
         const prior = read<[string, string][]>("searchPreviews", []);
         store(
           "searchPreviews",
-          [[arg, next.items[0].id], ...prior.filter(([q]) => q !== arg)].slice(
-            0,
-            12,
-          ),
+          [
+            [arg, next.items[0].id],
+            ...prior.filter(
+              ([q]) => q.toLocaleLowerCase() !== arg.toLocaleLowerCase(),
+            ),
+          ].slice(0, 12),
         );
       }
 
@@ -1028,7 +1030,7 @@ function Feed({
               )}
               <span>
                 {l.title}
-                <small>{l.tab}</small>
+                <small>{[l.tab, l.summary].filter(Boolean).join(" · ")}</small>
               </span>
               <ChevronRight />
             </button>
@@ -1258,10 +1260,12 @@ export function App({
     if (tab === "Search" && arg) {
       store(
         "search",
-        [arg, ...read<string[]>("search", []).filter((s) => s !== arg)].slice(
-          0,
-          12,
-        ),
+        [
+          arg,
+          ...read<string[]>("search", []).filter(
+            (s) => s.toLocaleLowerCase() !== arg.toLocaleLowerCase(),
+          ),
+        ].slice(0, 12),
       );
     }
     if (
@@ -1535,6 +1539,7 @@ export function App({
           <header className="top">
             {tab === "Search" ? (
               <SearchBox
+                play={(v) => play(v)}
                 key={arg}
                 user={user}
                 initial={arg}

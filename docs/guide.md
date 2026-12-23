@@ -2,7 +2,7 @@
 
 ## Offline and startup
 
-Open iTube online once to install the app shell. On later launches, saved feeds and channel information can appear while iTube reconnects. Offline, use the page tabs to browse recent lists. Guest pages stay in the guest profile. Signed-in snapshots use the saved login key. Pages expire after 24 hours. Previously viewed thumbnails may be missing if storage is full or cleared. Playback and new searches need a connection.
+Open iTube online once to install the app shell. On later launches, iTube can show up to eight cached cards while reconnecting. It prefers the last saved feed when available. Offline browsing still shows the full saved list. Offline, use the page tabs to browse recent lists. Guest pages stay in the guest profile. Signed-in snapshots use the saved login key. Pages expire after 24 hours. Previously viewed thumbnails may be missing if storage is full or cleared. Playback and new searches need a connection.
 
 On iPhone, install before signing in. [Home Screen apps keep separate site data](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/), so an import sees only guest data in the same installation. [WebKit can evict stored data](https://webkit.org/blog/14403/updates-to-storage-policy/).
 
@@ -46,7 +46,7 @@ After signing in, use the import prompt or **Settings → Import guest data**. M
 
 ### Browsing
 
-Search filters request specific types, upload dates, duration or subtitles from YouTube. Channel and playlist results open in iTube. Home displays topics and offers Not interested and Don’t recommend channel in video options when YouTube supplies those actions. The previous button revisits up to 20 videos from the current playback session. A Short opened from a feed keeps the originating tab highlighted.
+Paste a YouTube video or Shorts link into Search to open it directly without saving the link as a query. Recent matches can include thumbnails. Channel and playlist results show subscriber or video counts when supplied. Search filters request specific types, upload dates, duration or subtitles from YouTube. Channel and playlist results open in iTube. Home displays topics and offers Not interested and Don’t recommend channel in video options when YouTube supplies those actions. The previous button revisits up to 20 videos from the current playback session. A Short opened from a feed keeps the originating tab highlighted.
 
 ### Finding and playing videos
 
@@ -63,12 +63,12 @@ Swipe right from the left edge to preview the previous screen. Reverse direction
 
 ### Player controls
 
-Swipe down from a menu header or the top of its list to dismiss it. This also works for comments.
+Swipe down from a menu header or the top of its list to dismiss it. This also works for comments. Closing a sheet keeps unfinished comments, replies and confirmed ratings in memory for the current session, up to 60 entries. Posting always requires an explicit tap. A confirmed post shows your text locally. If confirmation fails, check YouTube before trying again.
 
 Pull up on the small white handle along the bottom of the mini-player to expand it. Reverse direction before releasing to cancel. Flick the mini-player down or drag it past the bottom edge to close it. Drag it to snap to the nearest corner, or drag past a side edge to tuck it away without stopping playback.
 
 - Drag the timeline to preview a timestamp, chapter and storyboard frame when available. Regular videos snap to a chapter within six screen pixels and three seconds. A small dead zone keeps the selection steady once snapped. Fine mode bypasses snapping. Move your finger up while dragging for ten times finer control. Release to seek.
-- Pinch a regular video to zoom up to 8× around your fingers. The picture snaps to fill near the screen ratio. Drag to pan, pinch back to 1× or tap **Reset** to restore the original framing. The inline player keeps its zoom, controls and playhead when rotating. Swipe up in phone landscape to see related videos.
+- Pinch a regular video to zoom up to 8× around your fingers. The picture snaps to fill near the screen ratio. Tap **Fill** on a letterboxed video for a one-tap crop and **Reset** to undo it. Drag to pan, pinch back to 1× or tap **Reset** to restore the original framing. The inline player keeps its zoom, controls and playhead when rotating. Swipe up in phone landscape to see related videos.
 - In playback settings, **Sleep timer** pauses after 5–60 minutes or at the end of the current video, before the next queued video. A timed countdown continues across queued videos until the player closes. If iOS suspends the app, the deadline is checked again on return.
 - Safari chooses native HLS quality automatically. Settings show the current resolution when reported. For direct files, Auto selects up to 720p when available and Higher quality targets 1080p. A quality change reloads the files at the current position. On this path, adjacent Shorts prepare only their links. Where hls.js exposes levels, select **Data Saver** (up to 480p when available), **Higher quality** (highest available resolution), a specific resolution or **Auto**. iTube remembers this choice for Wi-Fi and cellular separately when the browser reports the connection type. Other connections use the Default profile. Missing resolutions fall back to Auto for that video. [iPhone Safari lacks Network Information support](https://caniuse.com/netinfo) and its native HLS player controls quality.
 - Hold a playing Short for 2× speed and release to resume the previous speed. Tap a Short to pause or play. The icon flashes briefly. On browsers supporting CSS dynamic range limits, Shorts use standard range to keep overlay contrast consistent.
@@ -107,7 +107,7 @@ Use the overlay to pause, unmute, seek or switch captions when the stream provid
 - Shorts give the next clip priority over the previous one. If the next clip is still loading after a swipe, the player briefly keeps the preview under its controls.
 - If the connection drops, the player can use already buffered media. Reconnecting allows a fresh recovery attempt. When a browser does not report network switches, iTube checks whether playback is progressing after a stall. Offline downloads are not supported.
 
-When swiping rapidly through Shorts, iTube prioritizes the direction of travel and delays preparing the opposite neighbor. Safari can still postpone loading.
+With auto-advance enabled, tap **Auto** on the Short to return to looping. When swiping rapidly through Shorts, iTube prioritizes the direction of travel and delays preparing the opposite neighbor. Safari can still postpone loading.
 
 The player prefers the original audio track for videos and Shorts. Open the gear and select **Audio track** to switch for the current video. The selector appears when the stream exposes multiple tracks. If the original cannot be identified, the stream default stays selected.
 

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCommentState } from "./commentState";
+import { accepted } from "./browser";
 import { ThumbsUp, ThumbsDown, MessageSquare } from "lucide-react";
 import type { Client, comments } from "./browser";
 type Row = Awaited<ReturnType<typeof comments>>["items"][number];
@@ -45,20 +46,15 @@ export function CommentActions({
   url: string;
 }) {
   const initial = row.liked ? "like" : row.disliked ? "dislike" : "";
-  const [rating, set] = useState(initial);
-  const [busy, wait] = useState(false);
-  const [draft, edit] = useState<string>();
-  const [error, fail] = useState(false);
-  const [sent, confirm] = useState(false);
+  const [{ rating = initial, busy, draft, error, sent }, patch] =
+    useCommentState(user, id + "/" + row.id);
   async function send(action: Action) {
     if (busy || !row.id) return;
-    wait(true);
-    fail(false);
+    patch({ busy: true, error: false });
     try {
       const r = await perform(user, id, row, action, draft?.trim() || "");
       if (
-        !r.success ||
-        r.data.error ||
+        !accepted(r) ||
         !(
           r.data.actions?.length ||
           r.data.actionResults?.some(
@@ -71,13 +67,12 @@ export function CommentActions({
       )
         throw Error();
       if (action === "reply") {
-        edit(undefined);
-        confirm(true);
-      } else set(action.startsWith("un") ? "" : action);
+        patch({ draft: undefined, sent: draft?.trim() });
+      } else patch({ rating: action.startsWith("un") ? "" : action });
     } catch {
-      fail(true);
+      patch({ error: true });
     } finally {
-      wait(false);
+      patch({ busy: false });
     }
   }
   const count = /^\d*$/.test(row.likes)
@@ -110,8 +105,10 @@ export function CommentActions({
           aria-label="Reply"
           disabled={busy || !row.id}
           onClick={() => {
-            edit(draft === undefined ? "" : undefined);
-            confirm(false);
+            patch({
+              draft: draft === undefined ? "" : undefined,
+              error: false,
+            });
           }}
         >
           <MessageSquare size={17} />
@@ -126,9 +123,9 @@ export function CommentActions({
             disabled={busy}
             maxLength={10000}
             value={draft}
-            onChange={(e) => edit(e.target.value)}
+            onChange={(e) => patch({ draft: e.target.value })}
           />
-          <button disabled={busy} onClick={() => edit(undefined)}>
+          <button disabled={busy} onClick={() => patch({ draft: undefined })}>
             Cancel
           </button>
           <button
@@ -139,7 +136,12 @@ export function CommentActions({
           </button>
         </div>
       )}
-      {sent && <small role="status">Reply sent to YouTube.</small>}
+      {sent && (
+        <div className="sentNote">
+          <small role="status">Reply sent to YouTube.</small>
+          <p>{sent}</p>
+        </div>
+      )}
       {error && (
         <small role="alert">
           Couldn’t confirm this action.{" "}
