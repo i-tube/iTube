@@ -1728,13 +1728,12 @@ export function App({
           <nav ref={navRef}>
             {navigation.map((t) => {
               const Icon = tabs[t];
+              const selected = (full ? originTab.current : tab) === t;
               return (
                 <button
                   key={t}
                   aria-label={t === "Shorts" ? "Watch Shorts" : t}
-                  aria-current={
-                    (full ? originTab.current : tab) === t ? "page" : undefined
-                  }
+                  aria-current={selected ? "page" : undefined}
                   onClick={() =>
                     t === "Shorts"
                       ? ((originTab.current = "Shorts"), stepShort(1))
@@ -1746,9 +1745,7 @@ export function App({
                   ) : (
                     <Icon
                       fill={
-                        (full ? originTab.current : tab) === t
-                          ? "currentColor"
-                          : "none"
+                        selected && t !== "History" ? "currentColor" : "none"
                       }
                     />
                   )}

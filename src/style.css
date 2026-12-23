@@ -336,6 +336,10 @@ nav button {
 nav [aria-current] svg {
   color: inherit;
 }
+/* Filling the open History path hides both hands of the clock. */
+nav [aria-current] svg[fill="none"] {
+  stroke-width: 2.4;
+}
 nav button svg {
   height: 23px;
 }
