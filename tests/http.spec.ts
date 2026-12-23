@@ -339,3 +339,71 @@ test("new YouTube writes require credentials and reject arbitrary playlist edits
     ).status(),
   ).toBe(403);
 });
+
+test("TV history uses one anonymous player build lookup and preserves existing timestamps", async () => {
+  const { historyPlayer } = await import("../history-player.mjs");
+  const requests: any[] = [];
+  const prepare = historyPlayer(async (url: string, options: RequestInit) => {
+    requests.push({ url, options });
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const text of [
+            '<script>{"ST',
+            'S":20802001',
+            ',"other":1}</script>',
+          ])
+            controller.enqueue(new TextEncoder().encode(text));
+          controller.close();
+        },
+      }),
+    );
+  });
+  const body = (clientName: string, signatureTimestamp?: number) =>
+    JSON.stringify({
+      context: { client: { clientName } },
+      videoId: "abcdefghijk",
+      playbackContext: {
+        contentPlaybackContext: { signatureTimestamp, vis: 0 },
+      },
+    });
+  for (const input of ["bad", body("VISIONOS"), body("TVHTML5", 12345)])
+    expect(await prepare(input)).toBe(input);
+  expect(requests).toHaveLength(0);
+  const input = body("TVHTML5");
+  const expected = body("TVHTML5", 20802001);
+  const updated = await Promise.all([prepare(input), prepare(input)]);
+  for (const result of [...updated, await prepare(input)])
+    expect(JSON.parse(result)).toEqual(JSON.parse(expected));
+  expect(requests).toHaveLength(1);
+  expect(requests[0].url).toBe("https://www.youtube.com/");
+  expect(Object.keys(requests[0].options.headers).sort()).toEqual([
+    "accept-language",
+    "user-agent",
+  ]);
+  expect(requests[0].options.redirect).toBe("error");
+  expect(requests[0].options.body).toBeUndefined();
+});
+test("missing public build data preserves the TV request and limits retries", async () => {
+  const { historyPlayer } = await import("../history-player.mjs");
+  const input = JSON.stringify({
+    context: { client: { clientName: "TVHTML5" } },
+    playbackContext: { contentPlaybackContext: {} },
+  });
+  for (const text of [
+    "no config",
+    '{"STS":123456789012}',
+    "x".repeat(2100000) + '{"STS":20802001}',
+    null,
+  ]) {
+    let attempts = 0;
+    const prepare = historyPlayer(async () => {
+      attempts++;
+      if (!text) throw Error();
+      return new Response(text);
+    });
+    expect(await prepare(input)).toBe(input);
+    expect(await prepare(input)).toBe(input);
+    expect(attempts).toBe(1);
+  }
+});

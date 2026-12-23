@@ -4888,35 +4888,102 @@ test.describe("video ratings", () => {
 });
 test.describe("account history", () => {
   test.use({ serviceWorkers: "block" });
-  test("missing TV tracking uses signed metadata only after ten seconds and reuses it", async ({
-    page,
-  }) => {
-    const { tick, stats } = await fixture(page, "Off");
-    const calls: string[] = [];
-    await page.route("**/relay", (r) => {
-      const { url, headers, body } = r.request().postDataJSON();
-      if (!url.includes("/player") || !headers.authorization)
-        return r.fallback();
-      expect(headers.authorization).toBe("Bearer test");
-      expect(new URL(url).searchParams.get("fields")).toContain(
-        "playbackTracking",
-      );
-      const client = JSON.parse(body).context.client.clientName;
-      calls.push(client);
-      if (client === "TVHTML5")
-        return r.fulfill({
-          json: { playabilityStatus: { status: "UNPLAYABLE" } },
+  for (const failure of ["missing", "partial", "bad request"])
+    test(
+      failure +
+        " TV tracking uses signed metadata only after ten seconds and reuses it",
+      async ({ page }) => {
+        const { tick, stats } = await fixture(page, "Off");
+        const calls: string[] = [];
+        await page.route("**/relay", (r) => {
+          const { url, headers, body } = r.request().postDataJSON();
+          if (!url.includes("/player") || !headers.authorization)
+            return r.fallback();
+          expect(headers.authorization).toBe("Bearer test");
+          expect(new URL(url).searchParams.get("fields")).toContain(
+            "playbackTracking",
+          );
+          const client = JSON.parse(body).context.client.clientName;
+          calls.push(client);
+          if (client === "TVHTML5" && failure === "bad request")
+            return r.fulfill({ status: 400 });
+          if (client === "TVHTML5" && failure === "partial")
+            return r.fulfill({
+              json: {
+                playabilityStatus: { status: "OK" },
+                playbackTracking: {
+                  videostatsPlaybackUrl: {
+                    baseUrl: "https://s.youtube.com/api/stats/playback",
+                  },
+                },
+              },
+            });
+          if (client === "TVHTML5")
+            return r.fulfill({
+              json: { playabilityStatus: { status: "UNPLAYABLE" } },
+            });
+          return r.fallback();
         });
-      return r.fallback();
-    });
-    for (let t = 1; t <= 9; t++) await tick(t);
-    expect(calls).toEqual([]);
-    await tick(10);
-    await expect.poll(() => stats.writes).toBe(2);
-    for (let t = 11; t <= 41; t++) await tick(t);
-    await expect.poll(() => stats.writes).toBe(3);
-    expect(calls).toEqual(["TVHTML5", "VISIONOS"]);
-  });
+        for (let t = 1; t <= 9; t++) await tick(t);
+        expect(calls).toEqual([]);
+        await tick(10);
+        await expect.poll(() => stats.writes).toBe(2);
+        for (let t = 11; t <= 41; t++) await tick(t);
+        await expect.poll(() => stats.writes).toBe(3);
+        expect(calls).toEqual(["TVHTML5", "VISIONOS"]);
+      },
+    );
+  for (const status of [401, 403, 429, 503])
+    test(
+      "history backs off after " +
+        status +
+        " and resumes at the newest position",
+      async ({ page }) => {
+        await page.addInitScript(() =>
+          localStorage.setItem("itube:reportErrors", "true"),
+        );
+        const { tick, stats } = await fixture(page, "Off");
+        const errors: string[] = [],
+          clients: string[] = [],
+          times: string[] = [];
+        const failures = status === 503 ? 2 : 1;
+        await page.route("**/diagnostics", (r) => {
+          errors.push(r.request().postDataJSON().code);
+          return r.fulfill({ status: 204 });
+        });
+        await page.route("**/relay", (r) => {
+          const { url, headers, body } = r.request().postDataJSON();
+          if (url.includes("/player") && headers.authorization) {
+            clients.push(JSON.parse(body).context.client.clientName);
+            if (clients.length <= failures) return r.fulfill({ status });
+          }
+          if (url.includes("/stats/watchtime"))
+            times.push(new URL(url).searchParams.get("cmt")!);
+          return r.fallback();
+        });
+        for (let i = 1; i <= 10; i++) await tick(i);
+        await expect
+          .poll(() => errors)
+          .toContain(
+            status === 503
+              ? "history_lookup"
+              : status === 429
+                ? "history_limited"
+                : "history_auth",
+          );
+        for (let i = 11; i <= 75; i++) await tick(i);
+        expect(clients).toEqual(Array(failures).fill("TVHTML5"));
+        expect(stats.writes).toBe(0);
+        await page.evaluate(() => {
+          const now = Date.now();
+          Date.now = () => now + 121000;
+        });
+        for (let i = 76; i <= 101; i++) await tick(i);
+        await expect.poll(() => stats.writes).toBe(2);
+        expect(times).toEqual(["100.000"]);
+        expect(clients).toEqual(Array(failures + 1).fill("TVHTML5"));
+      },
+    );
   test("a failed lookup is retried at the next sync with a fresh position", async ({
     page,
   }) => {

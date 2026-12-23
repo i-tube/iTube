@@ -1,5 +1,6 @@
 import { cdnUrl, selectFile } from "./directMedia";
 import { markGuest, isGuest } from "./guest";
+import { HistoryResponseError } from "./watchHistory";
 import { reportError } from "./diagnostics";
 import { chapters } from "./chapters";
 import { imageUrl, stackedAvatars, rememberLogo, type Logo } from "./logos";
@@ -80,7 +81,9 @@ export async function connect(guest = false) {
       )
         throw Error("Account required");
       // Only history lookups use a signed-in player request. Skip stream metadata.
-      if (url.pathname === "/youtubei/v1/player" && headers.authorization)
+      const history =
+        url.pathname === "/youtubei/v1/player" && !!headers.authorization;
+      if (history)
         url.searchParams.set(
           "fields",
           "playabilityStatus(status),playbackTracking(videostatsPlaybackUrl(baseUrl),videostatsWatchtimeUrl(baseUrl)),videoDetails(videoId)",
@@ -107,7 +110,14 @@ export async function connect(guest = false) {
       const response = await relay(
         body,
         feed ? feedRequest?.signal : init?.signal,
-      );
+      ).catch((error) => {
+        if (history) throw new HistoryResponseError(0);
+        throw error;
+      });
+      if (history && !response.ok) {
+        void response.body?.cancel().catch(() => {});
+        throw new HistoryResponseError(response.status);
+      }
       if (response.status >= 500) throw Error("Relay unavailable");
       return response;
     },
