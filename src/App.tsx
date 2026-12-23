@@ -1,3 +1,4 @@
+import { feedScroller, feedY, installedFeed } from "./feedScroll";
 import {
   Compass,
   Music2,
@@ -510,7 +511,7 @@ function Feed({
           !!page && JSON.stringify(page.layout) === JSON.stringify(next.layout);
         if (
           background &&
-          (scrollY > 1 ||
+          (feedY() > 1 ||
             document.querySelector("dialog[open],.feedPlayback.ready") ||
             filter !== "All")
         ) {
@@ -588,10 +589,11 @@ function Feed({
   // even if WebKit moves the viewport when the history entry changes.
   useLayoutEffect(() => {
     if (covered) return;
-    window.scrollTo(0, scrolls.get(key) || 0);
+    const scroller = feedScroller();
+    scroller.scrollTo(0, scrolls.get(key) || 0);
     const track = () => rememberScroll(key);
-    window.addEventListener("scroll", track, { passive: true });
-    return () => window.removeEventListener("scroll", track);
+    scroller.addEventListener("scroll", track, { passive: true });
+    return () => scroller.removeEventListener("scroll", track);
   }, [covered, key]);
   const lastAttempt = useRef(0);
   useEffect(() => {
@@ -600,7 +602,7 @@ function Feed({
       !visible ||
       !navigator.onLine ||
       loading.current ||
-      scrollY > 1 ||
+      feedY() > 1 ||
       filter !== "All"
     )
       return;
@@ -660,6 +662,7 @@ function Feed({
         if (active && entry.isIntersecting) void load(page);
       },
       {
+        root: end.current.closest(".installedFeed"),
         rootMargin:
           home && canLoadAhead()
             ? "0px 0px " + Math.round(innerHeight * 1.25) + "px 0px"
@@ -893,7 +896,7 @@ function Feed({
             select={(value) => {
               selectSource(value);
               choose("All");
-              window.scrollTo(0, 0);
+              feedScroller().scrollTo(0, 0);
             }}
           />
           <h2 className="latest">Latest uploads</h2>
@@ -962,7 +965,7 @@ function Feed({
                   return;
                 }
                 choose(x);
-                window.scrollTo(0, 0);
+                feedScroller().scrollTo(0, 0);
               }}
             >
               {x}
@@ -1326,7 +1329,7 @@ export function App({
       cache.delete(tab + "/");
     const next = { tab, arg, title, selection };
     if (keyFor(next) === keyFor(route) && !full) {
-      window.scrollTo(0, 0);
+      feedScroller().scrollTo(0, 0);
       update((n) => n + 1);
       return;
     }
@@ -1592,140 +1595,155 @@ export function App({
       }}
     >
       {(!full || video?.short) && (
-        <main inert={full} className={mini && video ? "space" : ""}>
-          <header className="top">
-            {tab === "Search" ? (
-              <SearchBox
-                play={(v) => play(v)}
-                key={arg}
-                user={user}
-                initial={arg}
-                submit={(q) => open("Search", q)}
-              />
-            ) : (
-              <>
-                {tab === "Home" ? (
-                  <div className="brand">
-                    <img src="/icon.svg" alt="" />
-                    iTube
-                  </div>
-                ) : (
-                  <div className="heading">
-                    {!(tab in tabs) && (
-                      <button aria-label="Back" onClick={() => history.back()}>
-                        <ChevronLeft />
+        <div className={installedFeed() ? "installedFeed" : "browserFeed"}>
+          <main inert={full} className={mini && video ? "space" : ""}>
+            <header className="top">
+              {tab === "Search" ? (
+                <SearchBox
+                  play={(v) => play(v)}
+                  key={arg}
+                  user={user}
+                  initial={arg}
+                  submit={(q) => open("Search", q)}
+                />
+              ) : (
+                <>
+                  {tab === "Home" ? (
+                    <div className="brand">
+                      <img src="/icon.svg" alt="" />
+                      iTube
+                    </div>
+                  ) : (
+                    <div className="heading">
+                      {!(tab in tabs) && (
+                        <button
+                          aria-label="Back"
+                          onClick={() => history.back()}
+                        >
+                          <ChevronLeft />
+                        </button>
+                      )}
+                      <strong>{route.title}</strong>
+                    </div>
+                  )}
+                  <div className="actions">
+                    {guest && tab === "Home" && (
+                      <button className="guestBadge" onClick={logout}>
+                        Sign in
                       </button>
                     )}
-                    <strong>{route.title}</strong>
-                  </div>
-                )}
-                <div className="actions">
-                  {guest && tab === "Home" && (
-                    <button className="guestBadge" onClick={logout}>
-                      Sign in
-                    </button>
-                  )}
-                  {!guest && tab === "Home" && (
-                    <Inbox
-                      visible={inbox}
-                      toggle={setInbox}
-                      openChannel={(id) => open("Channel", id, "Channel")}
-                    />
-                  )}
-                  {upNext.length > 0 && (
-                    <button aria-label="Queue" onClick={() => showQueue(true)}>
-                      <ListVideo />
-                    </button>
-                  )}
-                  {tab !== "You" &&
-                    tab !== "Saved" &&
-                    !(guest && tab === "History") && (
+                    {!guest && tab === "Home" && (
+                      <Inbox
+                        visible={inbox}
+                        toggle={setInbox}
+                        openChannel={(id) => open("Channel", id, "Channel")}
+                      />
+                    )}
+                    {upNext.length > 0 && (
                       <button
-                        className="feed-refresh"
-                        aria-label="Refresh"
-                        onClick={() => {
-                          window.scrollTo(0, 0);
-                          update((n) => n + 1);
-                        }}
+                        aria-label="Queue"
+                        onClick={() => showQueue(true)}
                       >
-                        <RotateCw size={20} />
+                        <ListVideo />
                       </button>
                     )}
-                  <button aria-label="Search" onClick={() => open("Search")}>
-                    <Search />
-                  </button>
-                  <button aria-label="Settings" onClick={() => configure(true)}>
-                    <Settings size={22} />
-                  </button>
-                </div>
-              </>
-            )}
-          </header>
-          <Feed
-            key={keyFor(route) + (tab === "History" ? removed : "")}
-            startList={(items) => {
-              if (
-                upNext.length &&
-                !confirm("Replace the current queue with this playlist?")
-              )
-                return;
-              cycle(false);
-              showVideo(items[0]);
-              updateQueue(items.slice(1));
-            }}
-            rename={(title) => go(retitle({ ...route, title }))}
-            route={route}
-            open={open}
-            user={user}
-            saved={saved}
-            hidden={hidden}
-            covered={full}
-            previews={inline}
-            mobile={mobile}
-            refresh={refresh}
-          />
-        </main>
+                    {tab !== "You" &&
+                      tab !== "Saved" &&
+                      !(guest && tab === "History") && (
+                        <button
+                          className="feed-refresh"
+                          aria-label="Refresh"
+                          onClick={() => {
+                            feedScroller().scrollTo(0, 0);
+                            update((n) => n + 1);
+                          }}
+                        >
+                          <RotateCw size={20} />
+                        </button>
+                      )}
+                    <button aria-label="Search" onClick={() => open("Search")}>
+                      <Search />
+                    </button>
+                    <button
+                      aria-label="Settings"
+                      onClick={() => configure(true)}
+                    >
+                      <Settings size={22} />
+                    </button>
+                  </div>
+                </>
+              )}
+            </header>
+            <Feed
+              key={keyFor(route) + (tab === "History" ? removed : "")}
+              startList={(items) => {
+                if (
+                  upNext.length &&
+                  !confirm("Replace the current queue with this playlist?")
+                )
+                  return;
+                cycle(false);
+                showVideo(items[0]);
+                updateQueue(items.slice(1));
+              }}
+              rename={(title) => go(retitle({ ...route, title }))}
+              route={route}
+              open={open}
+              user={user}
+              saved={saved}
+              hidden={hidden}
+              covered={full}
+              previews={inline}
+              mobile={mobile}
+              refresh={refresh}
+            />
+          </main>
+        </div>
       )}
       {(!full || video?.short) && (
-        <nav>
-          {(
-            (appearance.historyFirst
-              ? ["Home", "History", "Subscriptions", "Shorts", "You"]
-              : Object.keys(tabs)) as (keyof typeof tabs)[]
-          )
-            .filter((t) => !guest || t !== "Subscriptions")
+        <div className="navAnchor">
+          <nav>
+            {(
+              (appearance.historyFirst
+                ? ["Home", "History", "Subscriptions", "Shorts", "You"]
+                : Object.keys(tabs)) as (keyof typeof tabs)[]
+            )
+              .filter((t) => !guest || t !== "Subscriptions")
 
-            .map((t) => {
-              const Icon = tabs[t];
-              return (
-                <button
-                  key={t}
-                  aria-label={t === "Shorts" ? "Watch Shorts" : t}
-                  aria-current={
-                    (full ? originTab.current : tab) === t ? "page" : undefined
-                  }
-                  onClick={() =>
-                    t === "Shorts"
-                      ? ((originTab.current = "Shorts"), stepShort(1))
-                      : open(t)
-                  }
-                >
-                  {t === "You" && account ? (
-                    <Avatar name={account.name} url={account.url} />
-                  ) : (
-                    <Icon
-                      fill={
-                        (full ? originTab.current : tab) === t
-                          ? "currentColor"
-                          : "none"
-                      }
-                    />
-                  )}
-                  {!full && t}
-                </button>
-              );
-            })}
-        </nav>
+              .map((t) => {
+                const Icon = tabs[t];
+                return (
+                  <button
+                    key={t}
+                    aria-label={t === "Shorts" ? "Watch Shorts" : t}
+                    aria-current={
+                      (full ? originTab.current : tab) === t
+                        ? "page"
+                        : undefined
+                    }
+                    onClick={() =>
+                      t === "Shorts"
+                        ? ((originTab.current = "Shorts"), stepShort(1))
+                        : open(t)
+                    }
+                  >
+                    {t === "You" && account ? (
+                      <Avatar name={account.name} url={account.url} />
+                    ) : (
+                      <Icon
+                        fill={
+                          (full ? originTab.current : tab) === t
+                            ? "currentColor"
+                            : "none"
+                        }
+                      />
+                    )}
+                    {!full && t}
+                  </button>
+                );
+              })}
+          </nav>
+        </div>
       )}
       {video && (
         <Player
@@ -2119,7 +2137,7 @@ export function App({
                 onChange={(e) => {
                   setMobile(e.target.checked);
                   store("mobileHome", e.target.checked);
-                  if (tab === "Home") window.scrollTo(0, 0);
+                  if (tab === "Home") feedScroller().scrollTo(0, 0);
                 }}
               />
             </label>

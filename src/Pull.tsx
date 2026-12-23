@@ -1,3 +1,4 @@
+import { feedY } from "./feedScroll";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 
@@ -29,7 +30,7 @@ export function Pull({
       cancel();
       if (
         busy ||
-        scrollY > 0 ||
+        feedY() > 0 ||
         e.touches.length !== 1 ||
         (e.target as Element).closest("header,nav,.chips,input,dialog")
       )
@@ -39,7 +40,7 @@ export function Pull({
     }
     function move(e: TouchEvent) {
       if (!origin) return;
-      if (e.touches.length !== 1 || scrollY > 0) return cancel();
+      if (e.touches.length !== 1 || feedY() > 0) return cancel();
       const t = e.touches[0],
         dx = Math.abs(t.clientX - origin.clientX),
         dy = t.clientY - origin.clientY;
@@ -55,7 +56,7 @@ export function Pull({
       set(pull);
     }
     function end() {
-      const trigger = pull >= threshold && scrollY <= 0;
+      const trigger = pull >= threshold && feedY() <= 0;
       cancel();
       if (trigger) {
         wait(true);

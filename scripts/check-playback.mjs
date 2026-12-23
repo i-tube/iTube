@@ -16,6 +16,11 @@ try {
     serviceWorkers: "allow",
   });
   page.setDefaultTimeout(25000);
+  const mini = process.argv.includes("--mini");
+  if (mini)
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, "standalone", { value: true }),
+    );
   await page.addInitScript(() => {
     window.media403Errors = 0;
     // Detached audio elements do not bubble error events to the document.
@@ -142,6 +147,50 @@ try {
   phase = "direct connection";
   if (!media || !lookups || relayed) throw Error();
   console.log(name, "played directly");
+  if (mini) {
+    phase = "minimizing";
+    const video = await page.locator(".watch video").elementHandle();
+    const before = await video.evaluate((v) => v.currentTime);
+    await page.mouse.move(160, 138);
+    await page.mouse.down();
+    await page.mouse.move(160, 410, { steps: 9 });
+    await page.mouse.up();
+    await page.locator(".mini .dock").waitFor();
+    phase = "visible mini-player with advancing playback";
+    await page
+      .locator(".installedFeed")
+      .evaluate((feed) => feed.scrollBy(0, 360));
+    await page.waitForFunction(
+      ({ video, before }) => {
+        const dock = video.closest(".mini .dock");
+        if (
+          !dock ||
+          video.paused ||
+          video.currentTime < before + 2 ||
+          !video.videoWidth
+        )
+          return false;
+        const r = dock.getBoundingClientRect();
+        return (
+          r.width > 140 &&
+          r.height > 70 &&
+          r.top >= 0 &&
+          r.bottom <=
+            document.querySelector(".navAnchor").getBoundingClientRect().top &&
+          dock.contains(
+            document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+          )
+        );
+      },
+      { video, before },
+    );
+    phase = "expanding mini-player";
+    await page.locator(".mini .expand").click();
+    await page.locator(".watch video").waitFor();
+    if (!(await video.evaluate((v) => v.isConnected && !v.paused)))
+      throw Error();
+    console.log(name, "mini-player remained visible, playing and tappable");
+  }
 } catch {
   console.error(name, "failed at", phase);
   process.exitCode = 1;

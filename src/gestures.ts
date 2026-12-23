@@ -140,18 +140,15 @@ export function useGestures(
       const safe = getComputedStyle(document.body);
       const left = 8 + (parseFloat(safe.paddingLeft) || 0);
       const right = innerWidth - 8 - (parseFloat(safe.paddingRight) || 0);
-      // The Home bar can be translated offscreen during scroll restoration.
-      // Reserve its resting footprint independently of the animation.
-      const bar = document.querySelector("nav");
-      const height = Math.min(
-        innerHeight,
-        window.visualViewport?.height || innerHeight,
-      );
-      const nav =
-        height -
-        (bar
-          ? bar.offsetHeight + (parseFloat(getComputedStyle(bar).bottom) || 0)
-          : 65);
+      // The stationary anchor includes the bottom safe area even when hidden.
+      const bar = document.querySelector<HTMLElement>(".navAnchor");
+      // Measure the actual player layer after a watch → feed transition.
+      // WebKit can briefly report the previous visual viewport during popstate.
+      const layer = root.parentElement!;
+      const height = layer.matches(".installedFeed ~ .mini")
+        ? layer.clientHeight
+        : Math.min(innerHeight, window.visualViewport?.height || innerHeight);
+      const nav = height - (bar?.offsetHeight ?? 65);
       const top = Math.max(
         8,
         parseFloat(
@@ -609,12 +606,12 @@ export function useGestures(
     }
     const from = transition.current;
     transition.current = null;
-    if (from && !reduced) {
+    if (from && from.width > 0 && !reduced) {
       // Animate the entire clipped mini-player, including its rounded mask.
       const target = mini ? root : stage;
       const to = target.getBoundingClientRect();
       if (to.width)
-        target.animate(
+        snap = target.animate(
           [
             {
               transformOrigin: "top left",
@@ -661,6 +658,20 @@ export function useGestures(
       onResize();
     });
     if (!mini) size.observe(stage);
+    else {
+      let previousHeight = root.parentElement!.clientHeight;
+      const layer = new ResizeObserver(() => {
+        const height = root.parentElement?.clientHeight;
+        if (height && height !== previousHeight) {
+          previousHeight = height;
+          reset();
+        }
+      });
+      layer.observe(root.parentElement!);
+      signal.signal.addEventListener("abort", () => layer.disconnect(), {
+        once: true,
+      });
+    }
     if (zoom) {
       stage
         .querySelector(".zoomReset")
