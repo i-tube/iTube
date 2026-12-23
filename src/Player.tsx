@@ -248,7 +248,7 @@ export function Player({
     };
     audioStart.current = listening ? undefined : current.currentTime;
     retryAllowed.current = true;
-    current.pause();
+    pauseIntentionally(current);
     // Complete the handoff within the tap that authorizes playback in Safari.
     flushSync(() => {
       show("");
@@ -261,6 +261,7 @@ export function Player({
     minimize,
     expand,
     close,
+    pauseIntentionally,
     notify,
     () =>
       details?.related.length
@@ -309,7 +310,15 @@ export function Player({
   const wantsPlayback = listening || (locked && !item.short);
   const lockEnabled = useRef(locked);
   lockEnabled.current = locked;
+  const lockGraceMs = 850;
   const lockWindow = useRef(0);
+  const earlyPause = useRef(0);
+  const intentionalPause = useRef(false);
+  function pauseIntentionally(el: HTMLMediaElement) {
+    intentionalPause.current = true;
+    earlyPause.current = lockWindow.current = 0;
+    el.pause();
+  }
   const lockSession = useRef<{ type: string; state?: string } | undefined>(
     undefined,
   );
@@ -330,6 +339,7 @@ export function Player({
     if (!listening) lockSession.current = session;
     return () => {
       lockWindow.current = 0;
+      earlyPause.current = 0;
       lockSession.current = undefined;
       try {
         session.type = before;
@@ -812,6 +822,8 @@ export function Player({
     });
     let recorded = false;
     function playing() {
+      intentionalPause.current = false;
+      earlyPause.current = 0;
       trace?.playing();
       if (guest && !recorded) {
         recorded = true;
@@ -889,7 +901,37 @@ export function Player({
       if (started && !video.paused) guard();
       metrics.stopWaiting();
     });
+    function eligibility(allowPaused = false): BackgroundStep {
+      if (suspended) return "suspended";
+      if (!lockEnabled.current && !listening) return "disabled";
+      if (!lockSession.current) return "no_session";
+      if (lockSession.current.state === "interrupted") return "interrupted";
+      if (!started) return "starting";
+      if (
+        intentionalPause.current ||
+        (!allowPaused && (wasPaused || video.paused))
+      )
+        return "paused";
+      if (video.ended) return "ended";
+      if (video.seeking) return "seeking";
+      if (waiting) return "waiting";
+      if (video.muted || video.volume <= 0) return "silent";
+      return "armed";
+    }
     on("pause", () => {
+      // WebKit can pause inline video before it announces that the page is
+      // hidden. Only remember a transition from active playback, never a
+      // pause requested by the app, sleep timer or Media Session controls.
+      if (
+        !wasPaused &&
+        video.paused &&
+        eligibility(true) === "armed" &&
+        !refreshing &&
+        !failed &&
+        !video.error
+      ) {
+        earlyPause.current = Date.now() + lockGraceMs;
+      }
       const deadline = lockWindow.current;
       lockWindow.current = 0;
       if (!video.error) cancelRemote();
@@ -904,6 +946,9 @@ export function Player({
       pause(true);
       say("");
       savePosition(true);
+      continuePlayback(deadline, false);
+    });
+    function continuePlayback(deadline: number, early: boolean) {
       // iOS may pause audible inline video as the screen locks. Only try
       // once, on that transition, without changing the source or position.
       const now = Date.now();
@@ -924,7 +969,8 @@ export function Player({
         return "attempt";
       }
       const result = decision();
-      trace?.pause(result);
+      if (early) trace?.add(result);
+      else trace?.pause(result);
       if (result === "attempt") {
         const request = ++playRequest.current;
         void video.play().then(
@@ -951,7 +997,7 @@ export function Player({
           },
         );
       }
-    });
+    }
     on("ended", () => {
       trace?.add("ended");
       cancelReplacement();
@@ -1022,9 +1068,10 @@ export function Player({
         lockWindow.current = 0;
         cancelRemote();
         wasPaused = true;
-        video.pause();
+        pauseIntentionally(video);
       },
       play() {
+        earlyPause.current = 0;
         trace?.remotePlay();
         lockWindow.current = 0;
         cancelRemote();
@@ -1232,33 +1279,27 @@ export function Player({
       "visibilitychange",
       () => {
         if (!document.hidden) {
+          earlyPause.current = 0;
           lockWindow.current = 0;
           foreground();
           return;
         }
-        function eligibility(): BackgroundStep {
-          if (suspended) return "suspended";
-          if (!lockEnabled.current && !listening) return "disabled";
-          if (!lockSession.current) return "no_session";
-          if (lockSession.current.state === "interrupted") return "interrupted";
-          if (!started) return "starting";
-          if (wasPaused || video.paused) return "paused";
-          if (video.ended) return "ended";
-          if (video.seeking) return "seeking";
-          if (waiting) return "waiting";
-          if (video.muted || video.volume <= 0) return "silent";
-          return "armed";
-        }
-        const reason = eligibility();
-        if (reason === "armed") lockWindow.current = Date.now() + 850;
+        const deadline = earlyPause.current;
+        earlyPause.current = 0;
+        const early = deadline > 0 && video.paused && Date.now() <= deadline;
+        const reason = eligibility(early);
+        if (reason === "armed" && !early)
+          lockWindow.current = Date.now() + lockGraceMs;
         trace?.begin(reason);
         background();
+        if (reason === "armed" && early) continuePlayback(deadline, true);
       },
       options,
     );
     window.addEventListener(
       "pagehide",
       () => {
+        earlyPause.current = 0;
         trace?.pagehide();
         lockWindow.current = 0;
         background();
@@ -1485,6 +1526,7 @@ export function Player({
       savePosition(true);
       alive = false;
       trace?.finish(true);
+      earlyPause.current = 0;
       lockWindow.current = 0;
       clearTimeout(delayed);
       cancelReplacement();
@@ -1712,8 +1754,7 @@ export function Player({
       const ms = sleep - Date.now();
       remaining(Math.max(0, Math.ceil(ms / 60000)));
       if (ms <= 0) {
-        lockWindow.current = 0;
-        el.pause();
+        pauseIntentionally(el);
         setSleep(0);
       }
     }
@@ -1784,12 +1825,13 @@ export function Player({
     again((n) => n + 1);
   }
   function toggle() {
+    earlyPause.current = 0;
     lockWindow.current = 0;
     const el = media.current!;
     const request = ++playRequest.current;
     if (item.short) flashIcon({ playing: el.paused, at: performance.now() });
     if (!el.paused) {
-      el.pause();
+      pauseIntentionally(el);
       return;
     }
     if (el.error) {
