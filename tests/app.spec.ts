@@ -7129,6 +7129,10 @@ test("phone sheets share readable headers and fit compact widths", async ({
 
 for (const scenario of [
   "playing",
+  "aborted",
+  "before hide",
+  "opt out",
+  "relaunch",
   "denied",
   "disabled",
   "interrupted",
@@ -7139,7 +7143,15 @@ for (const scenario of [
   "muted",
 ]) {
   test("automatic lock continuation · " + scenario, async ({ page }) => {
+    const reports: string[][] = [];
+    await page.route("**/diagnostics", (r) => {
+      const report = r.request().postDataJSON();
+      if (report.code === "background") reports.push(report.steps);
+      return r.fulfill({ status: 204 });
+    });
     await page.addInitScript((scenario) => {
+      if (scenario !== "opt out")
+        localStorage.setItem("itube:reportErrors", "true");
       Object.defineProperty(navigator, "audioSession", {
         value: { type: "auto", state: "active" },
       });
@@ -7169,6 +7181,7 @@ for (const scenario of [
         v.muted = scenario === "muted";
         v.play = async () => {
           attempts++;
+          if (scenario === "aborted") throw new DOMException("", "AbortError");
           if (scenario === "denied")
             throw new DOMException("", "NotAllowedError");
           paused = false;
@@ -7178,6 +7191,7 @@ for (const scenario of [
           paused = true;
           v.dispatchEvent(new Event("pause"));
         };
+        if (scenario === "before hide") v.pause();
         Object.defineProperty(document, "hidden", {
           value: true,
           configurable: true,
@@ -7198,9 +7212,49 @@ for (const scenario of [
         v.pause();
         return [first, attempts, v.currentTime];
       }, scenario);
-    const expected = ["playing", "denied"].includes(scenario) ? 1 : 0;
+    const expected = [
+      "playing",
+      "denied",
+      "aborted",
+      "relaunch",
+      "opt out",
+    ].includes(scenario)
+      ? 1
+      : 0;
     expect(calls).toEqual([expected, expected, 37]);
     expect(ids).toHaveLength(count);
     await expect(page.locator("audio[data-stream]")).toHaveCount(0);
+    const draft = await page.evaluate(() =>
+      localStorage.getItem("itube:pendingError:background"),
+    );
+    expect(reports).toEqual([]);
+    if (scenario === "opt out") {
+      expect(draft).toBeNull();
+      return;
+    }
+    expect(draft).toContain('"hidden"');
+    if (scenario === "relaunch") {
+      await page.reload();
+    } else {
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", {
+          value: false,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    }
+    await expect.poll(() => reports.length).toBe(1);
+    const marker: Record<string, string> = {
+      playing: "resolved",
+      "remote pause": "remote_pause",
+      "already paused": "paused",
+      muted: "silent",
+      "before hide": "pause_before_hide",
+      relaunch: "attempt",
+    };
+    expect(reports[0]).toContain(marker[scenario] ?? scenario);
+    if (scenario !== "relaunch")
+      expect(reports[0].at(-1)).toBe("returned_paused");
   });
 }

@@ -2371,11 +2371,12 @@ export function App({
                     />
                   </label>
                   <small>
-                    Optional on this device. Send error codes, iTube version,
-                    app mode, connection and playback state to this server’s
-                    logs. No video IDs, links, messages or credentials. Unsent
-                    reports retry for up to 24 hours. Turn off to delete pending
-                    reports and stop sharing.
+                    Share errors and the sequence of background video events,
+                    including pauses and resume results. Send iTube version, app
+                    mode, connection and playback state to this server’s logs.
+                    No video IDs, playback positions, links, messages or
+                    credentials. Unsent reports retry for up to 24 hours. Turn
+                    off to delete pending reports and stop sharing.
                   </small>
                 </section>
                 <h3>On this device</h3>

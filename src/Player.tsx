@@ -1,3 +1,5 @@
+import { backgroundTrace } from "./background";
+import type { BackgroundStep } from "./diagnostics";
 import { LockPlayback } from "./Preferences";
 import { defaults, validChannel, saveDefaults } from "./channelDefaults";
 import { pairAudio } from "./directMedia";
@@ -305,6 +307,8 @@ export function Player({
       show("Playback");
   });
   const wantsPlayback = listening || (locked && !item.short);
+  const lockEnabled = useRef(locked);
+  lockEnabled.current = locked;
   const lockWindow = useRef(0);
   const lockSession = useRef<{ type: string; state?: string } | undefined>(
     undefined,
@@ -490,6 +494,10 @@ export function Player({
       guest ? "History on this device" : "Waiting for 10 seconds of playback",
     );
     const controller = new AbortController();
+    const trace =
+      !listening && !item.short
+        ? backgroundTrace(video, () => engine, controller.signal)
+        : undefined;
     const on = (event: string, handler: () => void) =>
       video.addEventListener(event, handler, { signal: controller.signal });
     fail("");
@@ -804,6 +812,7 @@ export function Player({
     });
     let recorded = false;
     function playing() {
+      trace?.playing();
       if (guest && !recorded) {
         recorded = true;
         store(
@@ -830,6 +839,7 @@ export function Player({
     }
     on("playing", playing);
     on("waiting", () => {
+      trace?.add("waiting");
       if (!video.seeking && !video.paused) {
         if (!waiting) guard();
         waiting = true;
@@ -897,43 +907,64 @@ export function Player({
       // iOS may pause audible inline video as the screen locks. Only try
       // once, on that transition, without changing the source or position.
       const now = Date.now();
-      if (
-        deadline &&
-        now <= deadline &&
-        document.hidden &&
-        video.paused &&
-        lockSession.current?.type === "playback" &&
-        lockSession.current.state !== "interrupted" &&
-        !video.ended &&
-        !video.error &&
-        !video.muted &&
-        video.volume > 0 &&
-        !refreshing &&
-        !failed &&
-        (!sleepDeadline.current ||
-          sleepDeadline.current < 0 ||
-          sleepDeadline.current > now)
-      ) {
+      function decision(): BackgroundStep {
+        if (!deadline) return "no_window";
+        if (now > deadline) return "late";
+        if (!document.hidden) return "visible";
+        if (!video.paused) return "not_paused";
+        if (lockSession.current?.type !== "playback") return "session_changed";
+        if (lockSession.current.state === "interrupted") return "interrupted";
+        if (video.ended) return "ended";
+        if (video.error) return "media_error";
+        if (video.muted || video.volume <= 0) return "silent";
+        if (refreshing) return "refreshing";
+        if (failed) return "failed";
+        if (sleepDeadline.current > 0 && sleepDeadline.current <= now)
+          return "sleep";
+        return "attempt";
+      }
+      const result = decision();
+      trace?.pause(result);
+      if (result === "attempt") {
         const request = ++playRequest.current;
-        void video.play().catch((error: Error) => {
-          if (
-            alive &&
-            request === playRequest.current &&
-            video.paused &&
-            error.name !== "AbortError"
-          )
-            reportError("lock_resume", video, true, engine);
-        });
+        void video.play().then(
+          () => {
+            if (alive && request === playRequest.current)
+              trace?.add("resolved");
+          },
+          (error: Error) => {
+            if (alive && request === playRequest.current)
+              trace?.add(
+                error.name === "AbortError"
+                  ? "aborted"
+                  : error.name === "NotAllowedError"
+                    ? "denied"
+                    : "rejected",
+              );
+            if (
+              alive &&
+              request === playRequest.current &&
+              video.paused &&
+              error.name !== "AbortError"
+            )
+              reportError("lock_resume", video, true, engine);
+          },
+        );
       }
     });
     on("ended", () => {
+      trace?.add("ended");
       cancelReplacement();
       metrics.stopWaiting();
       pause(true);
       savePosition(true);
     });
-    on("error", () => broken("media"));
+    on("error", () => {
+      trace?.add("media_error");
+      broken("media");
+    });
     on("timeupdate", () => {
+      trace?.progress();
       if (
         !failed &&
         !video.error &&
@@ -987,12 +1018,14 @@ export function Player({
     }
     remote.current = {
       pause() {
+        trace?.add("remote_pause");
         lockWindow.current = 0;
         cancelRemote();
         wasPaused = true;
         video.pause();
       },
       play() {
+        trace?.remotePlay();
         lockWindow.current = 0;
         cancelRemote();
         wasPaused = false;
@@ -1089,6 +1122,7 @@ export function Player({
     }
     function foreground() {
       if (!suspended || document.hidden) return;
+      trace?.finish();
       suspended = false;
       if (video.ended) return;
       resuming = true;
@@ -1202,20 +1236,22 @@ export function Player({
           foreground();
           return;
         }
-        if (
-          !suspended &&
-          lockSession.current &&
-          lockSession.current.state !== "interrupted" &&
-          started &&
-          !wasPaused &&
-          !video.paused &&
-          !video.ended &&
-          !video.seeking &&
-          !waiting &&
-          !video.muted &&
-          video.volume > 0
-        )
-          lockWindow.current = Date.now() + 850;
+        function eligibility(): BackgroundStep {
+          if (suspended) return "suspended";
+          if (!lockEnabled.current && !listening) return "disabled";
+          if (!lockSession.current) return "no_session";
+          if (lockSession.current.state === "interrupted") return "interrupted";
+          if (!started) return "starting";
+          if (wasPaused || video.paused) return "paused";
+          if (video.ended) return "ended";
+          if (video.seeking) return "seeking";
+          if (waiting) return "waiting";
+          if (video.muted || video.volume <= 0) return "silent";
+          return "armed";
+        }
+        const reason = eligibility();
+        if (reason === "armed") lockWindow.current = Date.now() + 850;
+        trace?.begin(reason);
         background();
       },
       options,
@@ -1223,6 +1259,7 @@ export function Player({
     window.addEventListener(
       "pagehide",
       () => {
+        trace?.pagehide();
         lockWindow.current = 0;
         background();
       },
@@ -1447,6 +1484,7 @@ export function Player({
     return () => {
       savePosition(true);
       alive = false;
+      trace?.finish(true);
       lockWindow.current = 0;
       clearTimeout(delayed);
       cancelReplacement();

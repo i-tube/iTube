@@ -1,6 +1,10 @@
 import pkg from "../package.json" with { type: "json" };
 import { codes, validReport } from "../reports.mjs";
 
+import type steps from "../background-steps.json";
+export type BackgroundStep = keyof typeof steps;
+const queueCodes = [...Object.keys(codes), "background"];
+let recording = false;
 type Code = keyof typeof codes;
 const key = "itube:reportErrors";
 const last = new Map<Code, number>();
@@ -16,8 +20,7 @@ export function setReporting(enabled: boolean) {
   else {
     localStorage.removeItem(key);
     stop();
-    for (const code of Object.keys(codes))
-      localStorage.removeItem(prefix + code);
+    for (const code of queueCodes) localStorage.removeItem(prefix + code);
   }
   last.clear();
 }
@@ -35,7 +38,34 @@ export function reportError(
     const now = Date.now();
     if (now - (last.get(code) ?? 0) < 30000) return;
     last.set(code, now);
+    saveReport(code, media, resuming, engine);
+  } catch {
+    /* Reporting must not cause another error. */
+  }
+}
+
+// Keep one bounded draft through suspension. A new process has no active
+// recording, so its startup flush can deliver even an incomplete sequence.
+export function saveBackground(
+  media: HTMLMediaElement,
+  engine: string,
+  sequence: BackgroundStep[],
+  final: boolean,
+) {
+  recording = !final && reportingEnabled();
+  saveReport("background", media, false, engine, sequence);
+}
+function saveReport(
+  code: Code | "background",
+  media: HTMLMediaElement | undefined,
+  resuming: boolean,
+  engine: string,
+  sequence?: BackgroundStep[],
+) {
+  if (!reportingEnabled()) return;
+  try {
     const body = {
+      ...(sequence ? { steps: [...sequence] } : {}),
       consent: true,
       version: pkg.version,
       code,
@@ -67,14 +97,15 @@ export function reportError(
     try {
       localStorage.setItem(
         prefix + code,
-        JSON.stringify({ expires: now + 86400000, body }),
+        JSON.stringify({ expires: Date.now() + 86400000, body }),
       );
     } catch {
       // Storage full: keep best-effort delivery without evicting user data.
+      if (sequence && recording) return;
       void post(body).catch(() => {});
       return;
     }
-    void flush();
+    if (!sequence || !recording) void flush();
   } catch {
     /* Reporting must not cause another error. */
   }
@@ -86,6 +117,8 @@ let sending: AbortController | undefined;
 let retryTimer = 0;
 let delay = 15000;
 function stop() {
+  window.dispatchEvent(new Event("itube-reporting-off"));
+  recording = false;
   clearTimeout(retryTimer);
   sending?.abort();
   delay = 15000;
@@ -110,8 +143,9 @@ async function flush() {
   const controller = new AbortController();
   sending = controller;
   try {
-    for (const code of Object.keys(codes)) {
+    for (const code of queueCodes) {
       if (controller.signal.aborted || !reportingEnabled()) return;
+      if (recording && code === "background") continue;
       const name = prefix + code;
       const raw = localStorage.getItem(name);
       if (!raw) continue;
@@ -138,7 +172,11 @@ async function flush() {
     try {
       if (
         reportingEnabled() &&
-        Object.keys(codes).some((code) => localStorage.getItem(prefix + code))
+        queueCodes.some(
+          (code) =>
+            !(recording && code === "background") &&
+            localStorage.getItem(prefix + code),
+        )
       ) {
         if (navigator.onLine) {
           retryTimer = window.setTimeout(flush, delay);

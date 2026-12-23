@@ -1,3 +1,4 @@
+import steps from "./background-steps.json" with { type: "json" };
 import codes from "./error-codes.json" with { type: "json" };
 export { codes };
 const base = ["consent", "version", "code", "standalone", "online", "hidden"];
@@ -76,12 +77,27 @@ export function validReport(data) {
     typeof data.version !== "string" ||
     !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(data.version) ||
     typeof data.code !== "string" ||
-    (data.code !== "performance" && !Object.hasOwn(codes, data.code))
+    (data.code !== "background" &&
+      data.code !== "performance" &&
+      !Object.hasOwn(codes, data.code))
   )
     return false;
   if (data.code === "performance") return validPerformance(data);
   const media = Object.hasOwn(data, "engine");
   const keys = media ? [...base, ...playback] : base;
+  if (data.code === "background") {
+    if (
+      !media ||
+      !Array.isArray(data.steps) ||
+      data.steps.length < 1 ||
+      data.steps.length > 24 ||
+      !data.steps.every(
+        (step) => typeof step === "string" && Object.hasOwn(steps, step),
+      )
+    )
+      return false;
+    keys.push("steps");
+  }
   if (
     Object.keys(data).length !== keys.length ||
     !keys.every((k) => Object.hasOwn(data, k))

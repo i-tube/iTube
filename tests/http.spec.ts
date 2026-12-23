@@ -109,6 +109,42 @@ test("diagnostics accepts only consented, bounded, structured reports", async ({
     mediaError: 3,
   };
   const headers = { "X-iTube": "1" };
+  const trace = {
+    ...data,
+    code: "background",
+    steps: [
+      "hidden",
+      "active",
+      "armed",
+      "pause",
+      "active",
+      "attempt",
+      "denied",
+      "returned_paused",
+    ],
+  };
+  expect(
+    (await request.post("/diagnostics", { headers, data: trace })).status(),
+  ).toBe(204);
+  for (const extra of [
+    { steps: [] },
+    { steps: Array(25).fill("hidden") },
+    { steps: ["private"] },
+    { steps: ["constructor"] },
+    { steps: [{}] },
+    { consent: false },
+    { position: 42 },
+    { code: "media" },
+  ]) {
+    expect(
+      (
+        await request.post("/diagnostics", {
+          headers,
+          data: { ...trace, ...extra },
+        })
+      ).status(),
+    ).toBe(400);
+  }
   const valid = await request.post("/diagnostics", { headers, data });
   expect(valid.status()).toBe(204);
   expect(valid.headers()["cache-control"]).toContain("no-store");

@@ -156,7 +156,9 @@ async function diagnostics(req, res) {
       event:
         data.code === "performance"
           ? "itube.performance"
-          : "itube.client_error",
+          : data.code === "background"
+            ? "itube.background"
+            : "itube.client_error",
       ...data,
     }),
   );
