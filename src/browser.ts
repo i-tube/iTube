@@ -345,7 +345,9 @@ export function videos(data: unknown, layout?: HomeRow[]) {
     const stats = details
       .filter((p: string) => p && !/^[•·]$/.test(p))
       .join(" · ");
-    const badge = label(field(v, "thumbnailBadgeViewModel")?.text);
+    const overlay = field(v, "thumbnailBadgeViewModel");
+    const badge =
+      typeof overlay?.text === "string" ? overlay.text : label(overlay?.text);
     const scheduled = Number(field(v, "upcomingEventData")?.startTime) * 1000;
     out.set(id, {
       id,
@@ -375,6 +377,7 @@ export function videos(data: unknown, layout?: HomeRow[]) {
         field(v, "thumbnailOverlayTimeStatusRenderer")?.style === "LIVE" ||
         duration === "LIVE" ||
         badge === "LIVE" ||
+        overlay?.badgeStyle === "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE" ||
         field(v, "metadataBadgeRenderer")?.style ===
           "BADGE_STYLE_TYPE_LIVE_NOW",
       progress: Number(field(v, "percentDurationWatched") || 0),

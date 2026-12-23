@@ -6444,7 +6444,10 @@ test("live DVR and chat only start on request and upcoming cards export reminder
               videoRenderer: {
                 title: { simpleText: "Studio now" },
                 videoId: "abcdefghijk",
-                lengthText: { simpleText: "LIVE" },
+                thumbnailBadgeViewModel: {
+                  text: "LIVE",
+                  badgeStyle: "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE",
+                },
               },
             },
             {
@@ -6532,4 +6535,13 @@ test("live DVR and chat only start on request and upcoming cards export reminder
   await page.getByRole("button", { name: "Live chat" }).click();
   await expect(page.getByText(/Studio message/)).toBeVisible();
   expect(calls).toBe(1);
+  await page.getByLabel("Close", { exact: true }).click();
+  await video.dispatchEvent("error");
+  await expect(page.getByText("Use YouTube player")).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await page.getByText("Use YouTube player").click();
+  await expect(page.locator(".liveEmbed")).toHaveAttribute(
+    "src",
+    "https://www.youtube-nocookie.com/embed/abcdefghijk?playsinline=1",
+  );
 });

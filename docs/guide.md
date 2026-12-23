@@ -40,6 +40,8 @@ Installed browsers with Web Share Target support can offer iTube in the system s
 
 **Featured** can show a trailer and the eight most viewed regular uploads among loaded cards with readable view counts. This shelf needs at least three eligible videos. Open **About this channel** for details or switch between Videos, Live, Shorts and Playlists.
 
+Some live playlists or segments are incompatible with a browser’s media engine or cross-origin policy. After a direct live playback error, **Use YouTube player** loads [YouTube’s privacy-enhanced embed](https://support.google.com/youtube/answer/171780?hl=en). This sends your IP and the site origin to YouTube. The embedded player has its own controls and may show ads. If embedding is disabled, use **Open on YouTube**.
+
 **Go live** seeks to the latest playable point. Drag to rewind when the browser exposes a [seekable window](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/seekable) longer than five seconds. **Live chat** reads up to 100 recent text messages, newest first. It polls while open and visible. Use the YouTube link to participate or if chat is unavailable.
 
 On scheduled uploads, **Add reminder** downloads a calendar event with a ten-minute alert. Import it in your calendar and confirm the alert. The event reserves one hour and does not track schedule changes.

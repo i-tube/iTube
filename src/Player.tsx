@@ -728,11 +728,13 @@ export function Player({
         if (directFailure) video.pause();
         say("");
         fail(
-          denied
-            ? "The video server refused playback (403). Try again later."
-            : code === "resolve"
-              ? "Couldn’t load the stream. Retry or open in Safari."
-              : "This stream couldn’t play. Retry or open in Safari.",
+          activeStream?.live || item.live
+            ? "Direct live playback failed. The YouTube player shares this site’s origin and may show ads."
+            : denied
+              ? "The video server refused playback (403). Try again later."
+              : code === "resolve"
+                ? "Couldn’t load the stream. Retry or open in Safari."
+                : "This stream couldn’t play. Retry or open in Safari.",
         );
         pause(true);
       }
@@ -2102,6 +2104,16 @@ export function Player({
           ) : error ? (
             <div className="failure" role="alert">
               {error}
+              {(source?.live || item.live) && (
+                <button
+                  onClick={() => {
+                    media.current?.pause();
+                    show("YouTube live player");
+                  }}
+                >
+                  Use YouTube player
+                </button>
+              )}
               <button onClick={reloadStream}>
                 <RotateCw size={18} />
                 Retry
@@ -2121,7 +2133,7 @@ export function Player({
         </div>
         {!mini &&
           (source?.live || item.live ? (
-            <LiveTimeline media={media} />
+            !error && <LiveTimeline media={media} />
           ) : (
             <Timeline
               short={!!item.short}
@@ -2325,7 +2337,30 @@ export function Player({
       )}
       {sheet && sheet !== "Comments" && sheet !== "More videos" && (
         <Sheet title={sheet} close={() => show("")}>
-          {sheet === "Transcript" ? (
+          {sheet === "YouTube live player" ? (
+            <>
+              <iframe
+                title="YouTube live stream"
+                className="liveEmbed"
+                referrerPolicy="origin"
+                allow="fullscreen; picture-in-picture"
+                src={
+                  "https://www.youtube-nocookie.com/embed/" +
+                  encodeURIComponent(id) +
+                  "?playsinline=1"
+                }
+              />
+              <div className="list">
+                <a
+                  target="_blank"
+                  rel="noreferrer"
+                  href={"https://www.youtube.com/watch?v=" + id}
+                >
+                  Open on YouTube ↗
+                </a>
+              </div>
+            </>
+          ) : sheet === "Transcript" ? (
             <Transcript
               id={id}
               media={media}

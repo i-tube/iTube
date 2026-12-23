@@ -4086,3 +4086,10 @@ nav:has(button:nth-child(4):last-child) {
 .denseFeed main .grid > article:not(.compact) .meta {
   padding: 4px 8px;
 }
+.liveEmbed {
+  display:block;
+  border:0;
+  width:100%;
+  aspect-ratio:16/9;
+  min-height:200px;
+}
