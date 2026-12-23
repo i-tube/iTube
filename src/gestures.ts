@@ -260,12 +260,59 @@ export function useGestures(
       const [a, b] = [...points.values()];
       return Math.hypot(a.x - b.x, a.y - b.y);
     }
+    // Mobile browsers may omit the compatibility click after a touch on
+    // the gesture surface. Activate the original button on release and
+    // cancel only that touch's synthesized click. Leave keyboard and mouse alone.
+    const controls = ".zoomReset,.zoomFill,.transport button";
+    let tapControl: HTMLButtonElement | null = null;
+    function controlAt(target: EventTarget | null) {
+      return target instanceof Element
+        ? target.closest<HTMLButtonElement>(controls)
+        : null;
+    }
+    function cancelTap() {
+      tapControl = null;
+    }
+    if (!mini && !stepShort) {
+      stage.addEventListener(
+        "touchstart",
+        (e) => {
+          tapControl =
+            e.touches.length === 1 && root.closest(".cinema")
+              ? controlAt(e.target)
+              : null;
+        },
+        { ...opts, passive: true },
+      );
+      stage.addEventListener("touchcancel", cancelTap, opts);
+      stage.addEventListener(
+        "touchend",
+        (e) => {
+          const button = tapControl;
+          cancelTap();
+          if (!button || e.touches.length || !e.cancelable || button.disabled)
+            return;
+          const point = e.changedTouches[0];
+          if (
+            !point ||
+            controlAt(
+              document.elementFromPoint(point.clientX, point.clientY),
+            ) !== button
+          )
+            return;
+          e.preventDefault();
+          button.click();
+        },
+        { ...opts, passive: false },
+      );
+    }
     function down(e: PointerEvent) {
       const target = e.target as Element;
       if (
         e.button !== 0 ||
         target.closest(
-          ".zoomReset,.zoomFill,.skip,.timeline,.liveTimeline,.failure,.playerTop button,.shortActions,.shortInfo,.fullButton,.miniAction",
+          controls +
+            ",.skip,.timeline,.liveTimeline,.failure,.playerTop button,.shortActions,.shortInfo,.fullButton,.miniAction",
         )
       )
         return;
