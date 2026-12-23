@@ -46,14 +46,20 @@ export function reportError(
 
 // Keep one bounded draft through suspension. A new process has no active
 // recording, so its startup flush can deliver even an incomplete sequence.
+export type LockTiming = {
+  pauseMs: number | null;
+  attemptMs: number | null;
+  playingMs: number | null;
+};
 export function saveBackground(
   media: HTMLMediaElement,
   engine: string,
   sequence: BackgroundStep[],
   final: boolean,
+  timing: LockTiming,
 ) {
   recording = !final && reportingEnabled();
-  saveReport("background", media, false, engine, sequence);
+  saveReport("background", media, false, engine, sequence, timing);
 }
 function saveReport(
   code: Code | "background",
@@ -61,11 +67,12 @@ function saveReport(
   resuming: boolean,
   engine: string,
   sequence?: BackgroundStep[],
+  timing?: LockTiming,
 ) {
   if (!reportingEnabled()) return;
   try {
     const body = {
-      ...(sequence ? { steps: [...sequence] } : {}),
+      ...(sequence ? { steps: [...sequence], ...timing } : {}),
       consent: true,
       version: pkg.version,
       code,

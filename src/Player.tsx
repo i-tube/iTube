@@ -822,6 +822,21 @@ export function Player({
     });
     let recorded = false;
     function playing() {
+      // Restore only a lost automatic category. Never take over an
+      // interrupted session or an explicitly selected recording category.
+      const session = lockSession.current;
+      if (
+        session &&
+        !document.hidden &&
+        session.type === "auto" &&
+        session.state !== "interrupted"
+      ) {
+        try {
+          session.type = "playback";
+        } catch {
+          /* Optional on WebKit. */
+        }
+      }
       intentionalPause.current = false;
       earlyPause.current = 0;
       trace?.playing();
@@ -918,7 +933,14 @@ export function Player({
       if (video.muted || video.volume <= 0) return "silent";
       return "armed";
     }
+    let pendingPosition: number | undefined;
+    function savePause() {
+      clearTimeout(pendingPosition);
+      pendingPosition = undefined;
+      savePosition(true);
+    }
     on("pause", () => {
+      const pauseAt = performance.now();
       // WebKit can pause inline video before it announces that the page is
       // hidden. Only remember a transition from active playback, never a
       // pause requested by the app, sleep timer or Media Session controls.
@@ -945,10 +967,13 @@ export function Player({
       }
       pause(true);
       say("");
-      savePosition(true);
-      continuePlayback(deadline, false);
+      continuePlayback(deadline, pauseAt);
+      if (earlyPause.current) {
+        clearTimeout(pendingPosition);
+        pendingPosition = window.setTimeout(savePause, lockGraceMs);
+      } else savePause();
     });
-    function continuePlayback(deadline: number, early: boolean) {
+    function continuePlayback(deadline: number, pauseAt?: number) {
       // iOS may pause audible inline video as the screen locks. Only try
       // once, on that transition, without changing the source or position.
       const now = Date.now();
@@ -969,17 +994,19 @@ export function Player({
         return "attempt";
       }
       const result = decision();
-      if (early) trace?.add(result);
-      else trace?.pause(result);
+      if (pauseAt === undefined) trace?.add(result);
+      else trace?.pause(result, pauseAt);
       if (result === "attempt") {
         const request = ++playRequest.current;
+        trace?.attempt();
         void video.play().then(
           () => {
             if (alive && request === playRequest.current)
               trace?.add("resolved");
           },
           (error: Error) => {
-            if (alive && request === playRequest.current)
+            if (alive && request === playRequest.current) {
+              trace?.cancelAttempt();
               trace?.add(
                 error.name === "AbortError"
                   ? "aborted"
@@ -987,6 +1014,7 @@ export function Player({
                     ? "denied"
                     : "rejected",
               );
+            }
             if (
               alive &&
               request === playRequest.current &&
@@ -1064,6 +1092,7 @@ export function Player({
     }
     remote.current = {
       pause() {
+        trace?.cancelAttempt();
         trace?.add("remote_pause");
         lockWindow.current = 0;
         cancelRemote();
@@ -1124,7 +1153,7 @@ export function Player({
       },
     };
     let hadResource = false;
-    function background() {
+    function background(earlyDeadline = 0) {
       if (pendingReplacement !== undefined) {
         cancelReplacement();
         failed = true;
@@ -1139,7 +1168,8 @@ export function Player({
       wasPaused =
         video.paused && (started || !!resume?.paused || !!retryState?.paused);
       savedTime = video.currentTime || last || restoreTime || resume?.time || 0;
-      savePosition(true);
+      if (earlyDeadline) continuePlayback(earlyDeadline);
+      savePause();
     }
     function probe() {
       clearTimeout(foregroundCheck);
@@ -1284,15 +1314,15 @@ export function Player({
           foreground();
           return;
         }
+        const hiddenAt = performance.now();
         const deadline = earlyPause.current;
         earlyPause.current = 0;
         const early = deadline > 0 && video.paused && Date.now() <= deadline;
         const reason = eligibility(early);
         if (reason === "armed" && !early)
           lockWindow.current = Date.now() + lockGraceMs;
-        trace?.begin(reason);
-        background();
-        if (reason === "armed" && early) continuePlayback(deadline, true);
+        trace?.begin(reason, hiddenAt);
+        background(reason === "armed" && early ? deadline : 0);
       },
       options,
     );
@@ -1523,7 +1553,7 @@ export function Player({
       : undefined;
     if (!retryState?.delay) begin();
     return () => {
-      savePosition(true);
+      savePause();
       alive = false;
       trace?.finish(true);
       earlyPause.current = 0;

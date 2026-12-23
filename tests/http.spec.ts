@@ -126,7 +126,30 @@ test("diagnostics accepts only consented, bounded, structured reports", async ({
   expect(
     (await request.post("/diagnostics", { headers, data: trace })).status(),
   ).toBe(204);
+  const timed = { ...trace, pauseMs: -155, attemptMs: 1, playingMs: null };
+  expect(
+    (await request.post("/diagnostics", { headers, data: timed })).status(),
+  ).toBe(204);
   for (const extra of [
+    { pauseMs: -2001 },
+    { attemptMs: 60001 },
+    { playingMs: 3 },
+    { pauseMs: 2 },
+    { attemptMs: "5" },
+    { pauseMs: 0.1 },
+    { playingMs: 0, steps: [...trace.steps, "playing"] },
+  ]) {
+    expect(
+      (
+        await request.post("/diagnostics", {
+          headers,
+          data: { ...timed, ...extra },
+        })
+      ).status(),
+    ).toBe(400);
+  }
+  for (const extra of [
+    { pauseMs: 0 },
     { steps: [] },
     { steps: Array(25).fill("hidden") },
     { steps: ["private"] },
