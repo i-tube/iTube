@@ -1,3 +1,6 @@
+import { supportsMedia } from "./directMedia";
+import { usePlaybackTools } from "./PlaybackTools";
+import { SaveMoment } from "./Personal";
 import { backgroundTrace } from "./background";
 import type { BackgroundStep } from "./diagnostics";
 import { LockPlayback } from "./Preferences";
@@ -101,6 +104,7 @@ import { progress } from "./library";
 import { SeekZones, Timeline } from "./Seek";
 
 type Props = {
+  economy: boolean;
   sleep: number;
   setSleep: (deadline: number) => void;
   queued?: Video;
@@ -136,6 +140,7 @@ export function Player({
   previousShort,
   nextShort,
   locked,
+  economy,
   lockPlayback,
   startListening,
   item,
@@ -421,6 +426,13 @@ export function Player({
       navigator.mediaSession.metadata = null;
     };
   }, [id, v.title, v.by, poster]);
+  const tools = usePlaybackTools(
+    media,
+    v.by,
+    !!(source?.live || item.live),
+    details?.chapters || [],
+    retry,
+  );
   const marked = saved.some((x) => x.id === id);
   useLayoutEffect(() => {
     if (!mini) window.scrollTo(0, 0);
@@ -1378,6 +1390,7 @@ export function Player({
       const { url, language, audioURL } = stream;
       if (!alive) return;
       if (metrics.apiMs === undefined) {
+        metrics.resolved();
         metrics.apiMs = stream.apiMs;
         metrics.prepared = !!reused || stream.prepared;
         metrics.reused = reused?.kind;
@@ -1455,7 +1468,7 @@ export function Player({
             again((n) => n + 1);
           },
         });
-      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      } else if (supportsMedia(video)) {
         tracks.native(screen.current!, controller.signal);
         if (!reused) video.src = url;
       } else {
@@ -1650,6 +1663,10 @@ export function Player({
       last = part;
       clearTimeout(timer);
       if (part.auto) {
+        tools.skipped(
+          (Math.min(part.end, video.duration) - video.currentTime) /
+            (video.playbackRate || 1),
+        );
         video.currentTime = Math.min(part.end, video.duration);
         prompt({ segment: part, undo: true });
         timer = window.setTimeout(() => prompt(undefined), 7000);
@@ -1812,6 +1829,7 @@ export function Player({
       setSleep(0);
       return;
     }
+    if (tools.repeatEnd()) return;
     if (item.short) {
       if (
         automatic &&
@@ -2492,6 +2510,12 @@ export function Player({
               onClick={() => {
                 const { segment, undo } = notice;
                 if (undo) ignored.current.add(segment.category + segment.start);
+                if (undo) tools.undo();
+                else
+                  tools.skipped(
+                    Math.max(0, segment.end - media.current!.currentTime) /
+                      (media.current!.playbackRate || 1),
+                  );
                 media.current!.currentTime = undo ? segment.start : segment.end;
                 prompt(undefined);
               }}
@@ -2508,7 +2532,7 @@ export function Player({
       {!mini && !item.short && (
         <>
           <section className="details">
-            {ambient && !wide && !listening && (
+            {ambient && !economy && !wide && !listening && (
               <Ambient screen={screen} poster={poster} intensity={intensity} />
             )}
             <button className="title" onClick={() => show("Description")}>
@@ -2640,6 +2664,12 @@ export function Player({
                 </a>
               </div>
             </>
+          ) : sheet === "Save moment" ? (
+            <SaveMoment
+              video={v}
+              time={media.current?.currentTime || 0}
+              done={() => show("")}
+            />
           ) : sheet === "Transcript" ? (
             <Transcript
               id={id}
@@ -2889,7 +2919,8 @@ export function Player({
                   <input
                     type="checkbox"
                     role="switch"
-                    checked={ambient}
+                    disabled={economy}
+                    checked={ambient && !economy}
                     onChange={(e) => {
                       glow(e.target.checked);
                       store("ambient", e.target.checked);
@@ -2897,7 +2928,10 @@ export function Player({
                   />
                 </label>
               )}
-              {ambient && !item.short && (
+              {economy && !item.short && (
+                <small>Battery saver pauses ambient mode.</small>
+              )}
+              {ambient && !economy && !item.short && (
                 <label className="row">
                   Glow intensity
                   <input
@@ -2933,6 +2967,14 @@ export function Player({
                 Show transcript
               </button>
               {captionOptions}
+              {!(source?.live || item.live) && (
+                <>
+                  <button onClick={() => show("Save moment")}>
+                    Save moment
+                  </button>
+                  {!item.short && tools.controls}
+                </>
+              )}
               {speedControls}
               <SkipPreferences />
               {knownChannel && (
@@ -2966,6 +3008,12 @@ export function Player({
                 Stream lookup · {metrics.apiMs ?? "—"} ms{" "}
                 {metrics.prepared ? "(prepared)" : ""}
                 <br />
+                {source && (
+                  <>
+                    Format checks · {source.formatMs} ms (included in lookup)
+                    <br />
+                  </>
+                )}
                 {metrics.reused && (
                   <>
                     Reused {metrics.reused} player

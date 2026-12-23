@@ -145,6 +145,7 @@ export function HomeRows({
 
     if (row.kind === "live") {
       const streams = row.ids.flatMap((id) => index.get(id) || []);
+      if (!streams.length) return null;
       return streams.length === 1 ? (
         <Card video={streams[0]} key={"video:" + streams[0].id} />
       ) : (

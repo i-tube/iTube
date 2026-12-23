@@ -282,7 +282,15 @@ export function Card({
         </button>
       </div>
       {discussion && (
-        <Discussion id={v.id} user={user} close={() => discuss(false)} />
+        <Discussion
+          id={v.id}
+          user={user}
+          jump={(t) => {
+            discuss(false);
+            play(v, undefined, t);
+          }}
+          close={() => discuss(false)}
+        />
       )}
     </article>
   );

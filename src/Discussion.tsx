@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  Search,
   ChevronDown,
   Info,
   Ellipsis,
@@ -28,6 +29,8 @@ import {
 } from "./browser";
 
 type Props = {
+  jump?: (seconds: number) => void;
+  loaded?: (rows: Row[], reply: boolean) => void;
   user: Client;
   id: string;
   media?: RefObject<HTMLMediaElement | null>;
@@ -216,6 +219,10 @@ function Thread({
     comments(props.user, next)
       .then((page) => {
         if (!active) return;
+        props.loaded?.(
+          page.items.filter((r) => !parent || r.id !== parent),
+          !!parent,
+        );
         set((prev) => {
           const ids = new Set(prev.map((r) => r.id));
           return prev.concat(
@@ -364,6 +371,92 @@ function Composer({
   );
 }
 
+type Hit = { row: Row; reply: boolean };
+function CommentSearch({ hits, props }: { hits: Hit[]; props: Props }) {
+  const [query, type] = useState("");
+  const [filter, pick] = useState("All");
+  const found = hits.filter(
+    ({ row: r, reply }) =>
+      (filter !== "Creator replies" || (reply && r.creator)) &&
+      (r.author + " " + r.body)
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  const stamps =
+    filter === "Timestamps"
+      ? found
+          .flatMap(({ row }) =>
+            Array.from(
+              row.body
+                .replace(/https?:\/\/\S+/g, "")
+                .matchAll(/\b(?:\d{1,2}:)?\d{1,3}:[0-5]\d\b/g),
+              ([label]) => ({
+                label,
+                row,
+                time: label.split(":").reduce((n, t) => n * 60 + Number(t), 0),
+              }),
+            ),
+          )
+          .sort((a, b) => a.time - b.time)
+      : [];
+  return (
+    <>
+      <div className="findComments">
+        <input
+          autoFocus
+          aria-label="Search loaded comments"
+          type="search"
+          placeholder="Search comments and replies"
+          value={query}
+          onChange={(e) => type(e.target.value)}
+        />
+        <div className="personalChips">
+          {["All", "Creator replies", "Timestamps"].map((name) => (
+            <button
+              key={name}
+              aria-pressed={name === filter}
+              onClick={() => pick(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <small>
+          Search includes loaded threads. Open replies to include them.
+        </small>
+      </div>
+      {filter === "Timestamps" ? (
+        stamps.length ? (
+          stamps.map(({ label, time, row }, i) => (
+            <button
+              className="stampResult"
+              disabled={!props.media && !props.jump}
+              key={i}
+              onClick={() => {
+                const el = props.media?.current;
+                if (el && time <= el.duration) el.currentTime = time;
+                else if (!el) props.jump?.(time);
+              }}
+            >
+              <strong>{label}</strong>
+              <span>
+                {row.author} · {row.body}
+              </span>
+            </button>
+          ))
+        ) : (
+          <p>No timestamps found.</p>
+        )
+      ) : found.length ? (
+        found.map(({ row }, i) => (
+          <Comment key={row.id || i} row={row} nested props={props} />
+        ))
+      ) : (
+        <p>No matches in loaded comments.</p>
+      )}
+    </>
+  );
+}
 export function Discussion({
   details,
   compose = false,
@@ -376,6 +469,18 @@ export function Discussion({
   const [ready, mounted] = useState(false);
   const [error, fail] = useState(false);
   const [sort, select] = useState(0);
+  const [search, find] = useState(false);
+  const [hits, collect] = useState<Hit[]>([]);
+  function loaded(rows: Row[], reply: boolean) {
+    collect((prev) => {
+      const unique = new Map(
+        prev.map((h) => [h.row.id || h.row.author + " " + h.row.body, h]),
+      );
+      for (const row of rows)
+        unique.set(row.id || row.author + " " + row.body, { row, reply });
+      return [...unique.values()];
+    });
+  }
   const previousScroll = useRef(0);
   const [info, explain] = useState(false);
   const { media, id, user } = props;
@@ -439,6 +544,15 @@ export function Discussion({
           <strong tabIndex={-1} autoFocus>
             Comments
           </strong>
+          {token && (
+            <button
+              aria-label="Find comments"
+              aria-pressed={search}
+              onClick={() => find(!search)}
+            >
+              <Search size={21} />
+            </button>
+          )}
           <button
             aria-label="About comments"
             aria-expanded={info}
@@ -457,7 +571,13 @@ export function Discussion({
           </small>
         )}
       </div>
+      {search && (
+        <div className="commentList">
+          <CommentSearch hits={hits} props={props} />
+        </div>
+      )}
       <div
+        hidden={search}
         className="commentList"
         key={sort}
         onScroll={(e) => {
@@ -478,7 +598,10 @@ export function Discussion({
                 key={i}
                 aria-pressed={i === sort}
                 onClick={() => {
-                  if (sort !== i) previousScroll.current = 0;
+                  if (sort !== i) {
+                    previousScroll.current = 0;
+                    collect([]);
+                  }
                   select(i);
                 }}
               >
@@ -488,7 +611,7 @@ export function Discussion({
           </div>
         )}
         {token ? (
-          <Thread token={token} props={props} />
+          <Thread token={token} props={{ ...props, loaded }} />
         ) : (
           <p>
             {data?.comment ||
@@ -500,7 +623,7 @@ export function Discussion({
           </p>
         )}
       </div>
-      {!isGuest(user) && ready && token && (
+      {!search && !isGuest(user) && ready && token && (
         <Composer id={id} user={user} focus={compose} />
       )}
     </dialog>
