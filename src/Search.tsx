@@ -6,7 +6,13 @@ export function sharedVideo(term: string): Video | undefined {
   try {
     if (!/^https?:\/\//i.test(term)) return;
     const u = new URL(term);
-    if (!["https:", "http:"].includes(u.protocol)) return;
+    if (
+      !["https:", "http:"].includes(u.protocol) ||
+      u.username ||
+      u.password ||
+      u.port
+    )
+      return;
     const [, kind, value] = u.pathname.split("/");
     const short = kind === "shorts";
     const id =

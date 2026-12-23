@@ -11,20 +11,30 @@ export function incoming() {
     query.get("share"),
     query.get("text"),
   ]) {
-    for (const word of input?.slice(0, 4096).split(/\s+/) ?? []) {
-      const video = sharedVideo(word);
-      if (video) {
-        const params = new URL(word).searchParams;
-        const match = /^(?:(\d+)h)?(?:(\d+)m)?(\d+)s?$/.exec(
-          params.get("t") || params.get("start") || "",
-        );
-        const time = match
-          ? Number(match[1] || 0) * 3600 +
-            Number(match[2] || 0) * 60 +
-            Number(match[3])
-          : 0;
-        return { video, time: time > 0 && time <= 604800 ? time : undefined };
-      }
+    const link = fromSharedText(input);
+    if (link) return link;
+  }
+}
+
+export function fromSharedText(input: string | null) {
+  for (const token of input?.slice(0, 4096).split(/\s+/) ?? []) {
+    const word = token.replace(/^[<("'“]+|[>"'”.,!?)]+$/g, "");
+    const video = sharedVideo(word);
+    if (video) {
+      const url = new URL(word);
+      const params = url.searchParams;
+      const match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(
+        params.get("t") ||
+          params.get("start") ||
+          new URLSearchParams(url.hash.slice(1)).get("t") ||
+          "",
+      );
+      const time = match
+        ? Number(match[1] || 0) * 3600 +
+          Number(match[2] || 0) * 60 +
+          Number(match[3] || 0)
+        : 0;
+      return { video, time: time > 0 && time <= 604800 ? time : undefined };
     }
   }
 }
