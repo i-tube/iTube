@@ -1,37 +1,89 @@
 import { useEffect, useRef, useState } from "react";
-import { read } from "./library";
+import { read, Thumbnail } from "./library";
 import { History, ArrowUpLeft, ChevronLeft, Search } from "lucide-react";
-import type { Client } from "./browser";
+import type { Client, Video } from "./browser";
+function sharedVideo(term: string): Video | undefined {
+  try {
+    if (!/^https?:\/\//i.test(term)) return;
+    const u = new URL(term);
+    if (!["https:", "http:"].includes(u.protocol)) return;
+    const [, kind, value] = u.pathname.split("/");
+    const short = kind === "shorts";
+    const id =
+      u.hostname === "youtu.be"
+        ? kind
+        : [
+              "youtube.com",
+              "www.youtube.com",
+              "m.youtube.com",
+              "music.youtube.com",
+            ].includes(u.hostname)
+          ? kind === "watch"
+            ? u.searchParams.get("v")
+            : short || kind === "live"
+              ? value
+              : null
+          : null;
+    if (id && /^[-\w]{11}$/.test(id))
+      return {
+        id,
+        short,
+        title: short ? "Short" : "Video",
+        by: "",
+        channel: "",
+        stats: "",
+        duration: "",
+        progress: 0,
+      };
+  } catch {}
+}
 export function SearchBox({
   user,
   initial,
   submit,
+  play,
 }: {
   user: Client;
   initial: string;
   submit: (value: string) => void;
+  play: (video: Video) => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const [query, edit] = useState("");
   const [suggestions, set] = useState<string[]>([]);
   const [matches, remember] = useState<string[]>([]);
+  const [composing, compose] = useState(false);
+  const [previews] = useState(
+    () => new Map(read<[string, string][]>("searchPreviews", [])),
+  );
+  const shared = sharedVideo(query.trim());
   const [active, highlight] = useState(-1);
   useEffect(() => {
     highlight(-1);
     const term = query.trim();
     const prefix = term.toLocaleLowerCase();
+    if (composing) {
+      set([]);
+      return;
+    }
     const local = prefix
       ? read<string[]>("search", [])
           .filter(
             (s) =>
-              s.toLocaleLowerCase().startsWith(prefix) &&
+              s.toLocaleLowerCase().includes(prefix) &&
               s.toLocaleLowerCase() !== prefix,
           )
           .slice(0, 3)
       : [];
     remember(local);
     set(local);
-    if (term.length < 2 || term.length > 120) return;
+    if (
+      /^https?:\/\//i.test(term) ||
+      !navigator.onLine ||
+      term.length < 2 ||
+      term.length > 120
+    )
+      return;
     let current = true;
     const timer = setTimeout(() => {
       if (document.hidden) return;
@@ -56,17 +108,19 @@ export function SearchBox({
             );
         })
         .catch(() => {});
-    }, 220);
+    }, 160);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [query, user]);
+  }, [query, user, composing]);
   function choose(value: string) {
     edit("");
     set([]);
     ref.current?.blur();
-    if (value.trim()) submit(value.trim());
+    const video = sharedVideo(value.trim());
+    if (video) play(video);
+    else if (value.trim()) submit(value.trim());
   }
   return (
     <form
@@ -94,7 +148,13 @@ export function SearchBox({
           highlight(-1);
           edit(e.target.value);
         }}
+        onCompositionStart={() => compose(true)}
+        onCompositionEnd={(e) => {
+          compose(false);
+          edit(e.currentTarget.value);
+        }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "Escape") {
             edit("");
             set([]);
@@ -114,13 +174,26 @@ export function SearchBox({
       <button aria-label="Submit search">
         <Search />
       </button>
-      {!!query.trim() && !!suggestions.length && (
+      {shared && (
+        <div className="recent suggestions">
+          <div>
+            <button type="submit">
+              <Thumbnail id={shared.id} short={shared.short} />
+              <strong>Open {shared.short ? "Short" : "video"} in iTube</strong>
+            </button>
+          </div>
+        </div>
+      )}
+      {!shared && !!query.trim() && !!suggestions.length && (
         <div className="recent suggestions" aria-label="Search suggestions">
           {suggestions.map((s, i) => (
             <div key={s} className={i === active ? "selected" : ""}>
               <button type="button" onClick={() => choose(s)}>
                 {matches.includes(s) ? <History /> : <Search />}
                 <strong>{s}</strong>
+                {matches.includes(s) && previews.get(s) && (
+                  <Thumbnail id={previews.get(s)!} />
+                )}
               </button>
               <button
                 type="button"

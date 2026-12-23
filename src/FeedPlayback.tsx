@@ -9,7 +9,7 @@ import {
   connection,
   streamFor,
   discardPrepared,
-  streamDeadline,
+  mediaDeadline,
   prepareSelection,
 } from "./playback";
 import { qualityOptions } from "./quality";
@@ -391,7 +391,7 @@ export function FeedPlayback({
         video,
         hls,
         stream,
-        deadline: streamDeadline(url),
+        deadline: mediaDeadline(stream),
         kind: "preview",
       });
       await video.play();

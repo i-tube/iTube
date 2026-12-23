@@ -259,6 +259,21 @@ export function streamDeadline(url: string) {
   );
   return expiry > 0 ? expiry * 1000 - 30000 : Infinity;
 }
+// Include the separate audio URL when the picture and sound are paired.
+export function mediaDeadline(
+  stream: Awaited<ReturnType<typeof direct>>,
+  listening = false,
+) {
+  if (listening) return stream.audioURL ? streamDeadline(stream.audioURL) : 0;
+  const audio =
+    stream.file && !stream.file.selected.combined
+      ? stream.file.tracks[0]?.url
+      : undefined;
+  return Math.min(
+    streamDeadline(stream.url),
+    audio ? streamDeadline(audio) : Infinity,
+  );
+}
 function request(id: string, fresh = false) {
   const start = performance.now();
   const client = playbackClient(fresh);
@@ -272,8 +287,8 @@ function request(id: string, fresh = false) {
   if (prepared.size >= 5) prepared.delete(prepared.keys().next().value!);
   prepared.set(id, entry);
   void stream
-    .then(({ url }) => {
-      entry.expires = Math.min(entry.expires, streamDeadline(url));
+    .then((data) => {
+      entry.expires = Math.min(entry.expires, mediaDeadline(data));
     })
     .catch(() => {
       if (guest?.client === client) guest = undefined;
@@ -285,7 +300,8 @@ export async function streamFor(id: string, fresh = false) {
   const hit = !fresh && cached(id);
   if (hit) {
     try {
-      return { ...(await hit.stream), prepared: true };
+      const stream = await hit.stream;
+      if (hit.expires > Date.now()) return { ...stream, prepared: true };
     } catch {
       /* retry failed speculation on demand */
     }

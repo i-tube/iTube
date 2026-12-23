@@ -3499,6 +3499,7 @@ test("search filters request channels and lead to a channel feed", async ({
               {
                 channelRenderer: {
                   channelId: id,
+                  subscriberCountText: { simpleText: "42 subscribers" },
                   title: { simpleText: "Blue Channel" },
                 },
               },
@@ -3511,6 +3512,7 @@ test("search filters request channels and lead to a channel feed", async ({
   await page.getByLabel("Search YouTube").fill("ocean");
   await page.getByLabel("Search YouTube").press("Enter");
   await page.getByRole("button", { name: "Channels", exact: true }).click();
+  await expect(page.getByText("Channel · 42 subscribers")).toBeVisible();
   await page.getByRole("button", { name: /Blue Channel/ }).click();
   await expect(page.locator("header")).toContainText("Blue Channel");
 });
@@ -5812,6 +5814,8 @@ test("Shorts double tap likes once and optional advancement changes the clip", a
   await page.locator(".reel video").dispatchEvent("ended");
   await expect.poll(() => first!.evaluate((v) => v.isConnected)).toBe(false);
   await expect(page.locator(".reel video")).toBeInViewport();
+  await page.getByLabel("Stop auto-advance").click();
+  await expect(page.locator(".reel video")).toHaveJSProperty("loop", true);
 });
 test("account checks reject logged-out success shells and ambiguous writes", async ({
   page,
@@ -6235,4 +6239,119 @@ test("channel audio and caption defaults survive reload without changing global 
   await expect(page.getByLabel("Preferred language")).toHaveValue("de");
   await page.getByLabel("Remember captions for this channel").uncheck();
   await expect(page.getByLabel("Preferred language")).toHaveValue("");
+});
+
+test("comment drafts survive dismissal and logged-out ratings stay unconfirmed", async ({
+  page,
+}) => {
+  const { stats } = await fixture(page, "Off");
+  await page.route("**/relay", (r) =>
+    r.request().postDataJSON().url.includes("/comment/perform_comment_action")
+      ? r.fulfill({
+          json: {
+            actions: [{}],
+            responseContext: { mainAppWebResponseContext: { loggedOut: true } },
+          },
+        })
+      : r.fallback(),
+  );
+  const open = () => page.locator(".commentCard .preview").click();
+  await open();
+  const draft = page.getByRole("textbox", { name: "Comment", exact: true });
+  await draft.fill("Keep here");
+  const row = page.locator(".comment").first();
+  await row.getByLabel("Reply", { exact: true }).click();
+  await row.getByLabel("Public reply").fill("My reply");
+  await page.getByLabel("Close", { exact: true }).click();
+  await open();
+  await expect(draft).toHaveValue("Keep here");
+  await expect(row.getByLabel("Public reply")).toHaveValue("My reply");
+  expect(stats.posts).toBe(0);
+  const like = row.getByLabel("Like comment", { exact: true });
+  await like.click();
+  await expect(row.getByRole("alert")).toBeVisible();
+  await expect(like).toHaveAttribute("aria-pressed", "false");
+});
+
+test("landscape fill and reset preserve the playback position", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Off");
+  await tick(34);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByLabel("Zoom to fill").click();
+  const video = page.locator(".watch video");
+  await expect(video).toHaveCSS("transform", /matrix/);
+  await page.getByLabel("Reset video zoom").click();
+  await expect(video).toHaveCSS("transform", "none");
+  await expect(video).toHaveJSProperty("currentTime", 34);
+});
+
+test("search opens shared links without querying suggestions or recording the link", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const requests: string[] = [];
+  await page.route("**/relay", (r) => {
+    requests.push(r.request().postDataJSON().url);
+    return r.fallback();
+  });
+  await page.getByLabel("Search", { exact: true }).click();
+  await page
+    .getByLabel("Search YouTube")
+    .fill("https://youtu.be/abcdefghijk?si=example");
+  await page.getByText("Open video in iTube").click();
+  await expect(page.locator(".watch video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+  expect(
+    requests.some(
+      (url) => url.includes("suggestqueries") || url.includes("/search"),
+    ),
+  ).toBe(false);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    "si=example",
+  );
+});
+
+test("expired stream on foreground refreshes once at the saved second", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Off", false, "", false);
+  let requests = 0;
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("/player"))
+      return r.fallback();
+    requests++;
+    return r.fulfill({
+      json: {
+        playabilityStatus: { status: "OK" },
+        videoDetails: { videoId: "abcdefghijk", title: "Ocean sunset" },
+        streamingData: {
+          formats: [],
+          adaptiveFormats: [],
+          hlsManifestUrl:
+            "https://test.googlevideo.com/" +
+            requests +
+            ".m3u8?expire=" +
+            (requests === 1 ? Math.floor(Date.now() / 1000) + 90 : 4102444800),
+        },
+      },
+    });
+  });
+  await page.getByText("Ocean sunset").click();
+  const video = page.locator(".watch video");
+  await expect(video).toHaveAttribute("data-stream", /1\.m3u8/);
+  await tick(64);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    const now = Date.now();
+    Date.now = () => now + 120000;
+    window.dispatchEvent(new Event("pageshow"));
+  });
+  await expect(video).toHaveAttribute("data-stream", /2\.m3u8/);
+  await video.dispatchEvent("loadedmetadata");
+  await expect(video).toHaveJSProperty("currentTime", 64);
+  expect(requests).toBe(2);
 });

@@ -91,13 +91,38 @@ try {
   });
   await page.goto(process.env.APP || "http://127.0.0.1:4225/");
   phase = "guest home";
-  await page.getByLabel("Search", { exact: true }).click();
+  const search = page.getByLabel("Search", { exact: true });
+  await search.waitFor();
+  console.log(
+    "Search ready (ms)",
+    await page.evaluate(() => Math.round(performance.now())),
+  );
+  await search.click();
   phase = "public search";
   await page
     .getByLabel("Search YouTube")
     .fill("Big Buck Bunny Blender Foundation");
   await page.getByLabel("Submit search").click();
   const clip = page.locator('article .card[data-prepare="aqz-KE-bpKQ"]');
+  await clip.first().waitFor();
+  await page.evaluate(() => {
+    document.addEventListener(
+      "click",
+      () => {
+        const start = performance.now();
+        document.addEventListener(
+          "playing",
+          function started(event) {
+            if (!event.target.matches?.(".watch video")) return;
+            document.removeEventListener("playing", started, true);
+            window.startMs = Math.round(performance.now() - start);
+          },
+          true,
+        );
+      },
+      { once: true, capture: true },
+    );
+  });
   await clip.first().click();
   phase = "playback";
   await page.waitForFunction(() => {
@@ -110,6 +135,10 @@ try {
       new URL(v.currentSrc).hostname.endsWith(".googlevideo.com")
     );
   });
+  console.log(
+    "Click to playing (ms)",
+    await page.evaluate(() => window.startMs),
+  );
   phase = "direct connection";
   if (!media || !lookups || relayed) throw Error();
   console.log(name, "played directly");

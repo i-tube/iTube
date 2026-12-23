@@ -908,6 +908,7 @@ export function toggleFilter(current: string | undefined, choice: string) {
   return keep.join("|") || undefined;
 }
 type Destination = {
+  summary?: string;
   id: string;
   tab: "Channel" | "Playlist";
   title: string;
@@ -947,6 +948,12 @@ function destinations(data: any) {
         title,
         tab: id.startsWith("UC") ? "Channel" : "Playlist",
         picture: avatar(v.thumbnail || v.contentImage),
+        summary: [
+          label(v.subscriberCountText) || label(v.shortBylineText),
+          label(v.videoCountText),
+        ]
+          .filter(Boolean)
+          .join(" · "),
       });
   }
   visit(data);

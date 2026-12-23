@@ -18,7 +18,14 @@ import {
   Pin,
   X,
 } from "lucide-react";
-import { comments, watch, type Client, type Details } from "./browser";
+import { useCommentState } from "./commentState";
+import {
+  accepted,
+  comments,
+  watch,
+  type Client,
+  type Details,
+} from "./browser";
 
 type Props = {
   user: Client;
@@ -284,32 +291,32 @@ function Composer({
   focus: boolean;
 }) {
   const profile = useProfile(user);
-  const [draft, edit] = useState("");
-  const [pending, wait] = useState(false);
-  const [message, tell] = useState("");
+  const [{ draft = "", busy: pending, error, sent }, patch] = useCommentState(
+    user,
+    id,
+  );
+  const message = error
+    ? "Couldn’t confirm posting. Check YouTube before retrying."
+    : sent
+      ? "Comment sent to YouTube."
+      : "";
   const input = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     if (focus) input.current?.focus();
   }, [focus]);
   async function post() {
     if (pending || !draft.trim()) return;
-    wait(true);
-    tell("");
+    patch({ busy: true, error: false });
     try {
       const response = await user.interact.comment(id, draft.trim());
-      if (
-        !response.success ||
-        response.data.error ||
-        !response.data.actions?.length
-      )
-        throw Error();
-      edit("");
-      tell("Comment sent to YouTube.");
+      if (!accepted(response) || !response.data.actions?.length) throw Error();
+      patch({ draft: "", sent: draft.trim() });
+      if (input.current) input.current.style.height = "auto";
     } catch {
       reportError("action");
-      tell("Couldn’t confirm posting. Check YouTube before retrying.");
+      patch({ error: true });
     } finally {
-      wait(false);
+      patch({ busy: false });
     }
   }
   return (
@@ -320,6 +327,7 @@ function Composer({
         </small>
       )}
       {message && <small role="status">{message}</small>}
+      {sent && !error && <p className="sentNote">{sent}</p>}
       <div>
         <textarea
           aria-label="Comment"
@@ -330,8 +338,7 @@ function Composer({
           ref={input}
           value={draft}
           onChange={(e) => {
-            edit(e.target.value);
-            tell("");
+            patch({ draft: e.target.value, error: false, sent: undefined });
             e.target.style.height = "auto";
             e.target.style.height = Math.min(e.target.scrollHeight, 112) + "px";
           }}

@@ -250,7 +250,7 @@ export function useGestures(
       if (
         e.button !== 0 ||
         target.closest(
-          ".zoomReset,.skip,.timeline,.failure,.playerTop button,.shortActions,.shortInfo,.fullButton,.miniAction",
+          ".zoomReset,.zoomFill,.skip,.timeline,.failure,.playerTop button,.shortActions,.shortInfo,.fullButton,.miniAction",
         )
       )
         return;
@@ -657,6 +657,10 @@ export function useGestures(
       stage
         .querySelector(".zoomReset")
         ?.addEventListener("click", zoom.reset, opts);
+      stage
+        .querySelector(".zoomFill")
+        ?.addEventListener("click", zoom.fill, opts);
+      zoom.draw();
       video.addEventListener("resize", zoom.draw, opts);
     }
     document.addEventListener("visibilitychange", release, opts);

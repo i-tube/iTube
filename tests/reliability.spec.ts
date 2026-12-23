@@ -236,3 +236,33 @@ test("public thumbnails remain visible offline without caching relay responses",
   );
   expect(cached.flat().join(" ")).not.toMatch(/relay|googlevideo/);
 });
+
+test("cached guest launch paints a bounded preview while the relay is pending", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    ({ guest, clip }) =>
+      localStorage.setItem(
+        guest + "pages",
+        JSON.stringify({
+          at: Date.now(),
+          items: [
+            {
+              key: "Home/",
+              items: Array.from({ length: 64 }, (_, i) => ({
+                ...clip,
+                id: String(i).padStart(11, "0"),
+              })),
+            },
+          ],
+        }),
+      ),
+    { guest, clip },
+  );
+  await page.route("**/relay", () => {});
+  await page.goto("/");
+  await expect(page.locator(".restoring article")).toHaveCount(8);
+  await expect(page.locator(".restoring article").first()).toContainText(
+    clip.title,
+  );
+});
