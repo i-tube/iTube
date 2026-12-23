@@ -33,6 +33,8 @@ dialog:has(.preferences) {
 }
 .sheet:has(.preferences) > header strong {
   grid-column: 2;
+  white-space: normal;
+  text-wrap: balance;
   line-height: 1.2;
 }
 .sheet:has(.preferences) > header button:last-child {

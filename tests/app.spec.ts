@@ -6784,6 +6784,11 @@ test("settings pages share a readable layout and restore navigation focus", asyn
     await page.emulateMedia({ colorScheme: scheme });
     const check = async (id: string) => {
       expect(
+        await dialog
+          .locator("header strong")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      expect(
         await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
       if (process.env.SETTINGS_CAPTURE)
