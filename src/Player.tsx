@@ -192,6 +192,7 @@ export function Player({
   const [quality, qualityMenu] = useState<ReturnType<typeof qualityOptions>>();
   const [choice, choose] = useState("auto");
   const [height, resolution] = useState(0);
+  const remote = useRef<{ play(): void; pause(): void } | null>(null);
   const playRequest = useRef(0);
   // WebKit can reset currentTime before dispatching error. The player is keyed by video ID.
   const checkpoint = useRef<number | undefined>(undefined);
@@ -612,8 +613,13 @@ export function Player({
       }
       void streamFor(id, true).then(finish, () => finish());
     }
-    function recover(stalled = false, delay = 0) {
-      if (!alive || refreshing || suspended || document.hidden || video.ended)
+    function recover(stalled = false, delay = 0, remotePlay = false) {
+      if (
+        !alive ||
+        refreshing ||
+        (!remotePlay && (suspended || document.hidden)) ||
+        video.ended
+      )
         return;
       if (!navigator.onLine) {
         offline = true;
@@ -859,6 +865,7 @@ export function Player({
       metrics.stopWaiting();
     });
     on("pause", () => {
+      if (!video.error) cancelRemote();
       if (!video.error) cancelReplacement();
       waiting = false;
       metrics.stopWaiting();
@@ -920,6 +927,67 @@ export function Player({
         savePosition();
       }
     });
+    // A user-initiated Media Session action can arrive while the normal
+    // foreground watchdog is suspended. Allow one recovery for that action.
+    let remoteTimer: number | undefined;
+    function cancelRemote() {
+      clearTimeout(remoteTimer);
+      remoteTimer = undefined;
+    }
+    remote.current = {
+      pause() {
+        cancelRemote();
+        wasPaused = true;
+        video.pause();
+      },
+      play() {
+        cancelRemote();
+        wasPaused = false;
+        const before = video.currentTime;
+        const request = ++playRequest.current;
+        function current() {
+          return (
+            alive &&
+            !refreshing &&
+            request === playRequest.current &&
+            remoteTimer !== undefined &&
+            !video.ended
+          );
+        }
+        function retry(code: "remote_play" | "remote_stall") {
+          if (!current()) return;
+          cancelRemote();
+          reportError(code, video, true, engine);
+          recover(false, 0, true);
+        }
+        remoteTimer = window.setTimeout(() => {
+          if (video.currentTime === before && !video.seeking)
+            retry("remote_stall");
+          else cancelRemote();
+        }, 5000);
+        if (
+          video.error ||
+          (started &&
+            activeStream &&
+            video.readyState < 3 &&
+            !(activeStream.live || item.live) &&
+            mediaDeadline(activeStream, listening) <= Date.now())
+        ) {
+          retry("remote_play");
+          return;
+        }
+        // Keep the first call synchronous with the system's Play gesture.
+        void video.play().catch((error: Error) => {
+          if (!current()) return;
+          if (error.name === "NotAllowedError") {
+            cancelRemote();
+            reportError("remote_denied", video, true, engine);
+            pause(true);
+            say("Play");
+          } else retry("remote_play");
+        });
+      },
+    };
     let hadResource = false;
     function background() {
       if (pendingReplacement !== undefined) {
@@ -1296,6 +1364,8 @@ export function Player({
       metrics.stopWaiting();
       if (frameHandle !== undefined)
         (video as HTMLVideoElement).cancelVideoFrameCallback?.(frameHandle);
+      cancelRemote();
+      remote.current = null;
       playRequest.current++;
       clearTimeout(foregroundCheck);
       clearTimeout(watchdog);
@@ -1493,6 +1563,7 @@ export function Player({
       : undefined;
   useRemote(
     media,
+    remote,
     item.short ? () => stepShort(1) : skipNext,
     item.short
       ? previousShort

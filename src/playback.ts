@@ -99,6 +99,7 @@ export function usePip(
 
 export function useRemote(
   media: MediaRef,
+  remote: RefObject<{ play(): void; pause(): void } | null>,
   next?: () => void,
   previous?: () => void,
   enterPip?: () => void,
@@ -130,8 +131,8 @@ export function useRemote(
       if (Number.isFinite(el.duration))
         el.currentTime = Math.max(0, Math.min(el.duration, t));
     }
-    bind("play", () => void el.play().catch(() => {}));
-    bind("pause", () => el.pause());
+    bind("play", () => remote.current?.play());
+    bind("pause", () => remote.current?.pause());
     bind("seekto", (e) => seek(e.seekTime ?? el.currentTime));
     bind("seekforward", (e) => seek(el.currentTime + (e.seekOffset ?? 10)));
     bind("seekbackward", (e) => seek(el.currentTime - (e.seekOffset ?? 10)));
@@ -183,7 +184,7 @@ export function useRemote(
         session.setPositionState?.();
       } catch {}
     };
-  }, [media, hasNext, hasPrevious, hasPip]);
+  }, [media, remote, hasNext, hasPrevious, hasPip]);
 }
 
 type Link = EventTarget & { saveData?: boolean; effectiveType?: string };
