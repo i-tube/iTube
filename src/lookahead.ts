@@ -1,3 +1,4 @@
+import { feedY } from "./feedScroll";
 import { canLoadAhead, connection } from "./playback";
 
 // One observer for the feed, recommendations, and Shorts shelves. Rebuild only
@@ -34,23 +35,31 @@ function refresh() {
         targets.get(entry.target)?.forEach((change) => change(near));
       }
     },
-    { rootMargin: margin },
+    { root: document.querySelector(".installedFeed"), rootMargin: margin },
   );
   for (const target of targets.keys()) observer.observe(target);
 }
-function scroll() {
-  const delta = scrollY - anchor;
+function scroll(e: Event) {
+  if (
+    e.target !== document &&
+    !(
+      e.target instanceof HTMLElement &&
+      e.target.classList.contains("installedFeed")
+    )
+  )
+    return;
+  const delta = feedY() - anchor;
   if (Math.abs(delta) < 60) return;
-  anchor = scrollY;
+  anchor = feedY();
   if (forward === delta > 0) return;
   forward = delta > 0;
   refresh();
 }
 export function anticipate(target: Element, change: (near: boolean) => void) {
   if (!targets.size) {
-    anchor = scrollY;
+    anchor = feedY();
     forward = true;
-    window.addEventListener("scroll", scroll, { passive: true });
+    window.addEventListener("scroll", scroll, { passive: true, capture: true });
     document.addEventListener("visibilitychange", refresh);
     connection?.addEventListener("change", refresh);
     window.addEventListener("online", refresh);
@@ -70,7 +79,7 @@ export function anticipate(target: Element, change: (near: boolean) => void) {
     if (!targets.size) {
       observer?.disconnect();
       observer = undefined;
-      window.removeEventListener("scroll", scroll);
+      window.removeEventListener("scroll", scroll, true);
       document.removeEventListener("visibilitychange", refresh);
       connection?.removeEventListener("change", refresh);
       window.removeEventListener("online", refresh);

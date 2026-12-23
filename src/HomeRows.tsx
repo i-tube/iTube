@@ -1,3 +1,4 @@
+import { feedScroller, feedY } from "./feedScroll";
 import { useState, useLayoutEffect } from "react";
 import { ListVideo, Radio, ChevronRight } from "lucide-react";
 import type { HomeRow, Page, Video } from "./browser";
@@ -215,12 +216,15 @@ export function useHomeHeader(home: boolean) {
     if (!home) return;
     const main = document.querySelector("main");
     if (!main) return;
-    let last = scrollY,
+    const scroller = feedScroller();
+    const box =
+      scroller instanceof HTMLElement ? scroller : document.documentElement;
+    let last = feedY(),
       travel = 0;
     const update = () => {
       const y = Math.max(
         0,
-        Math.min(scrollY, document.documentElement.scrollHeight - innerHeight),
+        Math.min(feedY(), box.scrollHeight - box.clientHeight),
       );
       const delta = y - last;
       last = y;
@@ -229,14 +233,14 @@ export function useHomeHeader(home: boolean) {
       if (
         y < 90 ||
         travel < -14 ||
-        y + innerHeight >= document.documentElement.scrollHeight - 1
+        y + box.clientHeight >= box.scrollHeight - 1
       )
         main.classList.remove("readingHome");
       else if (y > 126 && travel > 24) main.classList.add("readingHome");
     };
-    window.addEventListener("scroll", update, { passive: true });
+    scroller.addEventListener("scroll", update, { passive: true });
     return () => {
-      window.removeEventListener("scroll", update);
+      scroller.removeEventListener("scroll", update);
       main.classList.remove("readingHome");
     };
   }, [home]);

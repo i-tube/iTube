@@ -6545,3 +6545,209 @@ test("live DVR and chat only start on request and upcoming cards export reminder
     "https://www.youtube-nocookie.com/embed/abcdefghijk?playsinline=1",
   );
 });
+
+test("feed navigation stays anchored during rapid scroll reversals and viewport changes", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.addStyleTag({
+    content: "main {min-height: 3600px} .navAnchor {padding-bottom: 34px}",
+  });
+  const bar = page.locator("nav");
+  for (const height of [844, 535, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    const anchored = await bar.evaluate(async (nav) => {
+      const anchor = nav.parentElement!;
+      for (const y of [620, 450, 860, 715, 940, 670, 530]) {
+        window.scrollTo(0, y);
+        await new Promise(requestAnimationFrame);
+        const r = nav.getBoundingClientRect();
+        const frame = anchor.getBoundingClientRect();
+        if (
+          Math.abs(frame.bottom - innerHeight) > 1 ||
+          r.top < innerHeight - 34 - r.height - 1 ||
+          getComputedStyle(anchor).transform !== "none"
+        )
+          return false;
+      }
+      return true;
+    });
+    expect(anchored).toBe(true);
+    await expect
+      .poll(() =>
+        bar.evaluate((nav) => {
+          const rect = nav.getBoundingClientRect();
+          return (
+            Math.abs(innerHeight - 34 - rect.bottom) < 1 &&
+            nav.contains(
+              document.elementFromPoint(rect.left + 32, rect.top + 22),
+            )
+          );
+        }),
+      )
+      .toBe(true);
+  }
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.locator("nav [aria-current]")).toHaveAttribute(
+    "aria-label",
+    "History",
+  );
+});
+
+test("installed feed isolates scrolling and keeps navigation at the bottom of short subscriptions", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "standalone", { value: true }),
+  );
+  await fixture(page, "Off", false, "", false);
+  const feed = page.locator(".installedFeed");
+  const nav = page.locator("nav");
+  const pinned = async () => {
+    await expect
+      .poll(() =>
+        nav.evaluate((n) => {
+          const r = n.getBoundingClientRect();
+          return (
+            window.scrollY === 0 &&
+            Math.abs(innerHeight - r.bottom - 8) < 1 &&
+            n.contains(document.elementFromPoint(r.left + 30, r.top + 24))
+          );
+        }),
+      )
+      .toBe(true);
+  };
+  await page.addStyleTag({ content: "main:has(.brand) {min-height:3200px}" });
+  await feed.evaluate((el) => el.scrollTo(0, 840));
+  await expect(page.locator("main")).toHaveClass(/readingHome/);
+  await feed.evaluate((el) => el.scrollTo(0, 460));
+  await pinned();
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (
+      !url.includes("/browse") ||
+      JSON.parse(body).browseId !== "FEsubscriptions"
+    )
+      return r.fallback();
+    return r.fulfill({
+      json: {
+        contents: Array.from({ length: 10 }, (_, i) => ({
+          videoRenderer: {
+            title: { simpleText: "Upload " + i },
+            videoId: String(i).padStart(11, "0"),
+            ownerText: { simpleText: i ? "Blue" : "Green" },
+          },
+        })),
+      },
+    });
+  });
+  await page
+    .getByRole("button", { name: "Subscriptions", exact: true })
+    .click();
+  await expect(page.locator("article")).toHaveCount(10);
+  await feed.evaluate((el) => el.scrollTo(0, 700));
+  await expect(feed).toHaveJSProperty("scrollTop", 700);
+  await pinned();
+  await page
+    .locator(".sourceStrip")
+    .getByText("Green", { exact: true })
+    .click();
+  await expect(page.locator("article")).toHaveCount(1);
+  await expect(feed).toHaveJSProperty("scrollTop", 0);
+  for (const height of [530, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await pinned();
+  }
+});
+
+for (const tab of ["Home", "Subscriptions"]) {
+  test(
+    "installed mini-player remains visible after swipe into scrolled " + tab,
+    async ({ page }) => {
+      await page.addInitScript(() =>
+        Object.defineProperty(navigator, "standalone", { value: true }),
+      );
+      await fixture(page, "Off", false, "", false);
+      if (tab !== "Home")
+        await page.getByRole("button", { name: tab, exact: true }).click();
+      await page.addStyleTag({
+        content:
+          "main .grid{padding-top:1200px;padding-bottom:1400px}.watch{min-height:2000px}.navAnchor{padding-bottom:34px}",
+      });
+      const feed = page.locator(".installedFeed");
+      const card = page
+        .locator("article .card")
+        .filter({ hasText: "Ocean sunset" })
+        .first();
+      await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      const y = await feed.evaluate((el) => el.scrollTop);
+      expect(y).toBeGreaterThan(500);
+      await card.click();
+      const video = page.locator(".watch video");
+      await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+      const original = await video.elementHandle();
+      await video.evaluate((v: HTMLVideoElement) => {
+        v.currentTime = 47;
+        v.dispatchEvent(new Event("playing"));
+      });
+      for (let pass = 0; pass < 2; pass++) {
+        await page.evaluate(() => window.scrollTo(0, 320));
+        await page.mouse.move(160, 138);
+        await page.mouse.down();
+        await page.mouse.move(160, 410, { steps: 9 });
+        await page.mouse.up();
+        const mini = page.locator(".mini .dock");
+        await expect(mini).toBeVisible();
+        await expect(feed).toHaveJSProperty("scrollTop", y);
+        await expect(page.locator(".pullBackdrop")).toHaveCount(0);
+        await expect(mini).toHaveCSS("transform", "none");
+        for (const height of [844, 590, 844]) {
+          await page.setViewportSize({ width: 390, height });
+          await feed.evaluate((el) => el.scrollBy(0, 80));
+          await expect
+            .poll(() =>
+              mini.evaluate((el) => {
+                const r = el.getBoundingClientRect();
+                const bar = document
+                  .querySelector(".navAnchor")!
+                  .getBoundingClientRect();
+                const v = el.querySelector("video")!;
+                return (
+                  window.scrollY === 0 &&
+                  r.top >= 0 &&
+                  r.bottom <= bar.top &&
+                  r.left >= 0 &&
+                  r.right <= innerWidth + 1 &&
+                  r.width > 140 &&
+                  r.height > 70 &&
+                  el.contains(
+                    document.elementFromPoint(
+                      r.x + r.width / 2,
+                      r.y + r.height / 2,
+                    ),
+                  ) &&
+                  !v.paused &&
+                  v.currentTime >= 47 &&
+                  getComputedStyle(el).opacity === "1"
+                );
+              }),
+            )
+            .toBe(true);
+        }
+        await expect(mini.getByLabel("Close player")).toBeInViewport();
+        expect(
+          await original!.evaluate(
+            (v) => v === document.querySelector(".mini video"),
+          ),
+        ).toBe(true);
+        await feed.evaluate((el, y) => el.scrollTo(0, y), y);
+        await mini.locator(".expand").click();
+        await expect(video).toBeVisible();
+        await expect(page.locator(".watch .stage")).toHaveCSS(
+          "transform",
+          "none",
+        );
+      }
+    },
+  );
+}

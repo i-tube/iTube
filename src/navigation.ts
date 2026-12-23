@@ -1,3 +1,4 @@
+import { feedY } from "./feedScroll";
 import { profilePrefix } from "./profileStorage";
 import { snapshot, saveSnapshot, type Visit, type Route } from "./session";
 import type { Page } from "./browser";
@@ -82,7 +83,7 @@ export function saveVisits() {
   return saveSnapshot("visits", visits);
 }
 export function rememberScroll(key: string) {
-  scrolls.set(key, Math.max(0, scrollY));
+  scrolls.set(key, Math.max(0, feedY()));
   clearTimeout(timer);
   timer = window.setTimeout(saveVisits, 180);
 }

@@ -1,3 +1,4 @@
+import { feedScroller, observeFeedSize } from "./feedScroll";
 import { profileKey } from "./profileStorage";
 import { networkProfile, qualityOptions, qualityPreference } from "./quality";
 import { hasOffer, offer, type WarmVideo } from "./handoff";
@@ -450,11 +451,11 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
       );
     }
     const resize = new ResizeObserver(schedule);
-    resize.observe(document.body);
+    observeFeedSize(resize);
     const controller = new AbortController();
     const options = { signal: controller.signal, passive: true };
     schedule();
-    window.addEventListener("scroll", schedule, options);
+    feedScroller().addEventListener("scroll", schedule, options);
     window.addEventListener("itube-power", schedule, options);
     window.addEventListener("pagehide", stop, options);
     window.addEventListener("pageshow", schedule, options);

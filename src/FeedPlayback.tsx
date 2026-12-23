@@ -1,3 +1,4 @@
+import { feedScroller, feedY, observeFeedSize } from "./feedScroll";
 import { pairAudio } from "./directMedia";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Pause, Play, Volume2, VolumeX, Captions } from "lucide-react";
@@ -93,7 +94,7 @@ export function usePreviewTarget(
         if (distance < closest) {
           closest = distance;
           candidate = el;
-          if (scrollY <= 0) break;
+          if (feedY() <= 0) break;
         }
       }
       if (prepareOnly) {
@@ -125,7 +126,7 @@ export function usePreviewTarget(
       timer = window.setTimeout(() => choose(), 540);
     }
     const resize = new ResizeObserver(schedule);
-    resize.observe(document.body);
+    observeFeedSize(resize);
     // Card comments are opened locally, outside the top-level sheet state.
     const dialogs = new MutationObserver((records) => {
       if (
@@ -145,7 +146,7 @@ export function usePreviewTarget(
       attributes: true,
       attributeFilter: ["open"],
     });
-    window.addEventListener("scroll", schedule, opts);
+    feedScroller().addEventListener("scroll", schedule, opts);
     window.addEventListener("resize", schedule, opts);
     window.addEventListener("pagehide", stop, opts);
     window.addEventListener("pageshow", schedule, opts);

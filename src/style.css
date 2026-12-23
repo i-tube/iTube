@@ -50,10 +50,12 @@ a:active {
 svg {
   stroke-width: 1.9;
 }
-.top,
-nav {
+.top {
   position: sticky;
   top: 0;
+}
+.top,
+nav {
   background: color-mix(in srgb, var(--bg) 94%, transparent);
   backdrop-filter: blur(20px);
   z-index: 3;
@@ -115,9 +117,44 @@ header {
   background: var(--fg);
   color: var(--bg);
 }
-nav {
+/* Keep the viewport anchor stationary. Only the inner controls slide,
+   and clip their paint to the bar even during a rapid scroll reversal. */
+.browserFeed {
+  display: contents;
+}
+body:has(.installedFeed) {
+  padding-bottom: 0;
+  overflow: hidden;
+}
+#root:has(> .installedFeed) {
+  position: relative;
+  height: 100dvh;
+  overflow: clip;
+}
+.installedFeed {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-top: 110px;
+  padding-bottom: calc(85px + env(safe-area-inset-bottom));
+}
+body:has(dialog[open]) .installedFeed {
+  overflow: hidden;
+}
+.installedFeed + .navAnchor,
+.installedFeed ~ .mini {
+  position: absolute;
+}
+.navAnchor {
   position: fixed;
   inset: auto 0 0;
+  z-index: 3;
+  overflow: hidden;
+  overflow: clip;
+  pointer-events: none;
+}
+nav {
+  pointer-events: auto;
   justify-content: center;
   padding: 6px 0 calc(5px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--soft);
@@ -1503,10 +1540,12 @@ body:has(.reel) {
   min-height: 0;
   text-shadow: inherit;
 }
+body:has(.reel) .navAnchor {
+  z-index: 4;
+}
 body:has(.reel) nav {
   background: #101010;
   color: white;
-  z-index: 4;
 }
 body:has(.reel) nav button {
   border-radius: 30px;
@@ -1637,8 +1676,10 @@ body:has(.reel) nav button[aria-current] {
 }
 
 @media (max-width: 699px) {
+  .navAnchor {
+    padding: 0 10px max(8px, env(safe-area-inset-bottom));
+  }
   nav {
-    inset: auto 10px max(8px, env(safe-area-inset-bottom));
     border: 1px solid var(--hair);
     border-radius: 38px;
     padding: 3px;
@@ -3337,7 +3378,7 @@ main.readingHome::before {
   scroll-snap-align: start;
 }
 @media (max-width: 699px) {
-  main.readingHome:not([inert]) + nav:not(:has(:focus-visible)) {
+  :is(.browserFeed, .installedFeed):has(> main.readingHome:not([inert])) + .navAnchor > nav:not(:has(:focus-visible)) {
     transform: translateY(calc(110% + env(safe-area-inset-bottom) + 10px));
     opacity: 0;
     pointer-events: none;
@@ -3347,7 +3388,7 @@ main.readingHome::before {
   .pull:not(.pulling) {
     transition: height 0.32s cubic-bezier(0.2, 0.95, 0.35, 1.15);
   }
-  main + nav {
+  .navAnchor > nav {
     transition:
       transform 0.19s ease-out,
       opacity 0.16s ease;
