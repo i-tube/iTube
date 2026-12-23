@@ -66,7 +66,7 @@ import { reportError, reportingEnabled, setReporting } from "./diagnostics";
 import { clearLogos } from "./logos";
 import { clearThumbnails } from "./thumbnails";
 import { useUpdates } from "./updates";
-import { version } from "../package.json";
+import { SettingsSheet } from "./SettingsSheet";
 import { snapshot, saveSnapshot, clearSnapshots } from "./session";
 import { Queue } from "./Queue";
 import { incoming, useAppearance } from "./Preferences";
@@ -93,7 +93,7 @@ import {
   X,
   Settings,
   RotateCw,
-  LogOut,
+  FolderInput,
   Bookmark,
   BookmarkCheck,
   Share2,
@@ -2077,402 +2077,436 @@ export function App({
         </Sheet>
       )}
       {settings && (
-        <Sheet title="Settings" close={() => configure(false)}>
-          <div className="list">
-            <small>iTube {version}</small>
-            {appearance.controls}
-            {guest ? (
-              <>
-                <label className="row">
-                  Personalize guest Home
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    defaultChecked={read("personalize", true)}
-                    onChange={(e) => store("personalize", e.target.checked)}
-                  />
-                </label>
-                <small>
-                  Rank recommendations using follows, bookmarks and local
-                  history on the next refresh. When Home is empty, load a public
-                  channel from these choices.
-                </small>
-              </>
-            ) : (
-              !!hasGuestData() && (
+        <SettingsSheet
+          guest={guest}
+          updates={updates}
+          close={() => configure(false)}
+          logout={logout}
+          imports={
+            <>
+              {!guest && !!hasGuestData() && (
                 <button
                   onClick={() => {
                     configure(false);
                     importGuest(true);
                   }}
                 >
+                  <FolderInput className="settingIcon" />
                   Import guest data
                 </button>
-              )
-            )}
-            {updates.available ? (
-              <button
-                disabled={updates.status === "Checking…"}
-                onClick={updates.install}
-              >
-                <RotateCw />
-                Reload for iTube {updates.available}
-              </button>
-            ) : (
-              <button
-                disabled={updates.status === "Checking…"}
-                onClick={() => void updates.check()}
-              >
-                <RotateCw />
-                Check for updates
-              </button>
-            )}
-            {updates.status && <small role="status">{updates.status}</small>}
-            <label className="row">
-              Mobile Home layout
-              <input
-                type="checkbox"
-                role="switch"
-                checked={mobile}
-                onChange={(e) => {
-                  setMobile(e.target.checked);
-                  store("mobileHome", e.target.checked);
-                  if (tab === "Home") feedScroller().scrollTo(0, 0);
-                }}
-              />
-            </label>
-            <small>
-              Space out Shorts, group mixes and live streams, and vary repeated
-              channels. Turn off to follow the source order on the next refresh.
-            </small>
-            {!guest && (
-              <>
-                <CompareFeeds user={user} />
-                <AccountCheck />
-              </>
-            )}
-            <label className="row">
-              DeArrow
-              <select
-                value={branding}
-                onChange={(e) => {
-                  brand(e.target.value as Branding);
-                  store("branding", e.target.value);
-                }}
-              >
-                {["Off", "Titles", "Thumbnails", "Both"].map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>
-            </label>
-            <small>
-              <a
-                href="https://dearrow.ajay.app/"
-                target="_blank"
-                rel="noreferrer"
-              >
-                DeArrow
-              </a>{" "}
-              uses community alternatives when available. Thumbnail replacements
-              send video IDs to its image service. Use ⋮ on a video to see the
-              original.
-            </small>
-            <label className="row">
-              Double-tap seek
-              <select
-                value={seek}
-                onChange={(e) => {
-                  steps(+e.target.value);
-                  store("seek", +e.target.value);
-                }}
-              >
-                {[0, 5, 10, 15, 20, 30, 60].map((n) => (
-                  <option key={n} value={n}>
-                    {n ? n + " seconds" : "Off"}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <SkipPreferences />
-            <small>
-              <a
-                href="https://sponsor.ajay.app/"
-                target="_blank"
-                rel="noreferrer"
-              >
-                SponsorBlock
-              </a>{" "}
-              and DeArrow look up community data using a short hash prefix.
-              Disable both to stop these requests.
-            </small>
-            <label className="row">
-              Playback in feeds
-              <input
-                type="checkbox"
-                role="switch"
-                checked={previews}
-                onChange={(e) => {
-                  setPreviews(e.target.checked);
-                  store("previews", e.target.checked);
-                }}
-              />
-            </label>
-            <small>
-              Play muted videos on Home and in search results. Uses mobile data
-              and Wi-Fi.
-            </small>
-            {!guest && (
-              <>
-                <label className="row">
-                  Preview watch history
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    disabled={!previews}
-                    checked={previewHistory}
-                    onChange={(e) => {
-                      syncPreviews(e.target.checked);
-                      store("previewHistory", e.target.checked);
-                    }}
-                  />
-                </label>
-                <small>
-                  When enabled, Home and Search previews watched for 10 seconds
-                  are added to your YouTube history and can influence
-                  recommendations.
-                </small>
-              </>
-            )}
-            <label className="row">
-              Prepare playback
-              <input
-                type="checkbox"
-                role="switch"
-                checked={prepare}
-                onChange={(e) => {
-                  const enabled = e.target.checked;
-                  setPrepare(enabled);
-                  store("previews", previews);
-                  store("prepare", enabled);
-                  if (!enabled) clearPrepared();
-                }}
-              />
-            </label>
-            <small>
-              Prepare likely selections and buffer a visible Short and adjacent
-              Shorts when supported. Uses extra data. Skipped when the browser
-              signals Save-Data.
-            </small>
-            <label className="row">
-              Limit preload data
-              <input
-                type="checkbox"
-                role="switch"
-                disabled={!prepare}
-                checked={lookupOnly}
-                onChange={(e) => {
-                  limitData(e.target.checked);
-                  store("lookupOnly", e.target.checked);
-                }}
-              />
-            </label>
-            <small>
-              Prepare metadata only. On by default on Safari because it cannot
-              report cellular data or battery level. Feed previews have a
-              separate switch.
-            </small>
-            <details className="releaseStats">
-              <summary>Playback by release</summary>
-              <small>
-                Saved on this device for up to five versions. Close the player
-                to include a session.
-              </small>
-              {!releaseStats.length && (
-                <p>Open a video and return to the feed to see measurements.</p>
               )}
-              {releaseStats.map((r) => (
-                <section key={r.version}>
-                  <strong>
-                    v{r.version} · {r.plays} {r.plays === 1 ? "play" : "plays"}
-                  </strong>
-                  <dl>
-                    <dt>Average startup</dt>
-                    <dd>
-                      {r.plays ? Math.round(r.start / r.plays) + " ms" : "—"}
-                    </dd>
-                    <dt>Failed starts</dt>
-                    <dd>{r.failedStarts}</dd>
-                    <dt>CDN refusals (403)</dt>
-                    <dd>{r.denials}</dd>
-                    <dt>Successful retries</dt>
-                    <dd>
-                      {r.recoveries
-                        ? r.recovered +
-                          " / " +
-                          r.recoveries +
-                          " (" +
-                          Math.round((100 * r.recovered) / r.recoveries) +
-                          "%)"
-                        : "—"}
-                    </dd>
-                    {r.mounts > 0 && (
-                      <>
-                        <dt>Selection to player</dt>
-                        <dd>{Math.round(r.mount / r.mounts)} ms</dd>
-                        <dt>Stream recoveries</dt>
-                        <dd>{r.recoveries}</dd>
-                      </>
-                    )}
-                    {r.shorts > 0 && (
-                      <>
-                        <dt>Shorts startup</dt>
-                        <dd>{Math.round(r.shortStart / r.shorts)} ms</dd>
-                      </>
-                    )}
-                    <dt>Prepared streams</dt>
-                    <dd>
-                      {r.prepared} / {r.plays}
-                    </dd>
-                    <dt>Players reused</dt>
-                    <dd>
-                      {r.reused} / {r.plays}
-                    </dd>
-                    <dt>Buffering</dt>
-                    <dd>{(r.wait / 1000).toFixed(1)} s</dd>
-                    <dt>Waits per minute</dt>
-                    <dd>
-                      {r.seconds >= 10
-                        ? ((60 * r.stalls) / r.seconds).toFixed(1)
-                        : "—"}
-                    </dd>
-                    <dt>Frames dropped</dt>
-                    <dd>{r.frames ? r.dropped + " / " + r.frames : "—"}</dd>
-                    <dt>Request or stream failures</dt>
-                    <dd>{r.failures}</dd>
-                    <dt>Image cache hits</dt>
-                    <dd>
-                      {r.images
-                        ? Math.round((100 * r.hits) / r.images) + "%"
-                        : "—"}
-                    </dd>
-                  </dl>
-                </section>
-              ))}
-            </details>
-            <label className="row">
-              Share playback performance
-              <input
-                type="checkbox"
-                role="switch"
-                checked={sharing}
-                onChange={(e) => {
-                  try {
-                    setPerformanceSharing(e.target.checked);
-                    shareStats(sharesPerformance());
-                  } catch {
-                    notify("Couldn’t save this preference.");
-                  }
-                }}
-              />
-            </label>
-            <small>
-              Optional. Send rounded startup and buffering timings, stream
-              lookup, reuse, failure counts, CDN denials, recoveries and image
-              cache hit rate to this server’s logs when leaving a video. No
-              video or account identifiers.
-            </small>
-            <label className="row">
-              Share error reports
-              <input
-                type="checkbox"
-                role="switch"
-                checked={reporting}
-                onChange={(e) => {
-                  try {
-                    setReporting(e.target.checked);
-                    showReporting(reportingEnabled());
-                  } catch {
-                    notify("Couldn’t save this preference.");
-                  }
-                }}
-              />
-            </label>
-            <small>
-              Optional on this device. Send error codes, iTube version, app
-              mode, connection and playback state to this server’s logs. No
-              video IDs, links, messages or credentials. Unsent reports retry
-              for up to 24 hours. Turn off to delete pending reports and stop
-              sharing.
-            </small>
-            {unclaimed().length > 0 && (
-              <button
-                onClick={() => {
-                  if (
-                    !confirm(
-                      "Earlier versions saved local data across all accounts. Import searches, bookmarks, positions and preferences into this account? Only do this on your own device.",
+              {unclaimed().length > 0 && (
+                <button
+                  onClick={() => {
+                    if (
+                      !confirm(
+                        "Earlier versions saved local data across all accounts. Import searches, bookmarks, positions and preferences into this account? Only do this on your own device.",
+                      )
                     )
-                  )
-                    return;
-                  try {
-                    importPrevious();
-                    location.reload();
-                  } catch {
-                    notify("Storage full. Free space and retry import.");
-                  }
-                }}
-              >
-                Import pre-1.19 local data
-              </button>
-            )}
-            <button
-              onClick={async () => {
-                if (
-                  confirm(
-                    "Clear this profile’s preferences, saves, queue, cached feed, searches, resume positions and any unclaimed earlier data?",
-                  )
-                ) {
-                  const prefix = profilePrefix();
-                  for (const k of [
-                    ...unclaimed(),
-                    ...Object.keys(localStorage).filter(
-                      (k) =>
-                        k.startsWith(prefix) ||
-                        k === "itube:formatHealth" ||
-                        k === "itube:releaseStats" ||
-                        k.startsWith("itube:logo:"),
-                    ),
-                  ])
-                    localStorage.removeItem(k);
-                  setReporting(false);
-                  setPerformanceSharing(false);
-                  clearSnapshots();
-                  shareStats(false);
-                  showReporting(false);
-                  clearPrepared();
-                  clearLogos();
-                  clearThumbnails();
-                  clearPreviews();
-                  clearNavigation();
-                  hide([]);
-                  setQueue([]);
-                  bookmarks([]);
-                  await clearPublicImages();
-                  location.reload();
-                  configure(false);
-                }
-              }}
-            >
-              <Trash2 />
-              Clear local data
-            </button>
-            <button onClick={logout}>
-              <LogOut />
-              {guest
-                ? "Sign in to YouTube"
-                : "Sign out of YouTube on this device"}
-            </button>
-          </div>
-        </Sheet>
+                      return;
+                    try {
+                      importPrevious();
+                      location.reload();
+                    } catch {
+                      notify("Storage full. Free space and retry import.");
+                    }
+                  }}
+                >
+                  <FolderInput className="settingIcon" />
+                  Import pre-1.19 local data
+                </button>
+              )}
+            </>
+          }
+          pages={{
+            appearance: appearance.controls,
+            links: appearance.links,
+            feed: (
+              <>
+                <h3>Home</h3>
+                <section>
+                  {guest && (
+                    <>
+                      <label className="row">
+                        Personalize guest Home
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          defaultChecked={read("personalize", true)}
+                          onChange={(e) =>
+                            store("personalize", e.target.checked)
+                          }
+                        />
+                      </label>
+                      <small>
+                        Rank recommendations using follows, bookmarks and local
+                        history on the next refresh. When Home is empty, load a
+                        public channel from these choices.
+                      </small>
+                    </>
+                  )}
+                  <label className="row">
+                    Mobile Home layout
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={mobile}
+                      onChange={(e) => {
+                        setMobile(e.target.checked);
+                        store("mobileHome", e.target.checked);
+                        if (tab === "Home") feedScroller().scrollTo(0, 0);
+                      }}
+                    />
+                  </label>
+                  <small>
+                    Space out Shorts and repeated channels. Group mixes and live
+                    streams. Turn off to use YouTube’s order after refreshing.
+                  </small>
+                </section>
+                <h3>Video previews</h3>
+                <section>
+                  <label className="row">
+                    Playback in feeds
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={previews}
+                      onChange={(e) => {
+                        setPreviews(e.target.checked);
+                        store("previews", e.target.checked);
+                      }}
+                    />
+                  </label>
+                  <small>
+                    Play muted videos on Home and in search results. Uses mobile
+                    data and Wi-Fi.
+                  </small>
+                  {!guest && (
+                    <>
+                      <label className="row">
+                        Preview watch history
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          disabled={!previews}
+                          checked={previewHistory}
+                          onChange={(e) => {
+                            syncPreviews(e.target.checked);
+                            store("previewHistory", e.target.checked);
+                          }}
+                        />
+                      </label>
+                      <small>
+                        Add previews watched for 10 seconds to YouTube history.
+                        This can change your recommendations.
+                      </small>
+                    </>
+                  )}
+                </section>
+              </>
+            ),
+            playback: (
+              <>
+                <section>
+                  <label className="row">
+                    Double-tap seek
+                    <select
+                      value={seek}
+                      onChange={(e) => {
+                        steps(+e.target.value);
+                        store("seek", +e.target.value);
+                      }}
+                    >
+                      {[0, 5, 10, 15, 20, 30, 60].map((n) => (
+                        <option key={n} value={n}>
+                          {n ? n + " seconds" : "Off"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </section>
+                <h3>Preloading</h3>
+                <section>
+                  <label className="row">
+                    Prepare playback
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={prepare}
+                      onChange={(e) => {
+                        const enabled = e.target.checked;
+                        setPrepare(enabled);
+                        store("previews", previews);
+                        store("prepare", enabled);
+                        if (!enabled) clearPrepared();
+                      }}
+                    />
+                  </label>
+                  <small>
+                    Preload likely videos and nearby Shorts for a faster start.
+                    Uses extra data unless Data Saver is detected.
+                  </small>
+                  <label className="row">
+                    Limit preload data
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      disabled={!prepare}
+                      checked={lookupOnly}
+                      onChange={(e) => {
+                        limitData(e.target.checked);
+                        store("lookupOnly", e.target.checked);
+                      }}
+                    />
+                  </label>
+                  <small>
+                    Load only video details ahead of time. On by default in
+                    Safari. Feed previews are controlled separately.
+                  </small>
+                </section>
+              </>
+            ),
+            community: (
+              <>
+                <section>
+                  <label className="row">
+                    DeArrow
+                    <select
+                      value={branding}
+                      onChange={(e) => {
+                        brand(e.target.value as Branding);
+                        store("branding", e.target.value);
+                      }}
+                    >
+                      {["Off", "Titles", "Thumbnails", "Both"].map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <small>
+                    <a
+                      href="https://dearrow.ajay.app/"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      DeArrow
+                    </a>{" "}
+                    uses community alternatives when available. Thumbnail
+                    replacements send video IDs to its image service. Use ⋮ on a
+                    video to see the original.
+                  </small>
+                </section>
+                <section>
+                  <SkipPreferences />
+                  <small>
+                    <a
+                      href="https://sponsor.ajay.app/"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      SponsorBlock
+                    </a>{" "}
+                    and DeArrow look up community data using a short hash
+                    prefix. Disable both to stop these requests.
+                  </small>
+                </section>
+              </>
+            ),
+            privacy: (
+              <>
+                <h3>Optional reports</h3>
+                <section>
+                  <label className="row">
+                    Share playback performance
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={sharing}
+                      onChange={(e) => {
+                        try {
+                          setPerformanceSharing(e.target.checked);
+                          shareStats(sharesPerformance());
+                        } catch {
+                          notify("Couldn’t save this preference.");
+                        }
+                      }}
+                    />
+                  </label>
+                  <small>
+                    Optional. Send rounded startup and buffering timings, stream
+                    lookup, reuse, failure counts, CDN denials, recoveries and
+                    image cache hit rate to this server’s logs when leaving a
+                    video. No video or account identifiers.
+                  </small>
+                  <label className="row">
+                    Share error reports
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={reporting}
+                      onChange={(e) => {
+                        try {
+                          setReporting(e.target.checked);
+                          showReporting(reportingEnabled());
+                        } catch {
+                          notify("Couldn’t save this preference.");
+                        }
+                      }}
+                    />
+                  </label>
+                  <small>
+                    Optional on this device. Send error codes, iTube version,
+                    app mode, connection and playback state to this server’s
+                    logs. No video IDs, links, messages or credentials. Unsent
+                    reports retry for up to 24 hours. Turn off to delete pending
+                    reports and stop sharing.
+                  </small>
+                </section>
+                <h3>On this device</h3>
+                <section className="erase">
+                  <button
+                    onClick={async () => {
+                      if (
+                        confirm(
+                          "Clear this profile’s preferences, saves, queue, cached feed, searches, resume positions and any unclaimed earlier data?",
+                        )
+                      ) {
+                        const prefix = profilePrefix();
+                        for (const k of [
+                          ...unclaimed(),
+                          ...Object.keys(localStorage).filter(
+                            (k) =>
+                              k.startsWith(prefix) ||
+                              k === "itube:formatHealth" ||
+                              k === "itube:releaseStats" ||
+                              k.startsWith("itube:logo:"),
+                          ),
+                        ])
+                          localStorage.removeItem(k);
+                        setReporting(false);
+                        setPerformanceSharing(false);
+                        clearSnapshots();
+                        shareStats(false);
+                        showReporting(false);
+                        clearPrepared();
+                        clearLogos();
+                        clearThumbnails();
+                        clearPreviews();
+                        clearNavigation();
+                        hide([]);
+                        setQueue([]);
+                        bookmarks([]);
+                        await clearPublicImages();
+                        location.reload();
+                        configure(false);
+                      }
+                    }}
+                  >
+                    <Trash2 />
+                    Clear local data
+                  </button>
+                </section>
+              </>
+            ),
+            diagnostics: (
+              <>
+                <section>
+                  <details className="releaseStats">
+                    <summary>Playback by release</summary>
+                    <small>
+                      Saved on this device for up to five versions. Close the
+                      player to include a session.
+                    </small>
+                    {!releaseStats.length && (
+                      <p>
+                        Open a video and return to the feed to see measurements.
+                      </p>
+                    )}
+                    {releaseStats.map((r) => (
+                      <section key={r.version}>
+                        <strong>
+                          v{r.version} · {r.plays}{" "}
+                          {r.plays === 1 ? "play" : "plays"}
+                        </strong>
+                        <dl>
+                          <dt>Average startup</dt>
+                          <dd>
+                            {r.plays
+                              ? Math.round(r.start / r.plays) + " ms"
+                              : "—"}
+                          </dd>
+                          <dt>Failed starts</dt>
+                          <dd>{r.failedStarts}</dd>
+                          <dt>CDN refusals (403)</dt>
+                          <dd>{r.denials}</dd>
+                          <dt>Successful retries</dt>
+                          <dd>
+                            {r.recoveries
+                              ? r.recovered +
+                                " / " +
+                                r.recoveries +
+                                " (" +
+                                Math.round((100 * r.recovered) / r.recoveries) +
+                                "%)"
+                              : "—"}
+                          </dd>
+                          {r.mounts > 0 && (
+                            <>
+                              <dt>Selection to player</dt>
+                              <dd>{Math.round(r.mount / r.mounts)} ms</dd>
+                              <dt>Stream recoveries</dt>
+                              <dd>{r.recoveries}</dd>
+                            </>
+                          )}
+                          {r.shorts > 0 && (
+                            <>
+                              <dt>Shorts startup</dt>
+                              <dd>{Math.round(r.shortStart / r.shorts)} ms</dd>
+                            </>
+                          )}
+                          <dt>Prepared streams</dt>
+                          <dd>
+                            {r.prepared} / {r.plays}
+                          </dd>
+                          <dt>Players reused</dt>
+                          <dd>
+                            {r.reused} / {r.plays}
+                          </dd>
+                          <dt>Buffering</dt>
+                          <dd>{(r.wait / 1000).toFixed(1)} s</dd>
+                          <dt>Waits per minute</dt>
+                          <dd>
+                            {r.seconds >= 10
+                              ? ((60 * r.stalls) / r.seconds).toFixed(1)
+                              : "—"}
+                          </dd>
+                          <dt>Frames dropped</dt>
+                          <dd>
+                            {r.frames ? r.dropped + " / " + r.frames : "—"}
+                          </dd>
+                          <dt>Request or stream failures</dt>
+                          <dd>{r.failures}</dd>
+                          <dt>Image cache hits</dt>
+                          <dd>
+                            {r.images
+                              ? Math.round((100 * r.hits) / r.images) + "%"
+                              : "—"}
+                          </dd>
+                        </dl>
+                      </section>
+                    ))}
+                  </details>
+                </section>
+                {!guest && (
+                  <section>
+                    <CompareFeeds user={user} />
+                    <AccountCheck />
+                  </section>
+                )}
+              </>
+            ),
+          }}
+        />
       )}
       {updates.prompt && !video && !message && !settings && !menu && (
         <div className="toast updatePrompt">

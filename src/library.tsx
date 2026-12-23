@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-react";
 import { isGuest } from "./guest";
 import { profileKey } from "./profileStorage";
 import { reportError } from "./diagnostics";
@@ -287,10 +288,12 @@ export function Card({
   );
 }
 export function Sheet({
+  back,
   title,
   close,
   children,
 }: {
+  back?: () => void;
   title: string;
   close: () => void;
   children: ReactNode;
@@ -313,6 +316,11 @@ export function Sheet({
     >
       <div className="sheet">
         <header>
+          {back && (
+            <button aria-label="Back to settings" onClick={back}>
+              <ChevronLeft />
+            </button>
+          )}
           <strong tabIndex={-1} autoFocus>
             {title}
           </strong>
@@ -370,6 +378,7 @@ export function SkipPreferences() {
             Jump to highlight
             <input
               type="checkbox"
+              role="switch"
               checked={rules.highlight}
               onChange={(e) =>
                 setRules({ ...rules, highlight: e.target.checked })

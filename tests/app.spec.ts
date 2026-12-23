@@ -740,7 +740,9 @@ test("migrates the tab grant, restores after a cold open and clears on logout", 
   expect(lookups).toBe(1);
   expect(refreshes).toBe(1);
   await reopened.getByLabel("Settings").click();
+  await reopened.getByText("Privacy and storage", { exact: true }).click();
   await reopened.getByRole("switch", { name: "Share error reports" }).check();
+  await reopened.getByLabel("Back to settings").click();
   await reopened.getByText("Sign out of YouTube on this device").click();
   await expect(
     reopened.getByRole("button", { name: "Sign in", exact: true }),
@@ -2169,7 +2171,9 @@ test("a resumed feed can defer an update, then reload past the shell from Settin
 }) => {
   await fixture(page, "Off", false, "", false);
   await page.getByLabel("Settings").click();
-  await page.getByText("Check for updates", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "Check for updates", exact: true })
+    .click();
   await expect(page.getByText("Up to date", { exact: true })).toBeVisible();
   await page.getByLabel("Close", { exact: true }).click();
   await page.route("**/?check-update", (r) =>
@@ -2271,6 +2275,7 @@ test("error reports are opt-in, redact exceptions and stop immediately when disa
     );
   await trigger();
   await page.getByLabel("Settings").click();
+  await page.getByText("Privacy and storage", { exact: true }).click();
   const toggle = page.getByRole("switch", { name: "Share error reports" });
   await expect(toggle).not.toBeChecked();
   expect(reports).toEqual([]);
@@ -2294,6 +2299,7 @@ test("error reports are opt-in, redact exceptions and stop immediately when disa
     .toBeNull();
   await page.reload();
   await page.getByLabel("Settings").click();
+  await page.getByText("Privacy and storage", { exact: true }).click();
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await trigger();
@@ -2516,6 +2522,7 @@ for (const share of [false, true])
       });
       await fixture(page, "Off", false, "", false);
       await page.getByLabel("Settings").click();
+      await page.getByText("Privacy and storage", { exact: true }).click();
       const toggle = page.getByRole("switch", {
         name: "Share playback performance",
       });
@@ -2939,11 +2946,13 @@ test("feed playback toggle persists and comments suppress previews", async ({
   await page.getByLabel("Close", { exact: true }).click();
   await expect(clip).toBeVisible();
   await page.getByLabel("Settings").click();
+  await page.getByText("Feed and previews", { exact: true }).click();
   await expect(clip).toHaveCount(0);
   const toggle = page.getByRole("switch", { name: "Playback in feeds" });
   await toggle.uncheck();
   await page.reload();
   await page.getByLabel("Settings").click();
+  await page.getByText("Feed and previews", { exact: true }).click();
   await expect(toggle).not.toBeChecked();
   await page.getByLabel("Close", { exact: true }).click();
   await page.waitForTimeout(1100);
@@ -3346,6 +3355,7 @@ test("playback by release shows local frame and buffering totals alongside an ea
   await page.getByLabel("Minimize").click();
   await page.getByLabel("Close player").click();
   await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Diagnostics", { exact: true }).click();
   await page.getByText("Playback by release", { exact: true }).click();
   const totals = page.locator(".releaseStats");
   await expect(totals.locator("section").first()).toContainText(
@@ -3623,6 +3633,7 @@ test("Home comparison uses the same signed-in session and keeps results local", 
     });
   });
   await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Diagnostics", { exact: true }).click();
   await page.getByText("Compare Home feeds", { exact: true }).click();
   await expect(page.locator(".feedComparison")).toContainText("1 shared");
   await expect(page.locator(".feedComparison")).not.toContainText(
@@ -3636,6 +3647,7 @@ test("preview history requires opt-in and ten seconds without seeking", async ({
 }) => {
   const { stats, tick } = await fixture(page, "Off", false, "", false);
   await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Feed and previews", { exact: true }).click();
   const history = page.getByRole("switch", { name: "Preview watch history" });
   await expect(history).not.toBeChecked();
   await history.check();
@@ -3787,6 +3799,7 @@ for (const signedIn of [true, false])
       });
       const refresh = page.getByLabel("Refresh", { exact: true });
       await page.getByLabel("Settings", { exact: true }).click();
+      await page.getByText("Diagnostics", { exact: true }).click();
       await page.getByText("Compare Home feeds", { exact: true }).click();
       await expect(page.locator(".feedComparison")).toBeVisible();
       await page.getByLabel("Close", { exact: true }).click();
@@ -4173,6 +4186,7 @@ test("mobile Home balances shelves and creators and loads ahead without shifting
   ]);
   await page.evaluate(() => scrollTo(0, 0));
   await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Feed and previews", { exact: true }).click();
   await page.getByRole("switch", { name: "Mobile Home layout" }).uncheck();
   await expect(page.locator(".liveStrip")).toHaveCount(0);
   await expect(titles.nth(4)).toHaveText("A2");
@@ -5018,6 +5032,7 @@ test.describe("playback resilience", () => {
       });
       await fixture(page, "Off", false, "", false);
       await page.getByLabel("Settings").click();
+      await page.getByText("Privacy and storage", { exact: true }).click();
       const toggle = page.getByRole("switch", { name: "Share error reports" });
       await toggle.check();
       await page.evaluate(() =>
@@ -5868,6 +5883,7 @@ test("account checks reject logged-out success shells and ambiguous writes", asy
     return r.fallback();
   });
   await page.getByLabel("Settings").click();
+  await page.getByText("Diagnostics", { exact: true }).click();
   await page.getByText("Account diagnostics").click();
   await page.getByText("Check account features").click();
   await expect(page.getByText("Inbox unavailable")).toBeVisible();
@@ -6751,3 +6767,59 @@ for (const tab of ["Home", "Subscriptions"]) {
     },
   );
 }
+
+test("settings pages share a readable layout and restore navigation focus", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.getByLabel("Settings", { exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator(".build")).toContainText("iTube");
+  await expect(dialog.getByText("Clear local data")).toHaveCount(0);
+  for (const [width, scheme] of [
+    [390, "dark"],
+    [320, "light"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: scheme });
+    const check = async (id: string) => {
+      expect(
+        await dialog
+          .locator("header strong")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      if (process.env.SETTINGS_CAPTURE)
+        await page.screenshot({
+          path: "/tmp/prefs-" + width + "-" + id + ".png",
+        });
+    };
+    await check("main");
+    for (const id of [
+      "appearance",
+      "feed",
+      "playback",
+      "community",
+      "privacy",
+      "diagnostics",
+      "links",
+    ]) {
+      const entry = dialog.locator('[data-page="' + id + '"]');
+      await expect(entry).toHaveCSS("font-size", "16px");
+      await entry.click();
+      if (id === "privacy")
+        await expect(dialog.getByText("Clear local data")).toBeVisible();
+      if (id === "community")
+        await dialog
+          .getByLabel("SponsorBlock", { exact: true })
+          .selectOption("Auto");
+      await check(id);
+      await dialog.getByLabel("Back to settings").click();
+      await expect(entry).toBeFocused();
+    }
+  }
+  await dialog.getByLabel("Close", { exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+});
