@@ -7325,6 +7325,7 @@ test.describe("fullscreen touch", () => {
       async ({ page }) => {
         async function tap(button: import("@playwright/test").Locator) {
           if (nativeClick) return button.tap();
+          await button.tap({ trial: true });
           await button.evaluate((el) => {
             const r = el.getBoundingClientRect();
             const point = {
