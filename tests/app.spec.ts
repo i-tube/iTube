@@ -8052,3 +8052,296 @@ test("personal tools · undo removes saved sponsor time and disabling tracking p
   await page.getByLabel("Close player").click();
   expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBeNull();
 });
+
+test.describe("release 128", () => {
+  const p = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  const v = {
+    id: "abcdefghijk",
+    title: "Ocean sunset",
+    channel: "",
+    by: "Blue",
+    duration: "10:00",
+    progress: 0,
+    stats: "",
+  };
+  const button = (page: Page, name: string) =>
+    page.getByRole("button", { name, exact: true });
+  async function privacy(page: Page) {
+    await button(page, "Settings").click();
+    await page.getByText("Privacy and storage", { exact: true }).click();
+    await expect(button(page, "Export backup")).toBeVisible();
+  }
+  test("backup exports only the active library and restores after confirmation", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      ({ p, v }) => {
+        localStorage.setItem(
+          p + "saved",
+          JSON.stringify([{ ...v, avatar: "private", tracking: "token" }]),
+        );
+        localStorage.setItem(
+          p + "moments",
+          JSON.stringify([{ video: v, time: 9, note: "keep this" }]),
+        );
+        localStorage.setItem(p + "reportErrors", "true");
+        localStorage.setItem("itube:profile:guest:moments", '["unrelated"]');
+      },
+      { p, v },
+    );
+    await privacy(page);
+    const dl = page.waitForEvent("download");
+    await button(page, "Export backup").click();
+    const stream = await (await dl).createReadStream();
+    let raw = "";
+    for await (const chunk of stream) raw += chunk;
+    expect(raw).not.toMatch(
+      /dummy|token|unrelated|reportErrors|private|00000000/,
+    );
+    expect(JSON.parse(raw).data.saved).toEqual([v]);
+    await page.evaluate((p) => localStorage.removeItem(p + "moments"), p);
+    const upload = (s: string) =>
+      page.locator("input[type=file]").setInputFiles({
+        name: "backup.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(s),
+      });
+    await upload('{"format":"iTube-1","data":{"reportErrors":true}}');
+    await expect(page.getByRole("alert")).toContainText("No changes");
+    await upload(raw);
+    await expect(button(page, "Replace and reload")).toBeVisible();
+    expect(
+      await page.evaluate((p) => localStorage.getItem(p + "moments"), p),
+    ).toBeNull();
+    await Promise.all([
+      page.waitForEvent("load"),
+      button(page, "Replace and reload").click(),
+    ]);
+    expect(
+      await page.evaluate((p) => localStorage.getItem(p + "moments"), p),
+    ).toContain("keep this");
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem("itube:profile:guest:moments"),
+      ),
+    ).toContain("unrelated");
+  });
+  test("library scopes local notes without sending queries to YouTube", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      ({ p, v }) => {
+        localStorage.setItem(
+          p + "moments",
+          JSON.stringify([{ video: v, time: 33, note: "private marker" }]),
+        );
+        localStorage.setItem(p + "saved", JSON.stringify([v]));
+      },
+      { p, v },
+    );
+    const queries: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("relay")) queries.push(r.postData() || "");
+    });
+    await button(page, "Search").click();
+    await button(page, "Search library").click();
+    const sheet = page.getByRole("dialog", { name: "Search library" });
+    await sheet.getByRole("searchbox").fill("marker blue");
+    await expect(
+      sheet.getByText("private marker", { exact: false }).first(),
+    ).toBeVisible();
+    await button(page, "Saved").click();
+    await expect(sheet).toContainText("No matches");
+    await button(page, "Moments").click();
+    await sheet.locator(".smartEntry").click();
+    const video = page.locator(".watch video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await video.dispatchEvent("loadedmetadata");
+    await expect(video).toHaveAttribute("data-time", "33");
+    expect(queries.join("")).not.toContain("marker");
+  });
+  test("optional shelves share the subscription query and respect mutes", async ({
+    page,
+  }) => {
+    const { stats } = await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      (p) =>
+        localStorage.setItem(
+          p + "subscriptions",
+          JSON.stringify({ Blue: { name: "Blue", favorite: true } }),
+        ),
+      p,
+    );
+    const before = stats.feed;
+    await button(page, "Settings").click();
+    await page.getByText("Feed and previews", { exact: true }).click();
+    for (const name of ["Favorite channels", "Recent uploads", "Watch later"])
+      await page.getByRole("switch", { name, exact: true }).check();
+    await button(page, "Close").click();
+    for (const name of ["Favorite channels", "Recent uploads", "Watch later"])
+      await expect(page.getByRole("region", { name })).toContainText(
+        "Ocean sunset",
+      );
+    expect(stats.feed - before).toBe(2);
+    await page.getByLabel("Video options", { exact: true }).first().click();
+    await page.getByText("Mute channel in feeds").click();
+    await expect(
+      page.getByRole("region", { name: "Favorite channels" }),
+    ).toHaveCount(0);
+  });
+  test("speed presets track content length without overriding manual playback", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    await button(page, "Playback settings").click();
+    await page.getByText("Automatic speeds").click();
+    await page.getByLabel("Videos under 30 min").selectOption("1.25");
+    await page.getByLabel("Videos 30 min or longer").selectOption("1.5");
+    const el = page.locator(".watch video");
+    await expect(el).toHaveJSProperty("playbackRate", 1.25);
+    await el.evaluate((v) => {
+      Object.defineProperty(v, "duration", { value: 2000 });
+      v.dispatchEvent(new Event("durationchange"));
+    });
+    await expect(el).toHaveJSProperty("playbackRate", 1.5);
+    await page.locator(".speedControls button").last().click();
+    await page.getByLabel("Videos 30 min or longer").selectOption("1");
+    await expect(el).toHaveJSProperty("playbackRate", 2);
+  });
+  test("played Shorts yield to fresh entries without changing the initial back boundary", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      (p) =>
+        localStorage.setItem(
+          p + "recentShorts",
+          JSON.stringify(["abcdefghijk"]),
+        ),
+      p,
+    );
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("reel_watch_sequence")
+        ? r.fulfill({
+            json: {
+              entries: ["abcdefghijk", "12345678901"].map((videoId) => ({
+                command: { reelWatchEndpoint: { videoId } },
+              })),
+            },
+          })
+        : r.fallback(),
+    );
+    await button(page, "Watch Shorts").click();
+    await expect(page.locator(".watch video")).toHaveAttribute(
+      "data-stream",
+      /googlevideo/,
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (p) => JSON.parse(localStorage.getItem(p + "recentShorts")!)[0],
+          p,
+        ),
+      )
+      .toBe("12345678901");
+  });
+});
+test("release 128 · WebKit probe warms once and never during Battery saver", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "vendor", {
+      value: "Apple Computer, Inc.",
+    });
+    const m = HTMLMediaElement.prototype;
+    let calls = 0;
+    Object.defineProperty(window, "formatChecks", { get: () => calls });
+    Object.defineProperty(m, "canPlayType", {
+      configurable: true,
+      get: () => (t: string) => {
+        if (t === "application/vnd.apple.mpegurl") calls++;
+        return "probably";
+      },
+      set: () => {},
+    });
+  });
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:economy",
+      "true",
+    ),
+  );
+  await page.reload();
+  await expect(page.locator("article")).toHaveCount(2);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as any).formatChecks)).toBe(0);
+  await page.evaluate(() =>
+    localStorage.removeItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:economy",
+    ),
+  );
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).formatChecks))
+    .toBe(1);
+  await page.getByText("Ocean sunset").click();
+  await expect(page.locator(".watch video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+  expect(await page.evaluate(() => (window as any).formatChecks)).toBe(1);
+});
+test("release 128 · silence needs an audible signal, restores normal rate and releases analysis", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "vendor", { value: "Google Inc." });
+    const w = window as any;
+    w.peak = 0;
+    w.stopped = false;
+    const v = document.querySelector(".watch video")!;
+    Object.defineProperty(v, "readyState", { value: 4 });
+    const track = {
+      stop: () => {
+        w.stopped = true;
+      },
+      readyState: "live",
+    };
+    Object.defineProperty(HTMLMediaElement.prototype, "captureStream", {
+      value: () => ({
+        getAudioTracks: () => [track],
+        getTracks: () => [track],
+      }),
+    });
+    w.MediaStream = class {};
+    w.AudioContext = class {
+      state = "running";
+      createAnalyser() {
+        return { getFloatTimeDomainData: (x: Float32Array) => x.fill(w.peak) };
+      }
+      createMediaStreamSource() {
+        return { connect() {} };
+      }
+      async resume() {}
+      async close() {}
+    };
+  });
+  await page.getByLabel("Playback settings").click();
+  const toggle = page.getByRole("switch", { name: "Skip silence" });
+  await toggle.check();
+  const v = page.locator(".watch video");
+  await page.waitForTimeout(500);
+  await expect(v).toHaveJSProperty("playbackRate", 1);
+  await page.evaluate(() => ((window as any).peak = 0.5));
+  await page.waitForTimeout(160);
+  await page.evaluate(() => ((window as any).peak = 0));
+  await expect(v).toHaveJSProperty("playbackRate", 3);
+  await page.evaluate(() => ((window as any).peak = 0.3));
+  await expect(v).toHaveJSProperty("playbackRate", 1);
+  await toggle.uncheck();
+  expect(await page.evaluate(() => (window as any).stopped)).toBeTruthy();
+});

@@ -269,3 +269,45 @@ test("cached guest launch paints a bounded preview while the relay is pending", 
     clip.title,
   );
 });
+test("release 128 · guest shelves and search stay isolated from the signed-in library", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    ({ guest, channel, clip, prefix }) => {
+      localStorage.setItem(guest + "following", JSON.stringify([channel]));
+      localStorage.setItem(guest + "saved", JSON.stringify([clip]));
+      localStorage.setItem(
+        guest + "homeSections",
+        JSON.stringify(["Favorite channels", "Watch later"]),
+      );
+      localStorage.setItem(
+        prefix + "moments",
+        JSON.stringify([{ video: clip, note: "Never show this", time: 33 }]),
+      );
+    },
+    { guest, channel, clip, prefix },
+  );
+  await page.route("https://**/*", (r) => r.abort());
+  await page.route("**/relay", (r) => {
+    const { url, headers, body } = r.request().postDataJSON();
+    expect(headers.authorization).toBeFalsy();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    if (!url.includes("/browse")) return r.fulfill({ json: {} });
+    expect(JSON.parse(body).browseId).not.toMatch(
+      /FEsubscriptions|VLWL|FEhistory/,
+    );
+    return r.fulfill({ json: { contents: [card(clip.id, clip.title, id)] } });
+  });
+  await page.goto("/");
+  for (const name of ["Followed channels", "Saved videos"])
+    await expect(page.getByRole("region", { name })).toContainText(clip.title);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("button", { name: "Search library" }).click();
+  const sheet = page.getByRole("dialog", { name: "Search library" });
+  await expect(sheet).toContainText(clip.title);
+  await expect(sheet).not.toContainText("Never show this");
+  await expect(sheet).not.toContainText("Include recent YouTube library");
+});

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useQuiet } from "./quiet";
 import { read, store } from "./library";
 
 type Rates = Record<string, number>;
@@ -11,9 +12,33 @@ function saved(channel: string) {
 export function useSpeed(
   media: RefObject<HTMLMediaElement | null>,
   channel: string,
+  short: boolean,
+  live: boolean,
+  duration: string,
+  canAnalyze: boolean,
 ) {
+  const [presets, update] = useState(() =>
+    read("speedPresets", { regular: 1, long: 1, short: 1 }),
+  );
+  const [seconds, setSeconds] = useState(() =>
+    /^\d+(:\d+){1,2}$/.test(duration)
+      ? duration.split(":").reduce((a, b) => a * 60 + Number(b), 0)
+      : 0,
+  );
+  useLayoutEffect(() => {
+    const v = media.current!;
+    const measure = () => {
+      if (Number.isFinite(v.duration) && v.duration > 0) setSeconds(v.duration);
+    };
+    measure();
+    v.addEventListener("durationchange", measure);
+    return () => v.removeEventListener("durationchange", measure);
+  }, [media]);
+  const kind = short ? "short" : seconds >= 1800 ? "long" : "regular";
+  const preset = live ? 1 : presets[kind];
+  const quiet = useQuiet(media, canAnalyze && !live && !short);
   const key = /^UC[\w-]{22}$/.test(channel) ? channel : "";
-  const [value, set] = useState(() => saved(key) ?? 1);
+  const [value, set] = useState(() => saved(key) ?? preset);
   const [remember, enable] = useState(() => saved(key) !== undefined);
   const manual = useRef(false);
   const speed = useRef(value);
@@ -22,12 +47,12 @@ export function useSpeed(
     const rate = saved(key);
     enable(rate !== undefined);
     if (!manual.current) {
-      speed.current = rate ?? 1;
+      speed.current = rate ?? preset;
       set(speed.current);
       media.current!.defaultPlaybackRate = media.current!.playbackRate =
         speed.current;
     }
-  }, [key, media]);
+  }, [key, media, preset]);
   function persist(rate?: number) {
     if (!key) return;
     const values = read<Rates>("channelSpeeds", {});
@@ -87,6 +112,33 @@ export function useSpeed(
             />
           </label>
         )}
+        <details className="presetOptions">
+          <summary>Automatic speeds</summary>
+          {(["regular", "long", "short"] as const).map((k, i) => (
+            <label className="row" key={k}>
+              {["Videos under 30 min", "Videos 30 min or longer", "Shorts"][i]}
+              <select
+                value={presets[k]}
+                onChange={(e) => {
+                  const next = { ...presets, [k]: Number(e.target.value) };
+                  update(next);
+                  store("speedPresets", next);
+                }}
+              >
+                {[0.5, 0.75, 1, 1.1, 1.25, 1.5, 1.75, 2].map((n) => (
+                  <option key={n} value={n}>
+                    {n}×
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <small>
+            Manual and remembered channel speeds take priority. Live streams
+            ignore presets.
+          </small>
+        </details>
+        {quiet}
       </section>
     ),
   };

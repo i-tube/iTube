@@ -2,6 +2,7 @@ import { Constants } from "youtubei.js/web";
 import { imageStats } from "./imageStats";
 import type { Video } from "./browser";
 
+export const shortOwners = new Map<string, Pick<Video, "channel" | "by">>();
 export const shortTitles = new Map<string, string>();
 export type Logo = string | string[];
 type Entry = { url: Logo; expires: number; by?: string; inferred?: boolean };
@@ -140,9 +141,20 @@ export function clearLogos() {
   generation++;
   known.clear();
   shortTitles.clear();
+  shortOwners.clear();
   pending.clear();
 }
-export function rememberTitle(id: string, title: string) {
+export function rememberTitle(
+  id: string,
+  title: string,
+  channel?: string,
+  by?: string,
+) {
+  if (channel || by) {
+    if (shortOwners.size >= 100)
+      shortOwners.delete(shortOwners.keys().next().value!);
+    shortOwners.set(id, { channel: channel || "", by: by || "" });
+  }
   if (shortTitles.size >= 100)
     shortTitles.delete(shortTitles.keys().next().value!);
   shortTitles.set(id, title);
@@ -206,7 +218,7 @@ async function lookup(
         const title =
           text?.simpleText ||
           text?.runs?.map((t: { text: string }) => t.text).join("");
-        if (v.short && title) rememberTitle(v.id, title);
+
         const owner =
           row.videoMetadataRenderer?.owner?.videoOwnerRenderer ?? {};
         const images = owner?.thumbnail?.thumbnails;
@@ -217,7 +229,7 @@ async function lookup(
                 (images.find((i) => i.width >= 80) || images.at(-1))?.url,
               )
             : undefined);
-        if (!preview && !src) continue;
+        if (!preview && !src && !v.short) continue;
         const channel =
           owner.subscribeButton?.subscribeButtonRenderer?.channelId ||
           owner.navigationEndpoint?.browseEndpoint?.browseId ||
@@ -226,6 +238,7 @@ async function lookup(
           owner.title?.simpleText ||
           owner.title?.runs?.map((t: { text: string }) => t.text).join("") ||
           v.by;
+        if (v.short && title) rememberTitle(v.id, title, channel, by);
         if (preview && (title || by))
           preview.update({
             ...v,

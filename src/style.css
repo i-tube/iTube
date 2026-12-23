@@ -4369,3 +4369,9 @@ nav:has(button:nth-child(4):last-child) {
 .loopRange {padding:8px 4px;}
 .loopRange small {margin-bottom:6px;}
 .timing .timeDisplay {flex:none;font-variant-numeric:tabular-nums;}
+
+.presetOptions summary {padding: 14px 0; font-weight: 600; cursor: pointer;}
+.presetOptions select {font:inherit; padding: 8px; border-radius: 12px; color: var(--fg); background: var(--soft); border:0;}
+.speedControls small {display:block; text-align:left; color:var(--dim);line-height:1.35;}
+.personalChips.libraryScopes {flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none;}
+.libraryScopes button {flex:none;}
