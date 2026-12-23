@@ -1,3 +1,5 @@
+import { historyPlayer } from "./history-player.mjs";
+const prepareHistory = historyPlayer();
 import { validReport } from "./reports.mjs";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
@@ -301,6 +303,13 @@ async function relay(req, res) {
       else return reject();
       body = JSON.stringify({ context, playlistId: id, actions: [action] });
     }
+  }
+  if (
+    u.pathname === "/youtubei/v1/player" &&
+    /^Bearer \S+$/i.test(headers.authorization || "")
+  ) {
+    body = await prepareHistory(body);
+    if (res.destroyed) return;
   }
   const upstream = new Headers({
     "accept-language": "en-US",

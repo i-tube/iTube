@@ -5,6 +5,8 @@
 ## Serving the app
 Build the Dockerfile and serve its port 8080 behind HTTPS. For local development use Node 24, `npm ci` and `npm run dev` on localhost:8080. The relay has no built-in access control. On a public deployment, anyone can use the permitted YouTube endpoints through your IP address. Rate-limit requests at the ingress and use a trusted TLS provider. Never log request bodies or cache relay traffic. The server sees tokens in transit. It stores no user state.
 
+For signed TV history lookups missing a player build timestamp, the relay reads the public YouTube homepage without cookies, authorization or a video ID. Each process caches just the numeric timestamp for one hour. If refresh fails, it keeps the last value and waits at least a minute to retry. Without a cached value the original request still goes through.
+
 The production build precompresses text files with Brotli and gzip. Hashed bundles are immutable for one year. The HTML shell revalidates using an ETag. Icons and the web manifest have shorter lifetimes. Keep the CDN configured to respect origin headers, bypass /relay and preserve OAuth responses without transformations. A TLS-terminating CDN can see the relay traffic.
 
 iTube keeps the YouTube grant on this device across launches. A non-exportable Web Crypto key and the encrypted grant live in IndexedDB. Code running on the app origin can still use the key. If durable storage is unavailable, the app warns you and uses tab storage. Clearing website data, storage eviction or Google revocation can require another sign-in. Settings → Sign out clears the local grant without revoking it at Google.
