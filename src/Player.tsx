@@ -305,10 +305,16 @@ export function Player({
       show("Playback");
   });
   const wantsPlayback = listening || (locked && !item.short);
+  const lockWindow = useRef(0);
+  const lockSession = useRef<{ type: string; state?: string } | undefined>(
+    undefined,
+  );
   useLayoutEffect(() => {
     if (!wantsPlayback) return;
     const session = (
-      navigator as Navigator & { audioSession?: { type: string } }
+      navigator as Navigator & {
+        audioSession?: { type: string; state?: string };
+      }
     ).audioSession;
     if (!session) return;
     const before = session.type;
@@ -317,12 +323,15 @@ export function Player({
     } catch {
       return;
     }
+    if (!listening) lockSession.current = session;
     return () => {
+      lockWindow.current = 0;
+      lockSession.current = undefined;
       try {
         session.type = before;
       } catch {}
     };
-  }, [wantsPlayback]);
+  }, [wantsPlayback, listening]);
   const [sync, historyStatus] = useState("Waiting for 10 seconds of playback");
   const [stats, report] = useState({
     buffer: 0,
@@ -871,6 +880,8 @@ export function Player({
       metrics.stopWaiting();
     });
     on("pause", () => {
+      const deadline = lockWindow.current;
+      lockWindow.current = 0;
       if (!video.error) cancelRemote();
       if (!video.error) cancelReplacement();
       waiting = false;
@@ -883,6 +894,37 @@ export function Player({
       pause(true);
       say("");
       savePosition(true);
+      // iOS may pause audible inline video as the screen locks. Only try
+      // once, on that transition, without changing the source or position.
+      const now = Date.now();
+      if (
+        deadline &&
+        now <= deadline &&
+        document.hidden &&
+        video.paused &&
+        lockSession.current?.type === "playback" &&
+        lockSession.current.state !== "interrupted" &&
+        !video.ended &&
+        !video.error &&
+        !video.muted &&
+        video.volume > 0 &&
+        !refreshing &&
+        !failed &&
+        (!sleepDeadline.current ||
+          sleepDeadline.current < 0 ||
+          sleepDeadline.current > now)
+      ) {
+        const request = ++playRequest.current;
+        void video.play().catch((error: Error) => {
+          if (
+            alive &&
+            request === playRequest.current &&
+            video.paused &&
+            error.name !== "AbortError"
+          )
+            reportError("lock_resume", video, true, engine);
+        });
+      }
     });
     on("ended", () => {
       cancelReplacement();
@@ -945,11 +987,13 @@ export function Player({
     }
     remote.current = {
       pause() {
+        lockWindow.current = 0;
         cancelRemote();
         wasPaused = true;
         video.pause();
       },
       play() {
+        lockWindow.current = 0;
         cancelRemote();
         wasPaused = false;
         const before = video.currentTime;
@@ -1152,10 +1196,38 @@ export function Player({
     connection?.addEventListener("change", networkChanged, options);
     document.addEventListener(
       "visibilitychange",
-      () => (document.hidden ? background() : foreground()),
+      () => {
+        if (!document.hidden) {
+          lockWindow.current = 0;
+          foreground();
+          return;
+        }
+        if (
+          !suspended &&
+          lockSession.current &&
+          lockSession.current.state !== "interrupted" &&
+          started &&
+          !wasPaused &&
+          !video.paused &&
+          !video.ended &&
+          !video.seeking &&
+          !waiting &&
+          !video.muted &&
+          video.volume > 0
+        )
+          lockWindow.current = Date.now() + 850;
+        background();
+      },
       options,
     );
-    window.addEventListener("pagehide", background, options);
+    window.addEventListener(
+      "pagehide",
+      () => {
+        lockWindow.current = 0;
+        background();
+      },
+      options,
+    );
     window.addEventListener("pageshow", foreground, options);
     if (document.hidden) background();
     // A media clock can stop without a waiting or error event.
@@ -1375,6 +1447,7 @@ export function Player({
     return () => {
       savePosition(true);
       alive = false;
+      lockWindow.current = 0;
       clearTimeout(delayed);
       cancelReplacement();
       metrics.sampleFrames(screen.current!);
@@ -1601,6 +1674,7 @@ export function Player({
       const ms = sleep - Date.now();
       remaining(Math.max(0, Math.ceil(ms / 60000)));
       if (ms <= 0) {
+        lockWindow.current = 0;
         el.pause();
         setSleep(0);
       }
@@ -1672,6 +1746,7 @@ export function Player({
     again((n) => n + 1);
   }
   function toggle() {
+    lockWindow.current = 0;
     const el = media.current!;
     const request = ++playRequest.current;
     if (item.short) flashIcon({ playing: el.paused, at: performance.now() });

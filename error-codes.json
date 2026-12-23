@@ -22,6 +22,7 @@
   "media": "Media element error",
   "hls": "Fatal HLS error",
   "timeout": "Playback watchdog expired",
+  "lock_resume": "Browser declined automatic background video continuation",
   "remote_play": "System Play failed or needed a fresh stream",
   "remote_stall": "Playback did not advance after system Play",
   "remote_denied": "Browser declined system Play",
