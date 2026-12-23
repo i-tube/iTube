@@ -29,6 +29,7 @@ export function useGestures(
   minimize: () => void,
   expand: () => void,
   close: () => void,
+  pauseIntentionally: (video: HTMLMediaElement) => void,
   notify: (s: string) => void,
   more: () => void,
   firstShort: boolean,
@@ -44,6 +45,7 @@ export function useGestures(
     minimize,
     expand,
     close,
+    pauseIntentionally,
     notify,
     more,
     firstShort,
@@ -53,6 +55,7 @@ export function useGestures(
     minimize,
     expand,
     close,
+    pauseIntentionally,
     notify,
     more,
     firstShort,
@@ -519,7 +522,7 @@ export function useGestures(
                 delta < innerHeight * 0.35 &&
                 delta / elapsed > 0.8))
           ) {
-            video.pause();
+            callbacks.current.pauseIntentionally(video);
             if (reduced) {
               callbacks.current.close();
               return;

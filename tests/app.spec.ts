@@ -7131,6 +7131,15 @@ for (const scenario of [
   "playing",
   "aborted",
   "before hide",
+  "early user",
+  "early remote",
+  "early stale",
+  "early disabled",
+  "early interrupted",
+  "early sleep",
+  "early denied",
+  "early muted",
+  "early opt out",
   "opt out",
   "relaunch",
   "denied",
@@ -7150,7 +7159,7 @@ for (const scenario of [
       return r.fulfill({ status: 204 });
     });
     await page.addInitScript((scenario) => {
-      if (scenario !== "opt out")
+      if (!scenario.endsWith("opt out"))
         localStorage.setItem("itube:reportErrors", "true");
       Object.defineProperty(navigator, "audioSession", {
         value: { type: "auto", state: "active" },
@@ -7162,7 +7171,7 @@ for (const scenario of [
           },
         },
       });
-      if (scenario === "disabled")
+      if (scenario.endsWith("disabled"))
         localStorage.setItem(
           "itube:profile:00000000-0000-4000-8000-000000000001:lockPlayback",
           "false",
@@ -7171,6 +7180,11 @@ for (const scenario of [
     const ids = lookups(page);
     const { tick } = await fixture(page, "Off");
     await tick(37);
+    if (scenario === "early sleep") {
+      await page.getByLabel("Playback settings").click();
+      await page.getByLabel("Sleep timer").selectOption("15");
+      await page.getByLabel("Close", { exact: true }).click();
+    }
     const count = ids.length;
     const calls = await page
       .locator(".watch video")
@@ -7178,11 +7192,11 @@ for (const scenario of [
         let attempts = 0,
           paused = scenario === "already paused";
         Object.defineProperty(v, "paused", { get: () => paused });
-        v.muted = scenario === "muted";
+        v.muted = scenario.endsWith("muted");
         v.play = async () => {
           attempts++;
           if (scenario === "aborted") throw new DOMException("", "AbortError");
-          if (scenario === "denied")
+          if (scenario.endsWith("denied"))
             throw new DOMException("", "NotAllowedError");
           paused = false;
           v.dispatchEvent(new Event("playing"));
@@ -7191,7 +7205,28 @@ for (const scenario of [
           paused = true;
           v.dispatchEvent(new Event("pause"));
         };
-        if (scenario === "before hide") v.pause();
+        if (scenario === "early user") {
+          const button = document.querySelector<HTMLButtonElement>(
+            '.watch button[aria-label="Pause"]',
+          );
+          if (!button) throw new Error("Missing video pause button");
+          button.click();
+        } else if (scenario === "early sleep") {
+          const now = Date.now();
+          Date.now = () => now + 960000;
+          // Expire the real sleep timer immediately before the lock.
+          document.dispatchEvent(new Event("visibilitychange"));
+          if (!paused) throw new Error("Sleep timer did not pause playback");
+        } else if (scenario === "early remote")
+          Reflect.get(window, "remotepause")();
+        else if (scenario === "before hide" || scenario.startsWith("early "))
+          v.pause();
+        if (scenario === "early interrupted")
+          Reflect.get(navigator, "audioSession").state = "interrupted";
+        if (scenario === "early stale") {
+          const now = Date.now();
+          Date.now = () => now + 1100;
+        }
         Object.defineProperty(document, "hidden", {
           value: true,
           configurable: true,
@@ -7206,7 +7241,8 @@ for (const scenario of [
           Date.now = () => now + 3000;
         }
         if (scenario === "remote pause") Reflect.get(window, "remotepause")();
-        else v.pause();
+        else if (scenario !== "before hide" && !scenario.startsWith("early "))
+          v.pause();
         await Promise.resolve();
         const first = attempts;
         v.pause();
@@ -7214,6 +7250,9 @@ for (const scenario of [
       }, scenario);
     const expected = [
       "playing",
+      "before hide",
+      "early denied",
+      "early opt out",
       "denied",
       "aborted",
       "relaunch",
@@ -7228,7 +7267,7 @@ for (const scenario of [
       localStorage.getItem("itube:pendingError:background"),
     );
     expect(reports).toEqual([]);
-    if (scenario === "opt out") {
+    if (scenario.endsWith("opt out")) {
       expect(draft).toBeNull();
       return;
     }
@@ -7251,9 +7290,27 @@ for (const scenario of [
       "already paused": "paused",
       muted: "silent",
       "before hide": "pause_before_hide",
+      "early user": "paused",
+      "early remote": "paused",
+      "early stale": "paused",
+      "early muted": "paused",
+      "early interrupted": "interrupted",
+      "early disabled": "disabled",
+      "early sleep": "paused",
+      "early denied": "denied",
       relaunch: "attempt",
     };
     expect(reports[0]).toContain(marker[scenario] ?? scenario);
+    if (scenario === "before hide")
+      expect(reports[0].slice(0, 7)).toEqual([
+        "pause_before_hide",
+        "hidden",
+        "active",
+        "armed",
+        "attempt",
+        "playing",
+        "resolved",
+      ]);
     if (scenario !== "relaunch")
       expect(reports[0].at(-1)).toBe("returned_paused");
   });
