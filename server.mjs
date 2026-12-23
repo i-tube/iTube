@@ -112,6 +112,7 @@ const allowed = new Map([
   ["/youtubei/v1/player", "POST"],
   ["/youtubei/v1/search", "POST"],
   ["/youtubei/v1/next", "POST"],
+  ["/youtubei/v1/live_chat/get_live_chat", "POST"],
 
   ["/youtubei/v1/get_transcript", "POST"],
   ["/api/stats/playback", "GET"],

@@ -112,14 +112,12 @@ export async function personalize(
     store("guestCursor", cursor + 1);
     const result = await browse(user, "Channel", id).catch(() => undefined);
     if (!current() || !result?.items.length) return;
-    page.items = result.items
-      .slice(0, 24)
-      .map((v) => ({
-        ...v,
-        channel: v.channel || id,
-        by: v.by || result.channelInfo?.name || "",
-        avatar: v.avatar || result.channelInfo?.picture,
-      }));
+    page.items = result.items.slice(0, 24).map((v) => ({
+      ...v,
+      channel: v.channel || id,
+      by: v.by || result.channelInfo?.name || "",
+      avatar: v.avatar || result.channelInfo?.picture,
+    }));
     page.layout = page.items.map((v) =>
       v.short ? { kind: "shorts", ids: [v.id] } : { kind: "video", id: v.id },
     );
@@ -150,6 +148,7 @@ export async function personalize(
   page.items.sort((a, b) => compare(a.id, b.id));
 }
 const preferences = [
+  "appearance",
   "mobileHome",
   "seek",
   "autoplay",

@@ -2554,6 +2554,9 @@ for (const share of [false, true])
           consent: true,
           version: expect.any(String),
           code: "performance",
+          denials: 0,
+          recoveries: 0,
+          recovered: 0,
           failures: 0,
           reused: false,
           imageHitPercent: reports[0].imageHitPercent,
@@ -4364,7 +4367,13 @@ test("channel header, featured feed, remote tab and local sections", async ({
           c4TabbedHeaderRenderer: {
             title: title("Blue Channel"),
             subscriberCountText: title("10K subscribers"),
-            banner: { thumbnails: [{ url: "https://yt3.ggpht.com/banner" }] },
+            videosCountText: title("137 videos"),
+            banner: {
+              thumbnails: [
+                { url: "https://yt3.ggpht.com/tiny", width: 64 },
+                { url: "https://yt3.ggpht.com/banner", width: 1080 },
+              ],
+            },
           },
         },
         metadata: {
@@ -4415,6 +4424,7 @@ test("channel header, featured feed, remote tab and local sections", async ({
   await page.getByLabel("Search YouTube").press("Enter");
   await page.getByRole("button", { name: /Blue Channel/ }).click();
   await expect(page.locator(".channelHero")).toContainText("@blue");
+  await expect(page.locator(".channelHero")).toContainText("137 videos");
   await expect(page.locator(".channelTrailer")).toContainText(
     "Featured upload",
   );
@@ -5686,6 +5696,19 @@ test("subscription strip filters live channels and continue watching resumes", a
     .getByRole("button", { name: "Subscriptions", exact: true })
     .click();
   await expect(page.locator(".sourceStrip b")).toHaveText("LIVE");
+  await page.getByText("Organize channels").click();
+  await page.getByLabel("Manage channel").selectOption("Blue");
+  await page.getByLabel("Favorite", { exact: true }).check();
+  await page.getByLabel("Group", { exact: true }).fill("Science");
+  const filter = page.getByLabel("Upload filter");
+  for (const name of ["favorites", "group:Science", "unread"]) {
+    await filter.selectOption(name);
+    await expect(page.locator("article .caption")).toHaveText(["Blue upload"]);
+  }
+  await page.getByText("Mark 1 read").click();
+  await expect(page.locator("article .caption")).toHaveCount(0);
+  await filter.selectOption("");
+
   await page
     .locator(".sourceStrip")
     .getByText("Green", { exact: true })
@@ -6354,4 +6377,159 @@ test("expired stream on foreground refreshes once at the saved second", async ({
   await video.dispatchEvent("loadedmetadata");
   await expect(video).toHaveJSProperty("currentTime", 64);
   expect(requests).toBe(2);
+});
+
+test("shared launch asks before playing and honors the timestamp", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.goto(
+    "/?text=" + encodeURIComponent("Watch https://youtu.be/abcdefghijk?t=42"),
+  );
+  const play = page.getByText("Play shared video");
+  await expect(play).toBeVisible();
+  expect(new URL(page.url()).search).toBe("");
+  await expect(page.locator(".watch video")).toHaveCount(0);
+  await play.click();
+  const video = page.locator(".watch video");
+  await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+  await video.dispatchEvent("loadedmetadata");
+  await expect(video).toHaveJSProperty("currentTime", 42);
+});
+
+test("shortcut links validate the host and appearance persists", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await page.evaluate(
+    () => (location.hash = "share=https://example.com/watch?v=abcdefghijk"),
+  );
+  await page.getByLabel("Settings").click();
+  await page.getByText("Appearance and gestures").click();
+  await page.getByLabel("Compact feed").check();
+  await page.getByLabel("Show History before Shorts").check();
+  await page.getByLabel("Theme", { exact: true }).selectOption("light");
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/denseFeed/);
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
+  await expect(page.locator("nav button").nth(1)).toHaveAttribute(
+    "aria-label",
+    "History",
+  );
+  await page.evaluate(
+    () =>
+      (location.hash =
+        "share=" +
+        encodeURIComponent("https://youtube.com/shorts/abcdefghijk")),
+  );
+  await expect(page.getByText("Play shared Short")).toBeVisible();
+});
+
+test("live DVR and chat only start on request and upcoming cards export reminders", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  let calls = 0;
+  const start = Math.floor(Date.now() / 1000) + 3600;
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (
+      url.includes("/browse") &&
+      JSON.parse(body).browseId === "FEsubscriptions"
+    )
+      return r.fulfill({
+        json: {
+          contents: [
+            {
+              videoRenderer: {
+                title: { simpleText: "Studio now" },
+                videoId: "abcdefghijk",
+                lengthText: { simpleText: "LIVE" },
+              },
+            },
+            {
+              videoRenderer: {
+                title: { simpleText: "Studio soon" },
+                videoId: "00000000000",
+                upcomingEventData: { startTime: String(start) },
+              },
+            },
+          ],
+        },
+      });
+    if (
+      url.includes("/next") &&
+      JSON.parse(body).context?.client?.clientName === "WEB"
+    )
+      return r.fulfill({
+        json: {
+          liveChatRenderer: {
+            continuations: [
+              { reloadContinuationData: { continuation: "next" } },
+            ],
+          },
+        },
+      });
+    if (url.includes("/live_chat/get_live_chat")) {
+      calls++;
+      return r.fulfill({
+        json: {
+          continuationContents: {
+            liveChatContinuation: {
+              actions: [
+                {
+                  addChatItemAction: {
+                    item: {
+                      liveChatTextMessageRenderer: {
+                        id: "a",
+                        authorName: { simpleText: "Blue" },
+                        message: { runs: [{ text: "Studio message" }] },
+                      },
+                    },
+                  },
+                },
+              ],
+              continuations: [
+                {
+                  timedContinuationData: {
+                    continuation: "again",
+                    timeoutMs: 10000,
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+    }
+    return r.fallback();
+  });
+  await page
+    .getByRole("button", { name: "Subscriptions", exact: true })
+    .click();
+  const file = page.waitForEvent("download");
+  await page.getByText(/Add reminder/).click();
+  const download = await file;
+  const data = await (
+    await import("node:fs/promises")
+  ).readFile(await download.path(), "utf8");
+  expect(data).toContain("TRIGGER:-PT10M");
+  expect(data).toContain("SUMMARY:Studio soon");
+  await page.getByText("Studio now").click();
+  const video = page.locator(".watch video");
+  await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+  await expect(page.getByLabel("Live DVR")).toHaveCount(0);
+  await video.evaluate(
+    (v) =>
+      Object.defineProperty(v, "seekable", {
+        value: { length: 1, start: () => 30, end: () => 180 },
+      }) && true,
+  );
+  await expect(page.getByLabel("Live DVR")).toHaveAttribute("min", "30");
+  await page.getByText("Go live", { exact: true }).click();
+  await expect(video).toHaveJSProperty("currentTime", 179.75);
+  expect(calls).toBe(0);
+  await page.getByRole("button", { name: "Live chat" }).click();
+  await expect(page.getByText(/Studio message/)).toBeVisible();
+  expect(calls).toBe(1);
 });

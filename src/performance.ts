@@ -61,6 +61,7 @@ export class PlaybackMetrics {
   }
   recoveries = 0;
   failures = 0;
+  startError = false;
   mounted() {
     this.mountMs ??= Math.max(
       0,
@@ -113,29 +114,39 @@ export class PlaybackMetrics {
     if (this.done) return;
     this.done = true;
     this.stopWaiting();
-    if (this.firstPlay !== undefined || this.failures)
+    if (this.firstPlay !== undefined || this.startError)
       record(this, this.baseline);
     if (
       !this.optedIn ||
       !sharesPerformance() ||
       performance.now() - lastReport < 30000 ||
-      this.firstPlay === undefined ||
-      this.apiMs === undefined
+      (this.firstPlay === undefined && !this.startError)
     )
       return;
     lastReport = performance.now();
     const { hits, images } = imageCounts(this.baseline);
     const body = {
-      failures: Math.min(999, this.failures),
+      denials: Math.min(999, this.denials),
+      recoveries: Math.min(999, this.recoveries),
+      recovered: Math.min(999, this.recovered),
+      failures: Math.min(999, Math.max(Number(this.startError), this.failures)),
       imageHitPercent: images ? Math.round((100 * hits) / images) : null,
       reused: !!this.reused,
       consent: true,
       version,
       code: "performance",
       prepared: this.prepared,
-      timing: this.firstFrame === undefined ? "playing" : "frame",
-      startMs: bucket(this.firstFrame ?? this.firstPlay),
-      apiMs: bucket(this.apiMs),
+      timing:
+        this.firstPlay === undefined
+          ? "failed"
+          : this.firstFrame === undefined
+            ? "playing"
+            : "frame",
+      startMs:
+        this.firstPlay === undefined
+          ? null
+          : bucket(this.firstFrame ?? this.firstPlay),
+      apiMs: this.apiMs === undefined ? null : bucket(this.apiMs),
       stalls: Math.min(this.stalls, 999),
       waitMs: bucket(this.totalWait),
       stallsPerMinute:

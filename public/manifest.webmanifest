@@ -4,6 +4,7 @@
   "display": "standalone",
   "scope": "/",
   "start_url": "/",
+  "share_target": {"action": "/", "method": "GET", "params": {"url":"share","text":"text"}},
   "background_color": "#101012",
   "theme_color": "#101012",
   "icons": [

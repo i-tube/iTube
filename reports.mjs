@@ -24,6 +24,22 @@ function validPerformance(data) {
     "stallsPerMinute",
   ];
   const count = (n) => Number.isInteger(n) && n >= 0 && n <= 999;
+  const extended = Object.hasOwn(data, "denials");
+  if (extended) {
+    keys.push("denials", "recoveries", "recovered");
+    if (
+      ![data.denials, data.recoveries, data.recovered, data.failures].every(
+        count,
+      ) ||
+      data.recovered > data.recoveries
+    )
+      return false;
+  }
+  const failed =
+    extended &&
+    data.timing === "failed" &&
+    data.failures > 0 &&
+    data.startMs === null;
   // Accept summaries from older tabs during a rolling update.
   if (Object.hasOwn(data, "failures")) {
     keys.push("failures", "imageHitPercent", "reused");
@@ -41,8 +57,12 @@ function validPerformance(data) {
     Object.keys(data).length === keys.length &&
     keys.every((k) => Object.hasOwn(data, k)) &&
     typeof data.prepared === "boolean" &&
-    ["playing", "frame"].includes(data.timing) &&
-    [data.startMs, data.apiMs, data.waitMs].every(
+    (failed || ["playing", "frame"].includes(data.timing)) &&
+    [
+      failed ? 0 : data.startMs,
+      extended && data.apiMs === null ? 0 : data.apiMs,
+      data.waitMs,
+    ].every(
       (n) => Number.isInteger(n) && n >= 0 && n <= 600000 && n % 100 === 0,
     ) &&
     count(data.stalls) &&

@@ -15,6 +15,7 @@ export type Video = {
   channel: string;
   avatar?: Logo;
   live?: boolean;
+  upcoming?: number;
   short?: boolean;
 };
 export type Client = Innertube;
@@ -71,7 +72,7 @@ export async function connect(guest = false) {
         guest &&
         (headers.authorization ||
           (/\/youtubei\/v1\//.test(url.pathname) &&
-            !/^\/youtubei\/v1\/(browse|search|player|next|get_transcript|reel\/reel_watch_sequence)$/.test(
+            !/^\/youtubei\/v1\/(browse|search|player|next|get_transcript|reel\/reel_watch_sequence|live_chat\/get_live_chat)$/.test(
               url.pathname,
             )) ||
           url.pathname.startsWith("/api/stats/") ||
@@ -345,9 +346,14 @@ export function videos(data: unknown, layout?: HomeRow[]) {
       .filter((p: string) => p && !/^[•·]$/.test(p))
       .join(" · ");
     const badge = label(field(v, "thumbnailBadgeViewModel")?.text);
+    const scheduled = Number(field(v, "upcomingEventData")?.startTime) * 1000;
     out.set(id, {
       id,
       title,
+      upcoming:
+        scheduled > Date.now() && scheduled < 8640000000000000
+          ? scheduled
+          : undefined,
       short,
       by,
       stats,
@@ -367,7 +373,10 @@ export function videos(data: unknown, layout?: HomeRow[]) {
         avatar(field(v, "authorThumbnail")),
       live:
         field(v, "thumbnailOverlayTimeStatusRenderer")?.style === "LIVE" ||
-        duration === "LIVE",
+        duration === "LIVE" ||
+        badge === "LIVE" ||
+        field(v, "metadataBadgeRenderer")?.style ===
+          "BADGE_STYLE_TYPE_LIVE_NOW",
       progress: Number(field(v, "percentDurationWatched") || 0),
     });
     const entry =
@@ -429,6 +438,7 @@ type ChannelInfo = {
   name: string;
   picture?: string;
   banner?: string;
+  uploads?: string;
   description: string;
   subscribers: string;
   params: Record<string, string>;
@@ -465,9 +475,18 @@ function channelInfo(data: any, id: string): ChannelInfo {
     /\/(@[^/?#]+)/,
   )?.[1];
   const banner = field(header, "banner");
+  const images = banner?.thumbnails || field(banner, "sources");
+  const metadataParts: string[] = (
+    field(header, "contentMetadataViewModel")?.metadataRows || []
+  ).flatMap((row: any) =>
+    (row.metadataParts || []).map((part: any) => label(part.text)),
+  );
   return {
     featured: trailer?.videoId,
-    handle,
+    handle: handle || metadataParts.find((p) => p.startsWith("@")),
+    uploads:
+      label(field(header, "videosCountText")) ||
+      metadataParts.find((p) => /videos?\b/i.test(p)),
     name:
       label(header?.title) ||
       (typeof metadata?.title === "string" ? metadata.title : ""),
@@ -475,8 +494,17 @@ function channelInfo(data: any, id: string): ChannelInfo {
       avatar(metadata?.avatar) ||
       avatar(header?.avatar) ||
       avatar(field(header, "avatarViewModel")),
-    banner: avatar(banner?.imageBannerViewModel?.image || banner),
-    subscribers: label(field(header, "subscriberCountText")),
+    banner:
+      (Array.isArray(images)
+        ? [...images]
+            .sort((a, b) => b.width - a.width)
+            .map((i) => imageUrl(i.url))
+            .find(Boolean)
+        : undefined) || avatar(banner),
+    subscribers:
+      label(field(header, "subscriberCountText")) ||
+      metadataParts.find((p) => /subscribers?/i.test(p)) ||
+      "",
     description:
       typeof metadata?.description === "string"
         ? metadata.description.slice(0, 600)
@@ -814,6 +842,7 @@ export async function direct(yt: Client, id: string) {
     .at(-1);
   return {
     url,
+    live: !!info.basic_info.is_live,
     channel: info.basic_info.channel_id,
     file,
     language,
