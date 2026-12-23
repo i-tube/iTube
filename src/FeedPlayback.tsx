@@ -1,3 +1,4 @@
+import { supportsMedia } from "./directMedia";
 import {
   feedScroller,
   approach,
@@ -317,7 +318,7 @@ export function FeedPlayback({
           video.addEventListener("volumechange", attach, { signal });
           attach();
         }
-      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      } else if (supportsMedia(video)) {
         audio.native(video, signal);
         video.src = url;
       } else {

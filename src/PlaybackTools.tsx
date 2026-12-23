@@ -1,0 +1,177 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { clock, type Chapter } from "./chapters";
+import { recordViewing } from "./Personal";
+type Media = RefObject<HTMLMediaElement | null>;
+type Range = { a: number; b?: number };
+export function usePlaybackTools(
+  media: Media,
+  by: string,
+  live: boolean,
+  chapters: Chapter[],
+  retry: number,
+) {
+  const [loop, set] = useState<Range>();
+  const channel = useRef(by);
+  channel.current = by;
+  const [error, warn] = useState("");
+  const saved = useRef(0);
+  function skipped(seconds: number) {
+    saved.current = seconds;
+    recordViewing("", 0, seconds);
+  }
+  function undo() {
+    if (saved.current) recordViewing("", 0, -saved.current);
+    saved.current = 0;
+  }
+  useEffect(() => {
+    const el = media.current!;
+    let prev = el.currentTime,
+      total = 0;
+    function flush() {
+      if (total > 0) {
+        recordViewing(channel.current, total, 0);
+        total = 0;
+      }
+    }
+    function baseline() {
+      prev = el.currentTime;
+    }
+    function count() {
+      const dt = el.currentTime - prev;
+      baseline();
+      if (el.seeking || el.paused || dt <= 0 || dt > 3 || el.playbackRate <= 0)
+        return;
+      total += dt / el.playbackRate;
+      if (total >= 20) flush();
+    }
+    const controller = new AbortController();
+    const opts = { signal: controller.signal };
+    for (const event of ["seeking", "seeked", "playing", "emptied"])
+      el.addEventListener(event, baseline, opts);
+    el.addEventListener("timeupdate", count, opts);
+    for (const event of ["pause", "ended"])
+      el.addEventListener(event, flush, opts);
+    window.addEventListener("pagehide", flush, opts);
+    document.addEventListener("visibilitychange", flush, opts);
+    return () => {
+      controller.abort();
+      flush();
+    };
+  }, [media, retry]);
+  useEffect(() => {
+    if (!loop?.b || live) return;
+    const el = media.current!,
+      { a, b } = loop;
+    let timer = 0;
+    function check() {
+      clearTimeout(timer);
+      if (
+        el.paused ||
+        el.seeking ||
+        el.ended ||
+        !b ||
+        !Number.isFinite(el.duration)
+      )
+        return;
+      if (el.currentTime >= b) {
+        el.currentTime = a;
+        return;
+      }
+      const ms = (1000 * (b - el.currentTime)) / el.playbackRate;
+      if (ms > 0 && ms < 1500)
+        timer = window.setTimeout(check, Math.max(20, ms));
+    }
+    const controller = new AbortController();
+    for (const event of [
+      "playing",
+      "pause",
+      "timeupdate",
+      "seeked",
+      "ratechange",
+    ])
+      el.addEventListener(event, check, { signal: controller.signal });
+    check();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [media, retry, loop, live]);
+  function repeatEnd() {
+    if (!loop?.b || live) return false;
+    const el = media.current!;
+    el.currentTime = loop.a;
+    void el.play().catch(() => set(undefined));
+    return true;
+  }
+  const current = () => media.current!;
+  function repeatChapter() {
+    const el = current(),
+      t = el.currentTime;
+    const chapter = chapters.filter((c) => c.time <= t).at(-1);
+    const a = chapter?.time ?? 0,
+      b = chapters.find((c) => c.time > t)?.time ?? el.duration;
+    if (!Number.isFinite(b) || b <= a)
+      return warn("Wait for the duration to load.");
+    warn("");
+    set({ a, b });
+    el.currentTime = a;
+  }
+  return {
+    skipped,
+    undo,
+    repeatEnd,
+    controls: (
+      <div className="loopRange">
+        {loop && (
+          <small>
+            From {clock(loop.a)}{" "}
+            {loop.b !== undefined
+              ? "to " + clock(loop.b)
+              : "· Seek ahead to set the end"}
+          </small>
+        )}
+        <div className="personalChips">
+          {!loop ? (
+            <button
+              onClick={() => {
+                warn("");
+                set({ a: current().currentTime });
+              }}
+            >
+              Set start A
+            </button>
+          ) : (
+            !loop.b && (
+              <button
+                onClick={() => {
+                  const b = current().currentTime;
+                  if (b - loop.a < 1)
+                    return warn("Choose an end at least one second later.");
+                  warn("");
+                  set({ ...loop, b });
+                  current().currentTime = loop.a;
+                }}
+              >
+                Set end B
+              </button>
+            )
+          )}
+          {!!chapters.length && (
+            <button onClick={repeatChapter}>Repeat chapter</button>
+          )}
+          {loop && (
+            <button
+              onClick={() => {
+                set(undefined);
+                warn("");
+              }}
+            >
+              {loop.b ? "Stop loop" : "Cancel"}
+            </button>
+          )}
+        </div>
+        {error && <small role="alert">{error}</small>}
+      </div>
+    ),
+  };
+}

@@ -2,8 +2,8 @@ apiVersion: v2
 name: itube
 description: Self-hosted iTube web app and same-origin relay
 type: application
-version: 1.26.0
-appVersion: "1.26.0"
+version: 1.27.0
+appVersion: "1.27.0"
 home: https://i-tube.github.io/
 icon: https://i-tube.github.io/icon.png
 sources:

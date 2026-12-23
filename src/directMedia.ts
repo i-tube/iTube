@@ -31,13 +31,27 @@ export function cdnUrl(value?: string) {
   }
 }
 
+// WebKit can synchronously probe the decoder on every canPlayType call.
+// Cache the exact MIME and codec string, never a URL or the media element.
+const support = new Map<string, CanPlayTypeResult>();
+export function supportsMedia(
+  probe: HTMLMediaElement,
+  type = "application/vnd.apple.mpegurl",
+) {
+  const known = support.get(type);
+  if (known !== undefined) return known;
+  const result = probe.canPlayType(type);
+  if (support.size >= 128) support.delete(support.keys().next().value!);
+  support.set(type, result);
+  return result;
+}
 export function selectFile(
   formats: Format[],
   manifest?: string,
   channel?: string,
 ) {
   const probe = document.createElement("video");
-  const hls = probe.canPlayType("application/vnd.apple.mpegurl");
+  const hls = supportsMedia(probe);
   // Chromium can answer "maybe" yet fail to demux YouTube HLS. Keep
   // Apple's native path for Safari, Home Screen and embedded WebKit.
   const scores = health();
@@ -49,7 +63,7 @@ export function selectFile(
           "webkitSetPresentationMode" in probe)));
   if (native && formatScore("Native HLS", scores) >= 0) return;
   const playable = formats.filter(
-    (f) => cdnUrl(f.url) && probe.canPlayType(f.mime_type),
+    (f) => cdnUrl(f.url) && supportsMedia(probe, f.mime_type),
   );
   const audio = playable
     .filter((f) => f.has_audio && !f.has_video)
@@ -77,7 +91,7 @@ export function selectFile(
   // On WebKitGTK/WPE without native HLS, WebM can begin playing
   // progressively where the MP4 pipeline waits for most of a Short.
   const preferWebM =
-    !hls && probe.canPlayType('video/webm; codecs="vp9"') === "probably";
+    !hls && supportsMedia(probe, 'video/webm; codecs="vp9"') === "probably";
   const candidates = playable
     .filter(
       (f) =>

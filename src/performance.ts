@@ -28,6 +28,13 @@ export class PlaybackMetrics {
   firstFrame?: number;
   firstPlay?: number;
   apiMs?: number;
+  streamReadyMs?: number;
+  resolved() {
+    this.streamReadyMs ??= Math.max(
+      0,
+      Math.round(performance.now() - this.selectedAt),
+    );
+  }
   detailsMs?: number;
   prepared = false;
   reused?: "preview" | "short";
@@ -185,6 +192,10 @@ function empty() {
     shortStart: 0,
     videoFrames: 0,
     videoFrameMs: 0,
+    slow: 0,
+    measured: 0,
+    streamMs: 0,
+    renderMs: 0,
     shortFrames: 0,
     shortFrameMs: 0,
     start: 0,
@@ -215,6 +226,10 @@ export function releases(): ReturnType<typeof empty>[] {
         shortStart: 0,
         videoFrames: 0,
         videoFrameMs: 0,
+        slow: 0,
+        measured: 0,
+        streamMs: 0,
+        renderMs: 0,
         shortFrames: 0,
         shortFrameMs: 0,
         ...r,
@@ -251,6 +266,12 @@ function record(m: PlaybackMetrics, base: typeof imageStats) {
     }
     // Keep actual compositor callbacks separate from playing-event estimates.
     if (m.firstFrame !== undefined) {
+      if (m.streamReadyMs !== undefined) {
+        row.measured++;
+        row.streamMs += m.streamReadyMs;
+        row.renderMs += Math.max(0, m.firstFrame - m.streamReadyMs);
+        if (m.firstFrame >= 2000) row.slow++;
+      }
       if (m.short) {
         row.shortFrames++;
         row.shortFrameMs += m.firstFrame;

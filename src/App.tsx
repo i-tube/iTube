@@ -69,6 +69,12 @@ import { clearThumbnails } from "./thumbnails";
 import { useUpdates } from "./updates";
 import { SettingsSheet } from "./SettingsSheet";
 import { snapshot, saveSnapshot, clearSnapshots } from "./session";
+import {
+  PersonalLibrary,
+  FilterOptions,
+  localFilters,
+  allowed,
+} from "./Personal";
 import { usePasteVideo } from "./PasteVideo";
 import { Queue } from "./Queue";
 import { LockPlayback, incoming, useAppearance } from "./Preferences";
@@ -185,7 +191,9 @@ function ContinueWatching({ history = [] }: { history?: Video[] }) {
 }
 function Profile({
   open,
+  start,
 }: {
+  start: (rows: Video[]) => void;
   open: (tab: string, arg?: string, title?: string, selection?: string) => void;
 }) {
   const { user, saved } = useContext(Context);
@@ -280,6 +288,9 @@ function Profile({
             <ChevronRight />
           </button>
         ))}
+      {section !== "YouTube" && (
+        <PersonalLibrary history={history} start={start} />
+      )}
       {section !== "YouTube" && !!saved.length && (
         <>
           <h2>Recently saved</h2>
@@ -309,6 +320,7 @@ function Feed({
   previews,
   mobile,
   hidden,
+  rulesLocal,
   rename,
   startList,
   covered,
@@ -319,6 +331,7 @@ function Feed({
   open: (tab: string, arg?: string, title?: string, selection?: string) => void;
   saved: Video[];
   hidden: Set<string>;
+  rulesLocal: ReturnType<typeof localFilters>;
   rename: (name: string) => void;
   startList: (items: Video[]) => void;
   previews: boolean;
@@ -750,14 +763,18 @@ function Feed({
       </section>
     );
   }
-  if (tab === "You") return <Profile open={open} />;
-  const raw = localHistory
+  if (tab === "You") return <Profile open={open} start={startList} />;
+  const sourceRows = localHistory
     ? read<Video[]>("history", [])
     : local
       ? saved
       : subs?.filtered ||
         page?.items ||
         (tab === "Home" ? snapshot("home") : []);
+  const raw =
+    tab === "Home" || tab === "Subscriptions"
+      ? sourceRows.filter((v) => allowed(v, rulesLocal))
+      : sourceRows;
   const explore =
     guest && home && !page?.layout?.length && !busy && !error && !!page;
   const items =
@@ -1080,6 +1097,9 @@ function Feed({
             <Card video={list.find((v) => v.id === info.featured)!} />
           </section>
         )}
+      {sourceRows.length > 0 && !raw.length && (
+        <p className="empty">All loaded videos hidden by your feed filters.</p>
+      )}
       <div className="grid" aria-busy={busy}>
         {onlyShorts && (
           <Shorts
@@ -1121,6 +1141,7 @@ function Feed({
         !explore &&
         !error &&
         !links?.length &&
+        !(sourceRows.length && !raw.length) &&
         !structured?.length &&
         !list.length &&
         !onlyShorts &&
@@ -1175,6 +1196,12 @@ export function App({
   const [inbox, setInbox] = useState(false);
   const [removed, revision] = useState(0);
   const [link, setLink] = useState<{ v: Video; at: number }>();
+  const [rulesLocal, setLocal] = useState(localFilters);
+  function changeLocal(next: typeof rulesLocal) {
+    setLocal(next);
+    store("localFilters", next);
+  }
+  const [economy, savePower] = useState(() => read("economy", false));
   const [dismissed, hide] = useState(() => snapshot("dismissed"));
   const hidden = new Set(
     dismissed.filter(([, until]) => until > Date.now()).map(([key]) => key),
@@ -1381,10 +1408,9 @@ export function App({
   }
   const [queueOpen, showQueue] = useState(false);
   const releaseStats = settings ? releases() : [];
-  const pasteReplay = useRef(0);
+  const replayRevision = useRef(0);
   const paste = usePasteVideo(
     (v, time) => {
-      if (video?.id === v.id) pasteReplay.current++;
       play(v, undefined, time);
     },
     (items) => {
@@ -1411,8 +1437,11 @@ export function App({
     unobstructed && !message && tab === "Home" && !route.selection,
   );
   const inline =
-    previews && unobstructed && (tab === "Home" || (tab === "Search" && !!arg));
-  useFeedPreparation(prepare && unobstructed, inline);
+    !economy &&
+    previews &&
+    unobstructed &&
+    (tab === "Home" || (tab === "Search" && !!arg));
+  useFeedPreparation(!economy && prepare && unobstructed, inline);
   function updateQueue(list: Video[]) {
     if (!list.length) cycle(false);
     setQueue(list);
@@ -1482,6 +1511,7 @@ export function App({
     showVideo(v, time);
   }
   function showVideo(v: Video, time?: number) {
+    if (video?.id === v.id && time !== undefined) replayRevision.current++;
     if (!guest) markRead([v.id]);
     previewTime.current = time;
     if (video?.id !== v.id) setListenNext(false);
@@ -1748,6 +1778,7 @@ export function App({
               user={user}
               saved={saved}
               hidden={hidden}
+              rulesLocal={rulesLocal}
               covered={full}
               previews={inline}
               mobile={mobile}
@@ -1791,10 +1822,11 @@ export function App({
       )}
       {video && (
         <Player
-          key={video.id + ":" + pasteReplay.current}
+          key={video.id + ":" + replayRevision.current}
           sleep={sleep}
           setSleep={setSleep}
           locked={locked}
+          economy={economy}
           lockPlayback={lockPlayback}
           startListening={listenNext}
           queued={upNext[0]}
@@ -1898,6 +1930,24 @@ export function App({
       {menu && (
         <Sheet title="Video options" close={close}>
           <div className="list">
+            {sourceId(menu) &&
+              !rulesLocal.muted.some((c) => c.id === sourceId(menu)) && (
+                <button
+                  onClick={() => {
+                    changeLocal({
+                      ...rulesLocal,
+                      muted: [
+                        ...rulesLocal.muted,
+                        { id: sourceId(menu), name: menu.by || menu.channel },
+                      ],
+                    });
+                    close();
+                    notify("Muted on Home and Subscriptions");
+                  }}
+                >
+                  Mute channel in feeds
+                </button>
+              )}
             {tab === "Home" && (
               <button
                 onClick={() => {
@@ -2210,6 +2260,7 @@ export function App({
                     streams. Turn off to use YouTube’s order after refreshing.
                   </small>
                 </section>
+                <FilterOptions value={rulesLocal} change={changeLocal} />
                 <h3>Video previews</h3>
                 <section>
                   <label className="row">
@@ -2277,6 +2328,24 @@ export function App({
                 </section>
                 <h3>Preloading</h3>
                 <section>
+                  <label className="row">
+                    Battery saver
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={economy}
+                      onChange={(e) => {
+                        savePower(e.target.checked);
+                        store("economy", e.target.checked);
+                        clearPrepared();
+                        window.dispatchEvent(new Event("itube-power"));
+                      }}
+                    />
+                  </label>
+                  <small>
+                    Pause feed previews, speculative playback requests and
+                    ambient lighting. Your other settings stay saved.
+                  </small>
                   <label className="row">
                     Prepare playback
                     <input
@@ -2501,6 +2570,18 @@ export function App({
                               <dd>
                                 {Math.round(r.shortFrameMs / r.shortFrames)} ms
                                 · {r.shortFrames}×
+                              </dd>
+                            </>
+                          )}
+                          {r.measured > 0 && (
+                            <>
+                              <dt>Selection to stream URL</dt>
+                              <dd>{Math.round(r.streamMs / r.measured)} ms</dd>
+                              <dt>URL to first frame</dt>
+                              <dd>{Math.round(r.renderMs / r.measured)} ms</dd>
+                              <dt>Starts taking 2s or more</dt>
+                              <dd>
+                                {r.slow} / {r.measured}
                               </dd>
                             </>
                           )}

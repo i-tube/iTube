@@ -25,6 +25,22 @@ After signing in, use the import prompt or **Settings → Import guest data**. M
 5. Swipe up for the next Short and down to revisit clips back to the one you opened. Tap to pause. The upper-left arrow returns to the feed from any Short.
 6. Swipe down on the video or tap the down arrow to keep watching in the mini-player. Tap the gear for playback speed, sponsor settings and local diagnostics. The player sends watch progress after ten seconds, periodically and on pause. If the signed-in TV lookup returns incomplete tracking details or a bad request, iTube can try a signed-in visionOS metadata lookup. Repeated failures slow down retries for that video. iTube continues saving your local position and uses the latest position when sync resumes. Playback streams remain anonymous. Account actions depend on YouTube accepting the session.
 
+### Personal tools
+
+These preferences, notes and viewing totals stay in this browser’s local storage, separately for guest mode and each iTube profile. They are readable on this device. Clearing local data or [WebKit storage eviction](https://webkit.org/blog/14403/updates-to-storage-policy/) can remove them.
+
+- **Settings → Feed and previews → Home and subscriptions** hides videos at least 90% watched and filters titles by case-insensitive phrases. Choose **Mute channel in feeds** from a video menu. Remove a phrase or unmute a channel in the same settings. Matching uses the title and channel information supplied in the feed. Search and channel pages remain available.
+- **Playback settings → Save moment** fixes the timestamp when you open the note editor. Add an optional private note and save. **You → Moments** reopens the video there. Saving the same second again updates its note.
+- **You → Smart playlists** builds lists when opened. Unfinished combines recent history with local resume points. Unwatched and Favorites use subscription uploads, with favorites from **Subscriptions → Organize channels**. Guests see followed channels from public Home pages instead. Load more to include older uploads. Play all and Shuffle use the currently loaded matches. These lists exclude live streams, upcoming videos and Shorts.
+- **You → Viewing statistics** shows seven days of watch time, top channels and estimated time saved by SponsorBlock. It counts player progress at the effective speed, excludes feed previews and subtracts undone skips. Gaps in browser playback events can cause undercounting. Tracking starts on by default and stores up to 30 active days of local totals, with up to 40 channel names per day. You can turn it off and clear totals independently. This adds no server reporting.
+
+### Playback and comments
+
+- Tap the elapsed time in a regular video to switch to time remaining at the current speed. Open playback settings to repeat the current chapter, or choose **Set start A**, seek at least a second forward and choose **Set end B**. **Stop loop** returns to normal playback. Loop points apply only to the current player. [Media events](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/timeupdate_event) and browser scheduling can affect precision.
+- Use the magnifier in Comments to find text or authors. **Creator replies** shows replies identified by YouTube as coming from the channel owner. Expand threads first to load their replies. **Timestamps** orders time references by video position. Tap one to seek or open the player from the feed. The search stays local.
+- **Settings → Playback and data → Battery saver** suspends speculative playback lookups, muted feed playback and ambient lighting without changing the saved preferences. It works manually, including on [Safari without battery status access](https://caniuse.com/battery-status).
+- Playback diagnostics show format check time as part of stream lookup. **Settings → Diagnostics → Playback by release** splits measured starts into selection to stream URL and URL to first frame. The latter includes any retries after the first URL. The two-second counter requires an actual frame callback. These extra counters remain local.
+
 ### Open a shared video
 
 Tap the clipboard beside **Search** to paste a YouTube link, including a link in a copied message. On iPhone, confirm **Paste** if asked. If reading the clipboard is unavailable, touch and hold the field to paste manually. Choose **Play now** or **Add to queue**. Both keep the link’s start time. Shorts open in the Shorts player when played immediately and play once as regular videos in the queue.

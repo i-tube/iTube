@@ -808,6 +808,7 @@ export async function comments(yt: Client, token: string) {
 export async function direct(yt: Client, id: string) {
   const info = await yt.getBasicInfo(id, { client: "VISIONOS" });
   const manifest = cdnUrl(info.streaming_data?.hls_manifest_url);
+  const checking = performance.now();
   const file = info.basic_info.is_live
     ? undefined
     : selectFile(
@@ -818,6 +819,7 @@ export async function direct(yt: Client, id: string) {
         manifest,
         info.basic_info.channel_id,
       );
+  const formatMs = Math.round(performance.now() - checking);
   const url = file?.selected.url ?? manifest;
   if (!url) throw Error("No playable stream");
   const track = info.streaming_data?.adaptive_formats?.find(
@@ -856,6 +858,7 @@ export async function direct(yt: Client, id: string) {
     .at(-1);
   return {
     url,
+    formatMs,
     live: !!info.basic_info.is_live,
     channel: info.basic_info.channel_id,
     file,

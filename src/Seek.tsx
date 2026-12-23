@@ -181,11 +181,14 @@ export function Timeline({
     time: number;
     id: number;
   } | null>(null);
+  const [left, toggleLeft] = useState(false),
+    [rate, setRate] = useState(1);
   const [position, set] = useState(0),
     [length, duration] = useState(0);
   useEffect(() => {
     const v = media.current!;
     function sync() {
+      setRate(v.playbackRate || 1);
       set(v.currentTime);
       duration(v.duration);
     }
@@ -195,7 +198,13 @@ export function Timeline({
     }
     const rotation = matchMedia("(orientation: landscape)");
     rotation.addEventListener("change", cancel);
-    const events = ["loadedmetadata", "timeupdate", "durationchange", "seeked"];
+    const events = [
+      "ratechange",
+      "loadedmetadata",
+      "timeupdate",
+      "durationchange",
+      "seeked",
+    ];
     for (const name of events) v.addEventListener(name, sync);
     sync();
     return () => {
@@ -442,9 +451,16 @@ export function Timeline({
         />
       </div>
       <div className="timing">
-        <span>
-          {clock(position)} / {clock(length)}
-        </span>
+        <button
+          className="timeDisplay"
+          aria-label="Toggle remaining time"
+          aria-pressed={left}
+          onClick={() => toggleLeft(!left)}
+        >
+          {left
+            ? "−" + clock((length - position) / rate) + " · " + rate + "×"
+            : clock(position) + " / " + clock(length)}
+        </button>
         {!!chapters.length && (
           <button aria-label="Chapters" onClick={open}>
             {current?.title || "Chapters"} ›

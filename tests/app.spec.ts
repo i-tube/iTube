@@ -424,6 +424,7 @@ async function fixture(
       const comment = (id: string, text: string) => ({
         commentRenderer: {
           commentId: id,
+          authorIsChannelOwner: id === "b",
           authorText: { simpleText: "@viewer" },
           contentText: { simpleText: text },
           voteCount: { simpleText: "25" },
@@ -2438,6 +2439,7 @@ test("a settled feed prepares one stream and playback reuses it", async ({
     /googlevideo/,
   );
   await page.getByLabel("Playback settings").dispatchEvent("click");
+  await expect(page.getByText(/Format checks/)).toBeAttached();
   await expect(page.getByText(/Stream lookup.*prepared/)).toBeAttached();
   expect(ids).toHaveLength(1);
 });
@@ -3410,6 +3412,9 @@ test("playback by release shows local frame and buffering totals alongside an ea
   );
   await expect(totals.locator("section").first()).toContainText(
     "Video first frame",
+  );
+  await expect(totals.locator("section").first()).toContainText(
+    "URL to first frame",
   );
   await expect(totals.locator("section").first()).toContainText("3 / 500");
   await expect(totals.locator("section").last()).toContainText("600 ms");
@@ -6245,6 +6250,12 @@ test("guest launch, public search, playback and local library never request acco
   await expect(page.locator(".historyStrip").first()).toContainText(
     "Public session",
   );
+  await page
+    .getByRole("button", { name: "Smart playlists", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Following", exact: true }).click();
+  await expect(page.getByText("No matching videos yet.")).toBeVisible();
+  await page.getByLabel("Close", { exact: true }).click();
   await page.getByRole("button", { name: /Saved.*On this device/ }).click();
   await expect(page.getByText("Public session")).toBeVisible();
   await page.getByLabel("Settings").click();
@@ -7814,4 +7825,230 @@ test("repeated player sessions release media and transition layers", async ({
     ).toHaveCount(0);
   }
   await expect(page.locator("body > .movingPoster")).toHaveCount(0);
+});
+
+test.describe("personal tools", () => {
+  const prefix = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  const button = (page: Page, name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const close = async (page: Page) =>
+    page.getByLabel("Close", { exact: true }).click();
+  async function library(page: Page) {
+    await page.getByLabel("Minimize").click();
+    await page.getByLabel("Close player").click();
+    await button(page, "You").click();
+  }
+  test("muted channel, title filter and watched videos stay out of Home", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.getByLabel("Video options", { exact: true }).first().click();
+    await page.getByText("Mute channel in feeds").click();
+    await expect(page.getByText("Ocean sunset")).toHaveCount(0);
+    await button(page, "Settings").click();
+    await page.getByText("Feed and previews", { exact: true }).click();
+    await page.getByText("Unmute Blue").click();
+    await page.getByLabel("Filter title phrase").fill("sUNset");
+    await button(page, "Add").click();
+    await page.getByLabel("Hide watched videos").check();
+    await close(page);
+    await expect(page.getByText("Ocean sunset")).toHaveCount(0);
+    await expect(page.getByText("Lake", { exact: true })).toBeVisible();
+    await page.evaluate(
+      (prefix) =>
+        localStorage.setItem(
+          prefix + "pos:12345678901",
+          JSON.stringify({ time: 95, length: 100 }),
+        ),
+      prefix,
+    );
+    await page.reload();
+    await expect(
+      page.getByText("All loaded videos hidden by your feed filters."),
+    ).toBeVisible();
+  });
+  test("timestamp note opens at the saved second", async ({ page }) => {
+    const { tick } = await fixture(page, "Off");
+    await tick(37);
+    await button(page, "Playback settings").click();
+    await page.getByText("Save moment", { exact: true }).click();
+    await page.getByLabel("Moment note").fill("Private highlight");
+    await page
+      .getByRole("button", { name: "Save moment", exact: true })
+      .click();
+    await tick(85);
+    await library(page);
+    await button(page, "Moments").click();
+    await page.getByText(/Private highlight/).click();
+    const video = page.locator(".watch video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await video.dispatchEvent("loadedmetadata");
+    await expect(video).toHaveJSProperty("currentTime", 37);
+    expect(
+      await page.evaluate(() =>
+        JSON.stringify(
+          Object.entries(localStorage).filter(([k]) =>
+            k.startsWith("itube:profile:guest:"),
+          ),
+        ),
+      ),
+    ).not.toContain("Private highlight");
+  });
+  test("smart playlists select favorite and unwatched uploads", async ({
+    page,
+  }) => {
+    await page.addInitScript((prefix) => {
+      localStorage.setItem(
+        prefix + "subscriptions",
+        JSON.stringify({ Blue: { name: "Blue", favorite: true } }),
+      );
+      localStorage.setItem(
+        prefix + "pos:abcdefghijk",
+        JSON.stringify({ time: 40, length: 200 }),
+      );
+    }, prefix);
+    await fixture(page, "Off", false, "", false);
+    await button(page, "You").click();
+    await button(page, "Smart playlists").click();
+    const sheet = page.getByRole("dialog", { name: "Smart playlists" });
+    await expect(sheet.locator(".smartEntry").first()).toContainText(
+      "Ocean sunset",
+    );
+    await sheet.getByText("Favorites", { exact: true }).click();
+    await expect(sheet.locator(".smartEntry")).toContainText("Ocean sunset");
+    await sheet.getByText("Unwatched", { exact: true }).click();
+    await expect(sheet.locator(".smartEntry")).toHaveCount(0);
+    await sheet.getByText("Load more uploads").click();
+    await expect(sheet.locator(".smartEntry")).toContainText("Lake");
+    await sheet.getByText(/Play all/).click();
+    await expect(page.locator(".watch video")).toHaveCount(1);
+  });
+  test("loaded replies, creator filter and comment seek", async ({ page }) => {
+    await fixture(page, "Off");
+    await page.locator(".excerpt").click();
+    await button(page, "2 replies").click();
+    await expect(page.getByText("First reply")).toBeVisible();
+    await button(page, "Find comments").click();
+    const box = page.getByLabel("Search loaded comments");
+    await box.fill("second");
+    await expect(page.getByText("Second reply")).toBeVisible();
+    await box.fill("");
+    await button(page, "Creator replies").click();
+    await expect(page.getByText("Second reply")).toBeVisible();
+    await expect(page.getByText("First reply")).not.toBeVisible();
+    await button(page, "Timestamps").click();
+    await page.locator(".stampResult").first().click();
+    await expect(page.locator(".watch video")).toHaveJSProperty(
+      "currentTime",
+      34,
+    );
+  });
+  test("A–B and chapter loops, remaining time and turning repeat off", async ({
+    page,
+  }) => {
+    const { tick } = await fixture(page, "Off", true);
+    await tick(31);
+    const gear = button(page, "Playback settings");
+    await gear.click();
+    await button(page, "Set start A").click();
+    await close(page);
+    await tick(40);
+    await gear.click();
+    await button(page, "Set end B").click();
+    await close(page);
+    expect(await tick(41)).toBe(31);
+    await gear.click();
+    await button(page, "Repeat chapter").click();
+    await close(page);
+    expect(await tick(76)).toBe(0);
+    await gear.click();
+    await button(page, "Stop loop").click();
+    await close(page);
+    expect(await tick(80)).toBe(80);
+    await page.locator(".watch video").evaluate((el: HTMLVideoElement) => {
+      el.playbackRate = 2;
+      el.dispatchEvent(new Event("ratechange"));
+    });
+    const time = page.getByLabel("Toggle remaining time");
+    await time.dispatchEvent("click");
+    await expect(time).toContainText("−1:00 · 2×");
+  });
+  test("watch statistics count actual skips, respect opt out and clear", async ({
+    page,
+  }) => {
+    const { tick } = await fixture(page, "Auto");
+    for (let i = 1; i <= 9; i++) await tick(i);
+    expect(await tick(11)).toBe(24);
+    await library(page);
+    await button(page, "Viewing statistics").click();
+    await expect(page.locator(".timeTotals")).toContainText("0:13");
+    await expect(page.locator(".timeTotals")).toContainText("0:11");
+    await page.getByLabel("Track viewing on this device").uncheck();
+    page.once("dialog", (d) => d.accept());
+    await button(page, "Clear viewing statistics").click();
+    expect(
+      await page.evaluate(
+        (prefix) => [
+          localStorage.getItem(prefix + "measureViewing"),
+          localStorage.getItem(prefix + "viewing"),
+        ],
+        prefix,
+      ),
+    ).toEqual(["false", "[]"]);
+  });
+  test("battery saver suppresses speculative lookups and ambient canvas", async ({
+    page,
+  }) => {
+    const ids = lookups(page);
+    await page.addInitScript(
+      (prefix) => localStorage.setItem(prefix + "economy", "true"),
+      prefix,
+    );
+    await fixture(page, "Off", false, "", false);
+    await page.waitForTimeout(1100);
+    expect(ids).toEqual([]);
+    await page.getByText("Ocean sunset").click();
+    await expect(page.locator(".watch video")).toHaveAttribute(
+      "data-stream",
+      /googlevideo/,
+    );
+    await expect(page.locator(".ambient canvas")).toHaveCount(0);
+    expect(ids).toHaveLength(1);
+  });
+});
+test("personal tools · feed timestamps open the player without posting", async ({
+  page,
+}) => {
+  const { stats } = await fixture(page, "Off", false, "", false);
+  await page.getByLabel("Open comments").first().click();
+  await page.getByLabel("Find comments").click();
+  await page.getByRole("button", { name: "Timestamps" }).click();
+  await page.locator(".stampResult").first().click();
+  const video = page.locator(".watch video");
+  await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+  await video.dispatchEvent("loadedmetadata");
+  await expect(video).toHaveJSProperty("currentTime", 34);
+  expect(stats.posts).toBe(0);
+});
+test("personal tools · undo removes saved sponsor time and disabling tracking prevents new rows", async ({
+  page,
+}) => {
+  const { tick } = await fixture(page, "Auto");
+  await tick(12);
+  const key = "itube:profile:00000000-0000-4000-8000-000000000001:viewing";
+  await page.getByText("Undo", { exact: true }).click();
+  expect(
+    await page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!)[0].saved,
+      key,
+    ),
+  ).toBe(0);
+  await page.evaluate((k) => {
+    localStorage.removeItem(k);
+    localStorage.setItem(k.replace(":viewing", ":measureViewing"), "false");
+  }, key);
+  await tick(13);
+  await page.getByLabel("Minimize").click();
+  await page.getByLabel("Close player").click();
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBeNull();
 });

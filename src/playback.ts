@@ -1,3 +1,4 @@
+import { supportsMedia } from "./directMedia";
 import {
   feedScroller,
   observeFeedSize,
@@ -222,6 +223,7 @@ type Entry = { expires: number; stream: Promise<Stream> };
 const prepared = new Map<string, Entry>();
 export function canLoadAhead() {
   return (
+    localStorage.getItem(profileKey("economy")) !== "true" &&
     !lowPower() &&
     !document.hidden &&
     navigator.onLine !== false &&
@@ -379,7 +381,7 @@ function prepareShort(id: string) {
       el.playsInline = true;
       el.preload = "auto";
       const slot: WarmVideo = { video: el, stream, deadline, kind: "short" };
-      if (el.canPlayType("application/vnd.apple.mpegurl")) {
+      if (supportsMedia(el)) {
         el.src = stream.url;
         // Safari decides whether to fetch frames for a detached video.
         el.addEventListener(
