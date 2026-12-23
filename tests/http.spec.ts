@@ -301,6 +301,15 @@ test("new YouTube writes require credentials and reject arbitrary playlist edits
       "playlist/create",
       { privacyStatus: "PRIVATE", title: "test", videoIds: ["bad"] },
     ],
+    ...[
+      [],
+      ["abcdefghijk", "bad"],
+      ["abcdefghijk", "abcdefghijk"],
+      Array.from({ length: 101 }, (_, i) => String(i).padStart(11, "0")),
+    ].map((videoIds) => [
+      "playlist/create",
+      { privacyStatus: "PRIVATE", title: "test", videoIds },
+    ]),
     ["playlist/delete", { playlistId: "WL" }],
     [
       "browse/edit_playlist",

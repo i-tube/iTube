@@ -1,10 +1,59 @@
 import { GripVertical, Repeat, Shuffle } from "lucide-react";
-import { useState } from "react";
+import { NewPlaylist } from "./Playlists";
+import { isGuest } from "./guest";
+import { Context, read, type Position } from "./library";
+import { clock } from "./chapters";
+import { useEffect, useContext, useState } from "react";
 import { shuffled } from "./Collections";
 import { ChevronUp, ChevronDown, X, Play } from "lucide-react";
 import type { Video } from "./browser";
 import { progress } from "./library";
 import { Thumbnail, Sheet } from "./library";
+function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  let seconds = 0,
+    missing = 0;
+  for (const v of items) {
+    const saved = read<Position | null>("pos:" + v.id, null);
+    const length =
+      saved?.length ||
+      (/^([0-9]+:){1,2}[0-9]{2}$/.test(v.duration)
+        ? v.duration.split(":").reduce((n, t) => n * 60 + Number(t), 0)
+        : 0);
+    if (v.live || !length) {
+      missing++;
+      continue;
+    }
+    const position = saved?.time ?? (v.progress * length) / 100;
+    const start =
+      v.queueStart ?? (position >= 10 && position < length - 10 ? position : 0);
+    seconds += Math.max(0, length - start);
+  }
+  return (
+    <div className="queueTime">
+      <strong>
+        {items.length} queued ·{" "}
+        {seconds ? clock(seconds) + (missing ? "+" : "") : "Duration unknown"}
+      </strong>
+      <small>
+        {missing
+          ? missing + " without a known duration"
+          : repeat
+            ? "Per loop at 1×"
+            : "Finish around " +
+              new Date(now + seconds * 1000).toLocaleTimeString(undefined, {
+                hour: "2-digit",
+                minute: "2-digit",
+              }) +
+              " if started now at 1×"}
+      </small>
+    </div>
+  );
+}
 export function Queue({
   items,
   repeat,
@@ -20,6 +69,7 @@ export function Queue({
   update: (items: Video[]) => void;
   close: () => void;
 }) {
+  const { user } = useContext(Context);
   const [drag, dragTo] = useState<{ from: number; to: number }>();
   function move(i: number, d: number) {
     const next = items.slice();
@@ -31,6 +81,15 @@ export function Queue({
       <div className="upNext">
         {items.length ? (
           <>
+            <QueueTime items={items} repeat={repeat} />
+            {!isGuest(user) &&
+              (items.length <= 100 ? (
+                <NewPlaylist queue={items} done={close} />
+              ) : (
+                <small>
+                  Save up to 100 queued videos as a private playlist.
+                </small>
+              ))}
             {items.some((v) => progress(v) >= 98) && (
               <button
                 onClick={() => update(items.filter((v) => progress(v) < 98))}

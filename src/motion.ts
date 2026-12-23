@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { cache, keyFor, previousRoute, type Route } from "./navigation";
+import { installedFeed } from "./feedScroll";
 import { readyShort } from "./handoff";
 import { thumbnails } from "./thumbnails";
 
@@ -78,7 +79,12 @@ function fly(
   animation.onfinish = animation.oncancel = () => el.remove();
 }
 let origin:
-  | { box: DOMRect; id: string; src: string; frame?: HTMLCanvasElement }
+  | {
+      box: DOMRect;
+      id: string;
+      src: string;
+      preview?: WeakRef<HTMLVideoElement>;
+    }
   | undefined;
 export function fromCard(id: string, button: HTMLElement) {
   const thumb = button.querySelector(".thumb") || button;
@@ -89,7 +95,7 @@ export function fromCard(id: string, button: HTMLElement) {
   );
   origin = {
     id,
-    frame: preview && !reduced() ? captureFrame(preview, 640) : undefined,
+    preview: preview ? new WeakRef(preview) : undefined,
     box: thumb.getBoundingClientRect(),
     src: img?.currentSrc || img?.src || "",
   };
@@ -104,8 +110,59 @@ export function useOpening(id: string) {
     const source = origin;
     origin = undefined;
     const stage = document.querySelector(".watch .stage");
-    if (stage && source?.id === id)
-      fly(source.src, source.box, stage.getBoundingClientRect(), source.frame);
+    if (!stage || source?.id !== id || reduced()) return;
+    const from = source.box,
+      to = stage.getBoundingClientRect();
+    // Move the actual playing preview when ownership transferred. A bitmap
+    // would hide the decoder's live frames until the animation finished.
+    const preview = source.preview?.deref();
+    if (
+      preview &&
+      stage.contains(preview) &&
+      preview.readyState >= 2 &&
+      from.width &&
+      to.width &&
+      to.height
+    ) {
+      const animation = stage.animate(
+        [
+          {
+            transformOrigin: "top left",
+            transform:
+              "translate(" +
+              (from.x - to.x) +
+              "px," +
+              (from.y - to.y) +
+              "px) scale(" +
+              from.width / to.width +
+              "," +
+              from.height / to.height +
+              ")",
+            borderRadius: "14px",
+          },
+          {
+            transformOrigin: "top left",
+            transform: "none",
+            borderRadius: "0px",
+          },
+        ],
+        {
+          id: "preview-open",
+          duration: 225,
+          easing: "cubic-bezier(.2,.8,.25,1)",
+        },
+      );
+      const cancel = () => animation.cancel();
+      const clear = () =>
+        document.removeEventListener("pointerdown", cancel, true);
+      document.addEventListener("pointerdown", cancel, true);
+      animation.oncancel = animation.onfinish = clear;
+      return () => {
+        clear();
+        cancel();
+      };
+    }
+    fly(source.src, from, to);
   }, [id]);
 }
 export function returnToCard(id: string) {
@@ -130,7 +187,14 @@ const strips =
 type Preview = {
   offsets: { name: string; left: number }[];
   width: number;
-  tiles: { box: DOMRect; src: string; title: string }[];
+  tiles: {
+    box: DOMRect;
+    src: string;
+    title: string;
+    by?: string;
+    duration?: string;
+    progress?: string;
+  }[];
 };
 const previews = new Map<string, Preview>();
 export function captureFeed(route: Route) {
@@ -141,10 +205,15 @@ export function captureFeed(route: Route) {
   )) {
     const thumb = el.querySelector(".thumb") || el;
     const box = thumb.getBoundingClientRect();
-    if (box.bottom < -90 || box.top > innerHeight) continue;
+    if (box.top > innerHeight) break;
+    if (box.bottom < -90 || box.right <= 0 || box.left >= innerWidth) continue;
     const img = thumb.querySelector("img");
     tiles.push({
       box,
+      by:
+        el.closest("article")?.querySelector(".byline span")?.textContent || "",
+      duration: thumb.querySelector("b")?.textContent || "",
+      progress: thumb.querySelector("i")?.style.width,
       src: img?.currentSrc || img?.src || "",
       title: el.querySelector("strong")?.textContent || "",
     });
@@ -174,7 +243,7 @@ function backPreview(route: Route, parent: HTMLElement = document.body) {
   panel.className = "backPreview";
   panel.setAttribute("aria-hidden", "true");
   const view = previews.get(keyFor(route));
-  const tiles =
+  const tiles: Preview["tiles"] | undefined =
     view?.width === innerWidth
       ? view.tiles
       : cache
@@ -195,6 +264,21 @@ function backPreview(route: Route, parent: HTMLElement = document.body) {
     const title = document.createElement("b");
     title.textContent = t.title;
     tile.append(title);
+    if (t.by) {
+      const by = document.createElement("small");
+      by.textContent = t.by;
+      title.append(by);
+    }
+    if (t.duration) {
+      const badge = document.createElement("span");
+      badge.textContent = t.duration;
+      tile.append(badge);
+    }
+    if (t.progress) {
+      const bar = document.createElement("i");
+      bar.style.width = t.progress;
+      tile.append(bar);
+    }
     panel.append(tile);
   }
   const header = document.createElement("strong");
@@ -323,7 +407,8 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
         const finger = e.touches[0],
           target = e.target as Element;
         if (
-          finger.clientX > 28 ||
+          finger.clientX >
+            (installedFeed() && !full ? Math.min(84, innerWidth * 0.2) : 28) ||
           !page.contains(target) ||
           target.closest(
             "dialog,input,textarea,select,.timeline,.chips,.shortRow,.watchFilters,.historyStrip,.mixStrip,.liveStrip,.postGallery",
@@ -370,6 +455,13 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
     }
     document.addEventListener("touchend", () => finish(false), { signal });
     document.addEventListener("touchcancel", () => finish(true), { signal });
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden) reset();
+      },
+      { signal },
+    );
     window.addEventListener("resize", reset, { signal });
     window.addEventListener("pagehide", reset, { signal });
     window.addEventListener(

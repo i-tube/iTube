@@ -252,6 +252,7 @@ export function clearPrepared() {
   prepared.clear();
   nextFeedRequest = 0;
 }
+window.addEventListener("pagehide", clearPrepared);
 window.addEventListener("offline", clearPrepared);
 window.addEventListener("online", clearPrepared);
 connection?.addEventListener("change", clearPrepared);
@@ -292,6 +293,8 @@ function request(id: string, fresh = false) {
       apiMs: Math.round(performance.now() - start),
     }));
   const entry = { expires: Date.now() + 90000, stream };
+  for (const [key, row] of prepared)
+    if (row.expires <= Date.now()) prepared.delete(key);
   if (prepared.size >= 5) prepared.delete(prepared.keys().next().value!);
   prepared.set(id, entry);
   void stream
@@ -317,6 +320,24 @@ export async function streamFor(id: string, fresh = false) {
   return { ...(await request(id, fresh).stream), prepared: false };
 }
 let nextFeedRequest = 0;
+function connectCDN(url: string) {
+  if (!allowMedia()) return;
+  const origin = new URL(url);
+  if (
+    origin.protocol !== "https:" ||
+    !origin.hostname.endsWith(".googlevideo.com")
+  )
+    return;
+  const prior = document.querySelector<HTMLLinkElement>("link[data-itube-cdn]");
+  if (prior?.href === origin.origin + "/") return;
+  prior?.remove();
+  const hint = document.createElement("link");
+  hint.rel = "preconnect";
+  hint.href = origin.origin;
+  hint.dataset.itubeCdn = "";
+  document.head.append(hint);
+  setTimeout(() => hint.remove(), 15000);
+}
 export function prepareSelection(id: string, settled = false) {
   if (!canPrepare() || hasOffer(id) || cached(id) || !/^[-\w]{11}$/.test(id))
     return;
@@ -330,24 +351,7 @@ export function prepareSelection(id: string, settled = false) {
   nextFeedRequest = Date.now() + 6000;
   void request(id)
     .stream.then(({ url }) => {
-      if (!allowMedia()) return;
-      const origin = new URL(url);
-      if (
-        origin.protocol !== "https:" ||
-        !origin.hostname.endsWith(".googlevideo.com")
-      )
-        return;
-      const prior = document.querySelector<HTMLLinkElement>(
-        "link[data-itube-cdn]",
-      );
-      if (prior?.href === origin.origin + "/") return;
-      prior?.remove();
-      const hint = document.createElement("link");
-      hint.rel = "preconnect";
-      hint.href = origin.origin;
-      hint.dataset.itubeCdn = "";
-      document.head.append(hint);
-      setTimeout(() => hint.remove(), 15000);
+      connectCDN(url);
     })
     .catch(() => {});
 }
@@ -365,7 +369,11 @@ function prepareShort(id: string) {
       const valid = () => active && allowMedia() && deadline > Date.now();
       // A file preload can fetch an entire adjacent Short. Keep just its
       // resolved URLs so it cannot starve the playing video and audio.
-      if (!valid() || stream.file) return;
+      if (!valid()) return;
+      if (stream.file) {
+        connectCDN(stream.url);
+        return;
+      }
       const el = document.createElement("video");
       el.muted = true;
       el.playsInline = true;
@@ -570,7 +578,7 @@ export function usePreload(
       if (ahead)
         timer = window.setTimeout(
           () => warm(ahead),
-          fast ? (limitedPreload() ? 320 : 160) : limitedPreload() ? 200 : 80,
+          fast ? (limitedPreload() ? 220 : 100) : limitedPreload() ? 120 : 40,
         );
       if (behind && behind !== ahead && allowMedia() && !lowPower())
         backTimer = window.setTimeout(
