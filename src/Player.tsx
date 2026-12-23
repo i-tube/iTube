@@ -93,6 +93,8 @@ import {
 import { sponsors, categories, type Marks, type Segment } from "./sponsor";
 import { useBranding } from "./branding";
 import { clock } from "./chapters";
+import { LiveTimeline, LiveChat } from "./Live";
+import { progress } from "./library";
 import { SeekZones, Timeline } from "./Seek";
 
 type Props = {
@@ -496,6 +498,7 @@ export function Player({
     function savePosition(force = false) {
       if (
         !started ||
+        activeStream?.live ||
         item.live ||
         !Number.isFinite(video.duration) ||
         !video.currentTime
@@ -631,7 +634,7 @@ export function Player({
         started &&
         activeStream &&
         !listening &&
-        !item.live &&
+        !(activeStream?.live || item.live) &&
         !hls &&
         !video.error &&
         mediaDeadline(activeStream, listening) > Date.now()
@@ -644,6 +647,7 @@ export function Player({
       if (
         !activeStream ||
         listening ||
+        activeStream?.live ||
         item.live ||
         !navigator.onLine ||
         suspended ||
@@ -720,14 +724,17 @@ export function Player({
           return recover(code === "timeout");
         if (listening)
           return returnToVideo("Audio couldn’t play. Returning to video.");
+        metrics.startError = true;
         if (directFailure) video.pause();
         say("");
         fail(
-          denied
-            ? "The video server refused playback (403). Try again later."
-            : code === "resolve"
-              ? "Couldn’t load the stream. Retry or open in Safari."
-              : "This stream couldn’t play. Retry or open in Safari.",
+          activeStream?.live || item.live
+            ? "Direct live playback failed. The YouTube player shares this site’s origin and may show ads."
+            : denied
+              ? "The video server refused playback (403). Try again later."
+              : code === "resolve"
+                ? "Couldn’t load the stream. Retry or open in Safari."
+                : "This stream couldn’t play. Retry or open in Safari.",
         );
         pause(true);
       }
@@ -736,7 +743,7 @@ export function Player({
     on("loadedmetadata", () => {
       resolution(screen.current?.videoHeight || 0);
       if (
-        !item.live &&
+        !(activeStream?.live || item.live) &&
         restoreTime !== undefined &&
         Number.isFinite(video.duration)
       ) {
@@ -744,14 +751,18 @@ export function Player({
         snapshot();
         return;
       }
-      if (resume && Number.isFinite(video.duration)) {
+      if (
+        resume &&
+        !(activeStream?.live || item.live) &&
+        Number.isFinite(video.duration)
+      ) {
         video.currentTime = Math.min(resume.time, video.duration);
         snapshot();
         return;
       }
       if (
         previewTime !== undefined &&
-        !item.live &&
+        !(activeStream?.live || item.live) &&
         Number.isFinite(video.duration)
       ) {
         video.currentTime = Math.min(previewTime, video.duration);
@@ -761,7 +772,7 @@ export function Player({
       const pos = read<Position | null>("pos:" + id, null);
       const t = pos?.time ?? (item.progress * video.duration) / 100;
       if (
-        !item.live &&
+        !(activeStream?.live || item.live) &&
         !item.short &&
         Number.isFinite(video.duration) &&
         t >= 10 &&
@@ -982,7 +993,7 @@ export function Player({
       if (
         activeStream &&
         video.readyState < 3 &&
-        !item.live &&
+        !(activeStream?.live || item.live) &&
         mediaDeadline(activeStream, listening) <= Date.now() &&
         retryAllowed.current
       ) {
@@ -1304,13 +1315,19 @@ export function Player({
     countdown(undefined);
     prompt(undefined);
     mark({ parts: [] });
-    if (mode === "Off" || item.live || exempt || resolvingChannel) {
+    if (
+      mode === "Off" ||
+      source?.live ||
+      item.live ||
+      exempt ||
+      resolvingChannel
+    ) {
       lookupStatus(
         exempt
           ? "Off for this channel"
           : resolvingChannel
             ? "Checking channel…"
-            : item.live
+            : source?.live || item.live
               ? "Live video"
               : "Off",
       );
@@ -1387,7 +1404,7 @@ export function Player({
       clearTimeout(timer);
       video.removeEventListener("timeupdate", inspect);
     };
-  }, [mode, rules, id, retry, media, exempt, resolvingChannel]);
+  }, [mode, rules, id, retry, media, exempt, resolvingChannel, !!source?.live]);
   const [shown, reveal] = useState(true);
   const [activity, wake] = useState(0);
   const [autoplay, auto] = useState(() => read("autoplay", false));
@@ -1454,10 +1471,18 @@ export function Player({
   const air = media.current as
     | (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void })
     | null;
-  const next = queued || details?.related[0];
+  const eligible = details?.related.filter(
+    (v) => !v.short && !v.live && !v.upcoming && v.id !== item.id,
+  );
+  const next = queued || eligible?.find((v) => !progress(v)) || eligible?.[0];
   useNextLookup(
     media,
-    !item.short && (queued || autoplay) && !next?.live && sleep !== -1
+    !source?.live &&
+      !item.live &&
+      !item.short &&
+      (queued || autoplay) &&
+      !next?.live &&
+      sleep !== -1
       ? next?.id
       : undefined,
   );
@@ -1528,7 +1553,15 @@ export function Player({
       return;
     }
     if (queued) advance(listening);
-    else if (autoplay && next && !mini && !document.hidden) skipNext?.();
+    else if (
+      !item.live &&
+      !source?.live &&
+      autoplay &&
+      next &&
+      !mini &&
+      !document.hidden
+    )
+      skipNext?.();
   }
   useEffect(() => {
     if (item.short || !shown || paused || sheet || mini) return;
@@ -2057,7 +2090,7 @@ export function Player({
               {status === "loading" ? "Waiting for connection" : "Offline"}
             </span>
           )}
-          {fast && !mini && <span className="fast">2× ▶▶</span>}
+          {!!fast && !mini && <span className="fast">{fast}× ▶▶</span>}
           {mini ? (
             <button
               className="expand"
@@ -2071,6 +2104,16 @@ export function Player({
           ) : error ? (
             <div className="failure" role="alert">
               {error}
+              {(source?.live || item.live) && (
+                <button
+                  onClick={() => {
+                    media.current?.pause();
+                    show("YouTube live player");
+                  }}
+                >
+                  Use YouTube player
+                </button>
+              )}
               <button onClick={reloadStream}>
                 <RotateCw size={18} />
                 Retry
@@ -2088,16 +2131,19 @@ export function Player({
             />
           ) : null}
         </div>
-        {!mini && (
-          <Timeline
-            short={!!item.short}
-            board={source?.board}
-            media={media}
-            chapters={details?.chapters || []}
-            marks={marks}
-            open={() => show("Chapters")}
-          />
-        )}
+        {!mini &&
+          (source?.live || item.live ? (
+            !error && <LiveTimeline media={media} />
+          ) : (
+            <Timeline
+              short={!!item.short}
+              board={source?.board}
+              media={media}
+              chapters={details?.chapters || []}
+              marks={marks}
+              open={() => show("Chapters")}
+            />
+          ))}
         {mini && (
           <>
             <span ref={miniBar} className="miniBar" />
@@ -2256,6 +2302,9 @@ export function Player({
               </div>
             )}
           </section>
+          {(source?.live || item.live) && (
+            <LiveChat key={item.id} id={item.id} user={user} />
+          )}
           {queued && (
             <button className="nextQueued" onClick={showQueue}>
               <ListVideo />
@@ -2288,7 +2337,30 @@ export function Player({
       )}
       {sheet && sheet !== "Comments" && sheet !== "More videos" && (
         <Sheet title={sheet} close={() => show("")}>
-          {sheet === "Transcript" ? (
+          {sheet === "YouTube live player" ? (
+            <>
+              <iframe
+                title="YouTube live stream"
+                className="liveEmbed"
+                referrerPolicy="origin"
+                allow="fullscreen; picture-in-picture"
+                src={
+                  "https://www.youtube-nocookie.com/embed/" +
+                  encodeURIComponent(id) +
+                  "?playsinline=1"
+                }
+              />
+              <div className="list">
+                <a
+                  target="_blank"
+                  rel="noreferrer"
+                  href={"https://www.youtube.com/watch?v=" + id}
+                >
+                  Open on YouTube ↗
+                </a>
+              </div>
+            </>
+          ) : sheet === "Transcript" ? (
             <Transcript
               id={id}
               media={media}
@@ -2523,7 +2595,9 @@ export function Player({
                       {n} minutes
                     </option>
                   ))}
-                  {!item.live && <option value={-1}>End of video</option>}
+                  {!(source?.live || item.live) && (
+                    <option value={-1}>End of video</option>
+                  )}
                 </select>
               </label>
               {!item.short && (

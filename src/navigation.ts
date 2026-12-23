@@ -110,6 +110,9 @@ export function saveFeeds() {
               channelInfo: p.channelInfo
                 ? {
                     name: p.channelInfo.name,
+                    handle: p.channelInfo.handle,
+                    banner: p.channelInfo.banner,
+                    uploads: p.channelInfo.uploads,
                     subscribers: p.channelInfo.subscribers,
                     picture: p.channelInfo.picture,
                     description: p.channelInfo.description.slice(0, 500),

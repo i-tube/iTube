@@ -5,6 +5,7 @@ import { rateVideo, useRating } from "./ratings";
 import { FeedPlayback } from "./FeedPlayback";
 import { fromCard } from "./motion";
 import { anticipate } from "./lookahead";
+import { calendar } from "./calendar";
 import { prepareSelection } from "./playback";
 import { Thumbnail } from "./thumbnails";
 export { Thumbnail };
@@ -137,6 +138,7 @@ export function Card({
     liked = rating === "LIKE",
     [busy, wait] = useState(false),
     [discussion, discuss] = useState(false);
+  const scheduled = !!v.upcoming && v.upcoming > Date.now();
   const marked = saved.some((x) => x.id === v.id);
   async function rate() {
     wait(true);
@@ -188,16 +190,18 @@ export function Card({
     <article ref={card} className={compact ? "compact" : undefined}>
       <button
         className="card"
-        data-prepare={v.id}
+        data-prepare={scheduled ? undefined : v.id}
         onPointerUp={(e) => {
-          if (e.isPrimary && e.pointerType === "touch") prepareSelection(v.id);
+          if (e.isPrimary && e.pointerType === "touch")
+            if (!scheduled) prepareSelection(v.id);
         }}
         onPointerDown={(e) => {
           if (e.isPrimary && e.button === 0 && e.pointerType !== "touch")
-            prepareSelection(v.id);
+            if (!scheduled) prepareSelection(v.id);
         }}
         onFocus={(e) => {
-          if (e.currentTarget.matches(":focus-visible")) prepareSelection(v.id);
+          if (e.currentTarget.matches(":focus-visible"))
+            if (!scheduled) prepareSelection(v.id);
         }}
         onClick={(e) => {
           fromCard(v.id, e.currentTarget);
@@ -209,7 +213,7 @@ export function Card({
       >
         <div
           className="thumb"
-          data-preview={!v.short && !v.live ? v.id : undefined}
+          data-preview={!scheduled && !v.short && !v.live ? v.id : undefined}
         >
           <Thumbnail id={v.id} short={v.short} alternative={alt.image} />
           {v.short && <b className="shortTag">Shorts</b>}
@@ -224,6 +228,11 @@ export function Card({
           <strong>{alt.title || v.title}</strong>
         </div>
       </button>
+      {scheduled && (
+        <button className="calendar" onClick={() => calendar(v)}>
+          Add reminder · {new Date(v.upcoming!).toLocaleString()}
+        </button>
+      )}
       {preview && (
         <FeedPlayback
           historyUser={previewHistory ? user : undefined}

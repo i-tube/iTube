@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { read, Thumbnail } from "./library";
 import { History, ArrowUpLeft, ChevronLeft, Search } from "lucide-react";
 import type { Client, Video } from "./browser";
-function sharedVideo(term: string): Video | undefined {
+export function sharedVideo(term: string): Video | undefined {
   try {
     if (!/^https?:\/\//i.test(term)) return;
     const u = new URL(term);

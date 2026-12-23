@@ -3,6 +3,7 @@ import { useState } from "react";
 import { shuffled } from "./Collections";
 import { ChevronUp, ChevronDown, X, Play } from "lucide-react";
 import type { Video } from "./browser";
+import { progress } from "./library";
 import { Thumbnail, Sheet } from "./library";
 export function Queue({
   items,
@@ -30,6 +31,13 @@ export function Queue({
       <div className="upNext">
         {items.length ? (
           <>
+            {items.some((v) => progress(v) >= 98) && (
+              <button
+                onClick={() => update(items.filter((v) => progress(v) < 98))}
+              >
+                Remove finished videos
+              </button>
+            )}
             <div className="row">
               <button onClick={() => play(items[0])}>
                 <Play size={18} />

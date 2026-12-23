@@ -68,6 +68,8 @@ import { useUpdates } from "./updates";
 import { version } from "../package.json";
 import { snapshot, saveSnapshot, clearSnapshots } from "./session";
 import { Queue } from "./Queue";
+import { incoming, useAppearance } from "./Preferences";
+import { markRead, useSubscriptions } from "./Subscriptions";
 import { SearchBox } from "./Search";
 import { ListVideo, ListPlus, ListStart } from "lucide-react";
 import { useProfile } from "./account";
@@ -335,6 +337,10 @@ function Feed({
   const channelKey = "Channel/" + arg;
   useHomeHeader(tab === "Home");
   const [page, set] = useState(() => cache.get(key));
+  const subs = useSubscriptions(
+    tab === "Subscriptions" ? page?.items : undefined,
+    selectedSource,
+  );
   const refreshSaved = useRef(
     !!page &&
       (channel || tab === "Subscriptions" || tab === "Home") &&
@@ -744,7 +750,9 @@ function Feed({
     ? read<Video[]>("history", [])
     : local
       ? saved
-      : page?.items || (tab === "Home" ? snapshot("home") : []);
+      : subs?.filtered ||
+        page?.items ||
+        (tab === "Home" ? snapshot("home") : []);
   const explore =
     guest && home && !page?.layout?.length && !busy && !error && !!page;
   const items =
@@ -793,6 +801,15 @@ function Feed({
             ? !progress(v)
             : progress(v) > 0 && progress(v) < 98),
   );
+  const popular =
+    channel && section === "Featured" && !needle
+      ? list
+          .filter(
+            (v) => !v.short && !v.live && !v.upcoming && viewCount(v) >= 0,
+          )
+          .sort((a, b) => viewCount(b) - viewCount(a))
+          .slice(0, 8)
+      : [];
   if (channel && sort === "Reverse") list.reverse();
   if (channel && sort === "Views")
     list.sort((a, b) => viewCount(b) - viewCount(a));
@@ -822,6 +839,7 @@ function Feed({
                 <h1>{info?.name || route.title}</h1>
                 {info?.handle && <small>{info.handle} </small>}
                 {info?.subscribers && <small>{info.subscribers}</small>}
+                {info?.uploads && <small> · {info.uploads}</small>}
               </div>
             </div>
             {info?.description && (
@@ -831,6 +849,16 @@ function Feed({
               </details>
             )}
           </section>
+          {popular.length >= 3 && (
+            <section className="resumeShelf">
+              <h2>Popular uploads</h2>
+              <div className="historyStrip">
+                {popular.map((v) => (
+                  <HistoryTile key={v.id} v={v} />
+                ))}
+              </div>
+            </section>
+          )}
           <div
             className="chips channelTabs"
             role="group"
@@ -858,8 +886,9 @@ function Feed({
       )}
       {tab === "Subscriptions" && (
         <>
+          {subs?.controls}
           <Channels
-            items={raw}
+            items={page?.items || []}
             selection={selectedSource}
             select={(value) => {
               selectSource(value);
@@ -1150,7 +1179,24 @@ export function App({
   const guest = isGuest(user);
   const [sending, send] = useState(false);
   const [route, go] = useState<Route>(begin);
-  useLayoutEffect(attachHistory, []);
+  const appearance = useAppearance();
+  const [shared, receive] = useState(incoming);
+  useLayoutEffect(() => {
+    if (shared) history.replaceState(history.state, "", "/");
+    return attachHistory();
+  }, []);
+  useLayoutEffect(() => {
+    function handle() {
+      const link = incoming();
+      if (link) {
+        history.replaceState(history.state, "", "/");
+        receive(link);
+      }
+    }
+    handle();
+    window.addEventListener("hashchange", handle);
+    return () => window.removeEventListener("hashchange", handle);
+  }, []);
   const [video, watch] = useState<Video>();
   const selectedAt = useRef(0);
   const [lookupOnly, limitData] = useState(limitedPreload);
@@ -1296,12 +1342,20 @@ export function App({
     if (/^UC[\w-]{22}$/.test(v.channel)) open("Channel", v.channel, v.by);
     else if (v.by) open("Search", v.by);
   }
-  const [upNext, setQueue] = useState(() => snapshot("queue"));
-  const [repeat, cycle] = useState(false);
+  const [upNext, setQueue] = useState(() =>
+    guest ? read<Video[]>("guestQueue", []) : snapshot("queue"),
+  );
+  const [repeat, setRepeat] = useState(
+    () => !!upNext.length && read<boolean>("repeatQueue", false),
+  );
+  function cycle(enabled: boolean) {
+    setRepeat(enabled);
+    store("repeatQueue", enabled);
+  }
   const [queueOpen, showQueue] = useState(false);
   const releaseStats = settings ? releases() : [];
   const unobstructed =
-    !video && !settings && !menu && !queueOpen && !inbox && !link;
+    !shared && !video && !settings && !menu && !queueOpen && !inbox && !link;
   const updates = useUpdates(
     unobstructed && !message && tab === "Home" && !route.selection,
   );
@@ -1311,7 +1365,8 @@ export function App({
   function updateQueue(list: Video[]) {
     if (!list.length) cycle(false);
     setQueue(list);
-    saveSnapshot("queue", list);
+    if (guest) store("guestQueue", list);
+    else saveSnapshot("queue", list);
   }
   function enqueue(v: Video, first: boolean) {
     const rest = upNext.filter((x) => x.id !== v.id);
@@ -1369,6 +1424,7 @@ export function App({
     showVideo(v, time);
   }
   function showVideo(v: Video, time?: number) {
+    if (!guest) markRead([v.id]);
     previewTime.current = time;
     if (video?.id !== v.id) setListenNext(false);
     consume(v);
@@ -1487,6 +1543,7 @@ export function App({
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", saveVisits);
     const back = (e: PopStateEvent) => {
+      if (location.hash.startsWith("#share=")) return;
       if (e.state?.profile !== profilePrefix()) {
         const route = pop(null);
         history.replaceState({ profile: profilePrefix(), route, depth: 1 }, "");
@@ -1631,8 +1688,13 @@ export function App({
       )}
       {(!full || video?.short) && (
         <nav>
-          {(Object.keys(tabs) as (keyof typeof tabs)[])
+          {(
+            (appearance.historyFirst
+              ? ["Home", "History", "Subscriptions", "Shorts", "You"]
+              : Object.keys(tabs)) as (keyof typeof tabs)[]
+          )
             .filter((t) => !guest || t !== "Subscriptions")
+
             .map((t) => {
               const Icon = tabs[t];
               return (
@@ -1707,6 +1769,31 @@ export function App({
           }}
           expand={() => play(video)}
         />
+      )}
+      {shared && (
+        <Sheet title="Shared video" close={() => receive(undefined)}>
+          <div className="list">
+            <Thumbnail id={shared.video.id} short={shared.video.short} />
+            <button
+              onClick={() => {
+                receive(undefined);
+                play(shared.video, undefined, shared.time);
+              }}
+            >
+              Play shared {shared.video.short ? "Short" : "video"}
+            </button>
+            {!shared.video.short && (
+              <button
+                onClick={() => {
+                  receive(undefined);
+                  enqueue(shared.video, false);
+                }}
+              >
+                Add to queue
+              </button>
+            )}
+          </div>
+        </Sheet>
       )}
       {queueOpen && (
         <Queue
@@ -1975,6 +2062,7 @@ export function App({
         <Sheet title="Settings" close={() => configure(false)}>
           <div className="list">
             <small>iTube {version}</small>
+            {appearance.controls}
             {guest ? (
               <>
                 <label className="row">
@@ -2271,9 +2359,9 @@ export function App({
             </label>
             <small>
               Optional. Send rounded startup and buffering timings, stream
-              lookup, reuse, failure counts and image cache hit rate to this
-              server’s logs when leaving a video. No video or account
-              identifiers.
+              lookup, reuse, failure counts, CDN denials, recoveries and image
+              cache hit rate to this server’s logs when leaving a video. No
+              video or account identifiers.
             </small>
             <label className="row">
               Share error reports

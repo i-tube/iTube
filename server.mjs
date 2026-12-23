@@ -112,6 +112,7 @@ const allowed = new Map([
   ["/youtubei/v1/player", "POST"],
   ["/youtubei/v1/search", "POST"],
   ["/youtubei/v1/next", "POST"],
+  ["/youtubei/v1/live_chat/get_live_chat", "POST"],
 
   ["/youtubei/v1/get_transcript", "POST"],
   ["/api/stats/playback", "GET"],
@@ -363,7 +364,7 @@ createServer(async (req, res) => {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; connect-src 'self' https://i.ytimg.com https://sponsor.ajay.app https://*.googlevideo.com; worker-src 'self' blob:; img-src 'self' https://dearrow-thumb.ajay.app https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; media-src blob: https://*.googlevideo.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+    "default-src 'self'; connect-src 'self' https://i.ytimg.com https://sponsor.ajay.app https://*.googlevideo.com; worker-src 'self' blob:; img-src 'self' https://dearrow-thumb.ajay.app https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; media-src blob: https://*.googlevideo.com; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
   );
   try {
     const path = req.url.split("?", 1)[0];

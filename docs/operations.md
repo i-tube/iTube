@@ -28,3 +28,9 @@ To run locally, install the Playwright browsers and start the built server with 
 Run `npm ci`, `npx playwright install chromium`, `npm run build` and `npm test`. Browser tests use simulated accounts, feeds, media events and sponsor segments. They do not modify an account. Test real playback, account updates and Home Screen behavior separately on iPhone.
 
 MIT covers original iTube code. This project is independent of YouTube and Google.
+
+## Compare playback across releases
+
+Import [the Grafana dashboard](../examples/playback.json) with a Loki data source using UID **loki**. Collect JSON stdout from all replicas with the label **app="itube"** or adjust the selector. Restrict dashboard access to operators. If your ingress logs URLs, omit query strings on the root path to keep incoming shares private.
+
+Filtering on **itube.performance** gives opt-in summaries grouped by client version. Percentiles use available timings. The recovery ratio divides successful recoveries by retry attempts, including multiple attempts in one session. A missing ratio means there were no measured retries. Empty graphs can mean nobody opted in. Results are sampled, self-reported and subject to browser visibility and delivery limits. They cannot establish unique viewer counts or service availability.

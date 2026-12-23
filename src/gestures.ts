@@ -1,3 +1,4 @@
+import { profileKey } from "./profileStorage";
 import { videoZoom } from "./zoom";
 import { liftDrawer, settleDrawer } from "./videoDrawer";
 import { revealShort, pageShort, pullBackdrop, spring } from "./motion";
@@ -38,7 +39,7 @@ export function useGestures(
   const placed = useRef<Position | null>(null);
   const transition = useRef<DOMRect | null>(null);
   const [edge, hide] = useState(0);
-  const [fast, speed] = useState(false);
+  const [fast, speed] = useState(0);
   const callbacks = useRef({
     minimize,
     expand,
@@ -238,7 +239,7 @@ export function useGestures(
       if (originalSpeed) {
         video.playbackRate = originalSpeed;
         originalSpeed = 0;
-        speed(false);
+        speed(0);
       }
     }
     function distance() {
@@ -250,7 +251,7 @@ export function useGestures(
       if (
         e.button !== 0 ||
         target.closest(
-          ".zoomReset,.zoomFill,.skip,.timeline,.failure,.playerTop button,.shortActions,.shortInfo,.fullButton,.miniAction",
+          ".zoomReset,.zoomFill,.skip,.timeline,.liveTimeline,.failure,.playerTop button,.shortActions,.shortInfo,.fullButton,.miniAction",
         )
       )
         return;
@@ -311,9 +312,16 @@ export function useGestures(
       } else if (!video.paused && target.closest(".stage")) {
         hold = window.setTimeout(() => {
           if (video.paused || document.hidden) return;
+          let rate = 2;
+          try {
+            rate =
+              JSON.parse(localStorage.getItem(profileKey("appearance")) || "{}")
+                .hold ?? 2;
+          } catch {}
+          if (![1.5, 2, 2.5].includes(rate)) return;
           originalSpeed = video.playbackRate;
-          video.playbackRate = 2;
-          speed(true);
+          video.playbackRate = rate;
+          speed(rate);
           ignore = true;
         }, 420);
       }
