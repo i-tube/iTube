@@ -6935,7 +6935,11 @@ test("glass drag previews tabs and commits once on release", async ({
   ).toBeCloseTo(300, 0);
   await page.mouse.up();
   await expect(history).toHaveAttribute("aria-current", "page");
+  const clock = history.locator("svg");
+  await expect(clock).toHaveCSS("fill", "none");
+  await expect(clock).toHaveCSS("stroke-width", "2.4px");
   await page.goBack();
+  await expect(clock).toHaveCSS("stroke-width", "1.9px");
   await expect(home).toHaveAttribute("aria-current", "page");
 });
 
