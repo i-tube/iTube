@@ -1738,7 +1738,7 @@ export function App({
                         }
                       />
                     )}
-                    {!full && t}
+                    {!full && <span className="tabLabel">{t}</span>}
                   </button>
                 );
               })}

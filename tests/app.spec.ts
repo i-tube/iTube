@@ -252,7 +252,9 @@ test.describe("device sign-in", () => {
       }
       approved = true;
       await expect(
-        page.getByText("Subscriptions", { exact: true }),
+        page
+          .getByRole("navigation")
+          .getByRole("button", { name: "Subscriptions" }),
       ).toBeVisible();
       await expect(page).toHaveURL("/");
       expect(issued).toBe(replace ? 2 : 1);
@@ -4682,7 +4684,10 @@ test("combined search filters replace their own group and searches can be remove
   await expect(chips.locator("[aria-pressed=true]")).toHaveCount(3);
   await chips.getByText("All", { exact: true }).click();
   await expect(chips.locator("[aria-pressed=true]")).toHaveText("All");
-  await page.getByRole("navigation").getByText("Home", { exact: true }).click();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Home" })
+    .click();
   await page.getByLabel("Search", { exact: true }).click();
   await page.getByLabel("Remove search Blue").click();
   await expect(page.getByText("Blue", { exact: true })).toHaveCount(0);
@@ -6822,4 +6827,66 @@ test("settings pages share a readable layout and restore navigation focus", asyn
   }
   await dialog.getByLabel("Close", { exact: true }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+for (const outcome of ["stalled", "failed", "paused", "blocked", "playing"]) {
+  test("lock screen Play while hidden – " + outcome, async ({ page }) => {
+    await page.clock.install();
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "mediaSession", {
+        value: {
+          setActionHandler(name: string, fn: Function) {
+            Reflect.set(window, "remote" + name, fn);
+          },
+        },
+      });
+    });
+    const ids = lookups(page);
+    const { tick } = await fixture(page, "Off");
+    await tick(42);
+    const count = ids.length;
+    const video = page.locator(".watch video");
+    await video.evaluate((v: HTMLVideoElement, outcome) => {
+      Object.defineProperty(document, "hidden", {
+        value: true,
+        configurable: true,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      v.play = async function () {
+        if (outcome === "blocked")
+          throw new DOMException("", "NotAllowedError");
+        if (outcome === "failed") throw new DOMException("", "AbortError");
+      };
+      Reflect.get(window, "remoteplay")();
+      if (outcome === "paused") Reflect.get(window, "remotepause")();
+    }, outcome);
+    if (outcome === "playing") await tick(43);
+    await page.clock.fastForward(5500);
+    if (outcome === "stalled" || outcome === "failed") {
+      await expect.poll(() => ids.length).toBe(count + 1);
+      await video.dispatchEvent("loadedmetadata");
+      await expect(video).toHaveJSProperty("currentTime", 42);
+    } else expect(ids).toHaveLength(count);
+  });
+}
+test("mobile navigation uses a glass pill with named icon buttons", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page, "Off", false, "", false);
+  const bar = page.getByRole("navigation");
+  await expect(bar.getByRole("button", { name: "Home" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(bar.locator(".tabLabel").first()).toBeHidden();
+  expect(
+    await bar.evaluate(
+      (n) =>
+        getComputedStyle(n).backdropFilter ||
+        getComputedStyle(n).getPropertyValue("-webkit-backdrop-filter"),
+    ),
+  ).toContain("blur");
+  await page.setViewportSize({ width: 810, height: 844 });
+  await expect(bar.locator(".tabLabel").first()).toBeVisible();
 });
