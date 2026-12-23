@@ -1,0 +1,271 @@
+dialog:has(.preferences) {
+  --panel: light-dark(#fff, #212124);
+  --canvas: light-dark(#f2f2f7, #101012);
+  --rule: light-dark(#dadade, #39393c);
+  width: min(100%, 520px);
+  height: min(730px, 88dvh);
+  max-height: calc(100dvh - env(safe-area-inset-top) - 8px);
+  background: var(--canvas);
+  scrollbar-width: thin;
+}
+.sheet:has(.preferences) > header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  min-height: 64px;
+  height: auto;
+  padding: 12px 8px 4px;
+  margin: 0;
+  background: var(--canvas);
+  border: 0;
+  font-size: 17px;
+  letter-spacing: -0.3px;
+  text-align: center;
+}
+.sheet:has(.preferences) > header:before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--rule);
+}
+.sheet:has(.preferences) > header strong {
+  grid-column: 2;
+  line-height: 1.2;
+}
+.sheet:has(.preferences) > header button:last-child {
+  grid-column: 3;
+}
+.sheet:has(.preferences) > header button:last-child svg {
+  background: var(--soft);
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+}
+.preferences {
+  padding: 0 16px 24px;
+  font-size: 16px;
+  line-height: 1.3;
+  letter-spacing: -0.2px;
+}
+.preferences h3 {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dim);
+  margin: 20px 14px 7px;
+  letter-spacing: 0.1px;
+}
+.preferences h3:first-child {
+  margin-top: 5px;
+}
+.preferences > section,
+.settingPage > section {
+  border-radius: 16px;
+  padding: 0 14px;
+  background: var(--panel);
+}
+.preferences section > button,
+.preferences .row,
+.preferences summary,
+.preferences details > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 12px;
+  text-align: left;
+  min-height: 50px;
+  padding: 9px 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.preferences .settingIcon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  color: white;
+  background: #64748b;
+  border-radius: 8px;
+}
+.preferences .settingArrow,
+.preferences summary:after {
+  flex: none;
+  margin-left: auto;
+  color: var(--dim);
+}
+.preferences .settingArrow {
+  width: 17px;
+  height: 17px;
+}
+.preferences > section > button {
+  position: relative;
+}
+.preferences > section > button + button:before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 40px;
+  right: 0;
+  border-top: 1px solid var(--rule);
+}
+.preferences .build,
+.preferences small,
+.preferences .settingPage p {
+  font-size: 13px;
+  letter-spacing: 0;
+  line-height: 1.4;
+  color: var(--dim);
+}
+.preferences .build {
+  white-space: nowrap;
+  margin-left: auto;
+}
+.preferences small {
+  padding: 0 0 14px;
+  margin: 0;
+}
+.preferences a,
+.preferences details > button {
+  color: light-dark(#0559bd, #76bbff);
+}
+.settingPage {
+  padding-top: 4px;
+}
+.settingPage > section + section {
+  margin-top: 16px;
+}
+.preferences .row {
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 54px;
+}
+.preferences .row:has(input:disabled) {
+  color: var(--dim);
+}
+.preferences .row input[role="switch"] {
+  margin: 0;
+  border-radius: 30px;
+}
+.preferences .row select {
+  min-width: 0;
+  max-width: 52%;
+  min-height: 44px;
+  background: transparent;
+  padding: 0 22px 0 0;
+  margin: -5px 0;
+  border-radius: 0;
+  color: var(--dim);
+  font: inherit;
+  text-align: right;
+  text-align-last: right;
+}
+.preferences .row:has(select) {
+  position: relative;
+}
+.preferences summary {
+  cursor: pointer;
+  list-style: none;
+}
+.preferences summary::-webkit-details-marker {
+  display: none;
+}
+.preferences summary:after,
+.preferences .row:has(select):after {
+  content: "";
+  border-right: 2px solid var(--dim);
+  border-bottom: 2px solid var(--dim);
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  margin-right: 3px;
+  pointer-events: none;
+}
+.preferences .row:has(select):after {
+  position: absolute;
+  right: 0;
+  top: calc(50% - 6px);
+}
+.preferences details[open] summary:after {
+  transform: rotate(225deg);
+}
+.preferences .rules,
+.preferences .releaseStats,
+.preferences details {
+  margin: 0;
+  font: inherit;
+}
+.preferences .settingPage :is(.row, details):not(:first-child) {
+  border-top: 1px solid var(--rule);
+}
+.preferences .erase button {
+  color: light-dark(#c02638, #ff6977);
+}
+.preferences .erase svg {
+  width: 20px;
+}
+.preferences .settingPage p {
+  margin: 0;
+  padding: 10px 0;
+}
+.preferences code {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 8px 0 16px;
+  font-size: 13px;
+}
+.preferences .feedComparison {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.preferences .releaseStats dl {
+  font-size: 14px;
+  padding-bottom: 12px;
+  margin: 0;
+}
+.preferences .releaseStats dd {
+  overflow-wrap: anywhere;
+}
+.preferences section > button:active {
+  opacity: 0.55;
+}
+@media (max-width: 355px) {
+  .preferences {
+    padding-inline: 10px;
+  }
+  .preferences > section > button {
+    gap: 8px;
+  }
+}
+
+.preferences .releaseStats {
+  padding: 0;
+  background: none;
+}
+.preferences ol {
+  margin: 0;
+  padding: 14px 0 4px 22px;
+}
+.preferences li {
+  padding-left: 4px;
+  margin-bottom: 12px;
+}
+.preferences li::marker {
+  color: var(--dim);
+  font-weight: 600;
+}
+.preferences code {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.preferences .copyPrefix {
+  border-top: 1px solid var(--rule);
+  color: light-dark(#0559bd, #76bbff);
+}
+.preferences .shortcutNote {
+  margin: 10px 14px;
+}

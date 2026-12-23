@@ -254,6 +254,7 @@ for (const mode of [
         await page.getByLabel("Minimize").dispatchEvent("click");
         await page.getByLabel("Close player").click();
         await page.getByLabel("Settings", { exact: true }).click();
+        await page.getByText("Diagnostics", { exact: true }).click();
         await page.getByText("Playback by release").click();
         await expect(page.locator(".releaseStats")).toContainText(
           "1 / 1 (100%)",

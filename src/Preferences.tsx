@@ -1,3 +1,4 @@
+import { Copy } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { read, store } from "./library";
 import { sharedVideo } from "./Search";
@@ -52,8 +53,7 @@ export function useAppearance() {
     historyFirst: prefs.historyFirst,
     controls: (
       <>
-        <details>
-          <summary>Appearance and gestures</summary>
+        <section>
           <label className="row">
             Theme
             <select
@@ -70,6 +70,7 @@ export function useAppearance() {
             Compact feed
             <input
               type="checkbox"
+              role="switch"
               checked={prefs.compact}
               onChange={(e) => change({ compact: e.target.checked })}
             />
@@ -78,6 +79,7 @@ export function useAppearance() {
             Show History before Shorts
             <input
               type="checkbox"
+              role="switch"
               checked={prefs.historyFirst}
               onChange={(e) => change({ historyFirst: e.target.checked })}
             />
@@ -95,18 +97,51 @@ export function useAppearance() {
               ))}
             </select>
           </label>
-        </details>
-        <details>
-          <summary>Open links from iPhone</summary>
-          <p>
-            Create an Apple Shortcut that accepts URLs in the Share Sheet. URL
-            Encode the input, append it to the address below in a URL action,
-            then Open URLs. iOS may open Safari. You can also paste links in
-            iTube Search.
-          </p>
-          <code style={{ userSelect: "text" }}>{location.origin}/#share=</code>
-        </details>
+        </section>
       </>
     ),
+    links: <ShortcutGuide />,
   };
+}
+function ShortcutGuide() {
+  const prefix = location.origin + "/#share=";
+  const [message, set] = useState("");
+  return (
+    <>
+      <h3>Apple Shortcuts</h3>
+      <section>
+        <ol>
+          <li>Create a shortcut that accepts URLs from the Share Sheet.</li>
+          <li>
+            Add <b>URL Encode</b> with Shortcut Input.
+          </li>
+          <li>
+            Add <b>URL</b>. Paste the prefix below and append the encoded input.
+          </li>
+          <li>
+            Finish with <b>Open URLs</b>.
+          </li>
+        </ol>
+        <code>{prefix}</code>
+        <button
+          className="copyPrefix"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(prefix);
+              set("Copied");
+            } catch {
+              set("Press and hold the address to copy it.");
+            }
+          }}
+        >
+          <Copy size={18} />
+          Copy prefix
+        </button>
+        {message && <small role="status">{message}</small>}
+      </section>
+      <small className="shortcutNote">
+        iOS may open Safari. To stay in iTube, paste a YouTube link into Search.
+      </small>
+    </>
+  );
 }
