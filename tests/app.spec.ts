@@ -7126,3 +7126,81 @@ test("phone sheets share readable headers and fit compact widths", async ({
   if (process.env.SETTINGS_CAPTURE)
     await page.screenshot({ path: "/tmp/125-menu.png" });
 });
+
+for (const scenario of [
+  "playing",
+  "denied",
+  "disabled",
+  "interrupted",
+  "remote pause",
+  "already paused",
+  "late",
+  "pagehide",
+  "muted",
+]) {
+  test("automatic lock continuation · " + scenario, async ({ page }) => {
+    await page.addInitScript((scenario) => {
+      Object.defineProperty(navigator, "audioSession", {
+        value: { type: "auto", state: "active" },
+      });
+      Object.defineProperty(navigator, "mediaSession", {
+        value: {
+          setActionHandler(key: string, fn: Function) {
+            Reflect.set(window, "remote" + key, fn);
+          },
+        },
+      });
+      if (scenario === "disabled")
+        localStorage.setItem(
+          "itube:profile:00000000-0000-4000-8000-000000000001:lockPlayback",
+          "false",
+        );
+    }, scenario);
+    const ids = lookups(page);
+    const { tick } = await fixture(page, "Off");
+    await tick(37);
+    const count = ids.length;
+    const calls = await page
+      .locator(".watch video")
+      .evaluate(async (v: HTMLVideoElement, scenario) => {
+        let attempts = 0,
+          paused = scenario === "already paused";
+        Object.defineProperty(v, "paused", { get: () => paused });
+        v.muted = scenario === "muted";
+        v.play = async () => {
+          attempts++;
+          if (scenario === "denied")
+            throw new DOMException("", "NotAllowedError");
+          paused = false;
+          v.dispatchEvent(new Event("playing"));
+        };
+        v.pause = () => {
+          paused = true;
+          v.dispatchEvent(new Event("pause"));
+        };
+        Object.defineProperty(document, "hidden", {
+          value: true,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+        if (scenario === "pagehide")
+          window.dispatchEvent(new Event("pagehide"));
+        if (scenario === "interrupted")
+          Reflect.get(navigator, "audioSession").state = "interrupted";
+        if (scenario === "late") {
+          const now = Date.now();
+          Date.now = () => now + 3000;
+        }
+        if (scenario === "remote pause") Reflect.get(window, "remotepause")();
+        else v.pause();
+        await Promise.resolve();
+        const first = attempts;
+        v.pause();
+        return [first, attempts, v.currentTime];
+      }, scenario);
+    const expected = ["playing", "denied"].includes(scenario) ? 1 : 0;
+    expect(calls).toEqual([expected, expected, 37]);
+    expect(ids).toHaveLength(count);
+    await expect(page.locator("audio[data-stream]")).toHaveCount(0);
+  });
+}
