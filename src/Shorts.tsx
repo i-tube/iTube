@@ -187,7 +187,13 @@ export function Shorts({
               load(true);
             }}
           >
-            {error ? "Retry Shorts" : more ? "Loading…" : "More Shorts"}
+            {error ? (
+              "Retry Shorts"
+            ) : more ? (
+              <span role="status" aria-label="Loading" className="activity" />
+            ) : (
+              "More Shorts"
+            )}
           </button>
         ) : (
           !clips.length &&

@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { cache, keyFor, previousRoute, type Route } from "./navigation";
 import { readyShort } from "./handoff";
 import { thumbnails } from "./thumbnails";
@@ -214,6 +214,38 @@ export function pullBackdrop(root: HTMLElement) {
   return panel;
 }
 export function useEdgeBack(full: boolean, route: Route, short: boolean) {
+  const last = useRef({
+    key: keyFor(route),
+    depth: history.state?.depth || 1,
+    full,
+  });
+  const interactive = useRef(false);
+  useLayoutEffect(() => {
+    const before = last.current;
+    const depth = history.state?.depth || 1;
+    const key = keyFor(route);
+    last.current = { key, depth, full };
+    const gestured = interactive.current;
+    interactive.current = false;
+    if (gestured || full || reduced() || key === before.key || document.hidden)
+      return;
+    const page = document.querySelector("main");
+    const back = depth < before.depth;
+    const push = ["Channel", "Search", "Playlist"].includes(route.tab);
+    const dx = back ? -28 : push ? Math.min(96, innerWidth * 0.22) : 0;
+    const entry = page?.animate(
+      [
+        { translate: dx ? dx + "px 0" : "none", opacity: 0.68 },
+        { translate: "none", opacity: 1 },
+      ],
+      {
+        id: "route-entry",
+        duration: dx ? 210 : 145,
+        easing: "cubic-bezier(.2,.8,.25,1)",
+      },
+    );
+    return () => entry?.cancel();
+  }, [keyFor(route), full]);
   useLayoutEffect(() => {
     const previous = previousRoute(full);
     if (!previous || short || !history.state) return;
@@ -252,8 +284,10 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
         (dx > innerWidth * 0.38 || (dx > 55 && speed > 0.65));
       const done = () => {
         if (signal.aborted) return;
-        if (commit) history.back();
-        else reset();
+        if (commit) {
+          interactive.current = true;
+          history.back();
+        } else reset();
       };
       if (reduced()) return done();
       settling = true;
@@ -313,6 +347,10 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
       if (!panel) {
         if (Math.hypot(x, y) < 8) return;
         if (x <= Math.abs(y) * 1.3) return finish(true);
+        page!
+          .getAnimations()
+          .filter((a) => a.id === "route-entry")
+          .forEach((a) => a.cancel());
         panel = backPreview(previous!);
         page!.classList.add("slidingBack");
       }
@@ -332,6 +370,8 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
     }
     document.addEventListener("touchend", () => finish(false), { signal });
     document.addEventListener("touchcancel", () => finish(true), { signal });
+    window.addEventListener("resize", reset, { signal });
+    window.addEventListener("pagehide", reset, { signal });
     window.addEventListener(
       "popstate",
       () => {

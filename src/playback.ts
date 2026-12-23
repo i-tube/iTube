@@ -1,4 +1,9 @@
-import { feedScroller, observeFeedSize } from "./feedScroll";
+import {
+  feedScroller,
+  observeFeedSize,
+  approach,
+  likelyPreview,
+} from "./feedScroll";
 import { profileKey } from "./profileStorage";
 import { networkProfile, qualityOptions, qualityPreference } from "./quality";
 import { hasOffer, offer, type WarmVideo } from "./handoff";
@@ -245,6 +250,7 @@ export function discardPrepared(id: string) {
 export function clearPrepared() {
   guest = undefined;
   prepared.clear();
+  nextFeedRequest = 0;
 }
 window.addEventListener("offline", clearPrepared);
 window.addEventListener("online", clearPrepared);
@@ -314,7 +320,13 @@ let nextFeedRequest = 0;
 export function prepareSelection(id: string, settled = false) {
   if (!canPrepare() || hasOffer(id) || cached(id) || !/^[-\w]{11}$/.test(id))
     return;
-  if (settled && Date.now() < nextFeedRequest) return;
+  if (
+    settled &&
+    (Date.now() < nextFeedRequest ||
+      connection?.effectiveType === "3g" ||
+      qualityPreference() === "save")
+  )
+    return;
   nextFeedRequest = Date.now() + 6000;
   void request(id)
     .stream.then(({ url }) => {
@@ -403,6 +415,7 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let timer = 0;
+    const direction = approach();
     let selected: HTMLElement | undefined;
     let release: (() => void) | undefined;
     function stop() {
@@ -412,6 +425,7 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
       release = undefined;
     }
     function schedule() {
+      direction();
       clearTimeout(timer);
       if (!canPrepare()) return stop();
       timer = window.setTimeout(
@@ -440,12 +454,8 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
             selected = tile;
             release = prepareShort(tile.dataset.shortId);
           } else if (!inline) {
-            const card = document
-              .elementFromPoint(innerWidth / 2, innerHeight * 0.45)
-              ?.closest("article")
-              ?.querySelector<HTMLButtonElement>("[data-prepare]");
-            if (card?.dataset.prepare)
-              prepareSelection(card.dataset.prepare, true);
+            const id = likelyPreview(direction())?.dataset.preview;
+            if (id) prepareSelection(id, true);
           }
         },
         inline ? 650 : 350,

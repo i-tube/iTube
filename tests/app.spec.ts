@@ -1308,6 +1308,8 @@ test.describe("phone navigation", () => {
         return r.fulfill({
           body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
         });
+      if (url.includes("suggestqueries"))
+        return r.fulfill({ body: 'window.google.ac.h(["ocean",[]])' });
       const req = JSON.parse(body);
       if (url.includes("/player") && req.videoId === "12345678901")
         clients.push(req.context.client.clientName);
@@ -6829,7 +6831,14 @@ test("settings pages share a readable layout and restore navigation focus", asyn
   await expect(dialog).toHaveCount(0);
 });
 
-for (const outcome of ["stalled", "failed", "paused", "blocked", "playing"]) {
+for (const outcome of [
+  "stalled",
+  "failed",
+  "paused",
+  "blocked",
+  "playing",
+  "suspended",
+]) {
   test("lock screen Play while hidden – " + outcome, async ({ page }) => {
     await page.clock.install();
     await page.addInitScript(() => {
@@ -6861,8 +6870,21 @@ for (const outcome of ["stalled", "failed", "paused", "blocked", "playing"]) {
       if (outcome === "paused") Reflect.get(window, "remotepause")();
     }, outcome);
     if (outcome === "playing") await tick(43);
-    await page.clock.fastForward(5500);
-    if (outcome === "stalled" || outcome === "failed") {
+    if (outcome === "suspended") {
+      await page.clock.setSystemTime(new Date(Date.now() + 60000));
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", {
+          value: false,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    } else await page.clock.fastForward(5500);
+    if (
+      outcome === "stalled" ||
+      outcome === "failed" ||
+      outcome === "suspended"
+    ) {
       await expect.poll(() => ids.length).toBe(count + 1);
       await video.dispatchEvent("loadedmetadata");
       await expect(video).toHaveJSProperty("currentTime", 42);
@@ -6889,4 +6911,214 @@ test("mobile navigation uses a glass pill with named icon buttons", async ({
   ).toContain("blur");
   await page.setViewportSize({ width: 810, height: 844 });
   await expect(bar.locator(".tabLabel").first()).toBeVisible();
+});
+
+test("glass drag previews tabs and commits once on release", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const nav = page.getByRole("navigation");
+  const home = nav.getByRole("button", { name: "Home" });
+  const history = nav.getByRole("button", { name: "History" });
+  const a = (await home.boundingBox())!,
+    b = (await history.boundingBox())!;
+  const y = a.y + a.height / 2;
+  await page.mouse.move(a.x + a.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, y, { steps: 5 });
+  await expect(nav).toHaveAttribute("data-tracking", "");
+  await expect(home).toHaveAttribute("aria-current", "page");
+  expect(
+    await nav.evaluate((el) =>
+      parseFloat(el.style.getPropertyValue("--tab-x")),
+    ),
+  ).toBeCloseTo(300, 0);
+  await page.mouse.up();
+  await expect(history).toHaveAttribute("aria-current", "page");
+  await page.goBack();
+  await expect(home).toHaveAttribute("aria-current", "page");
+});
+
+test("lock playback defaults to the same video and persists opt-out", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "audioSession", {
+      value: { type: "auto" },
+    }),
+  );
+  const { tick } = await fixture(page, "Off");
+  await tick(31);
+  const session = () =>
+    page.evaluate(() => Reflect.get(navigator, "audioSession").type);
+  await expect.poll(session).toBe("playback");
+  const video = await page.locator(".watch video").elementHandle();
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  expect(
+    await video!.evaluate(
+      (v: HTMLVideoElement) => v.isConnected && v.currentTime === 31,
+    ),
+  ).toBe(true);
+  await page.getByLabel("Playback settings").click();
+  const toggle = page.getByRole("switch", { name: "Keep playing when locked" });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect.poll(session).toBe("auto");
+  await page.evaluate(() => sessionStorage.setItem("test-relaunch", "yes"));
+  await page.reload();
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.locator('[data-page="playback"]').click();
+  await expect(toggle).not.toBeChecked();
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.getByText("Ocean sunset").first().click();
+  await expect(page.locator(".watch video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+  expect(await session()).toBe("auto");
+});
+
+test("route entry motion respects reduced motion and clears after back", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const original = Element.prototype.animate;
+    Element.prototype.animate = function (frames, opts) {
+      if (typeof opts === "object" && opts?.id === "route-entry")
+        Reflect.set(
+          window,
+          "routeCount",
+          (Reflect.get(window, "routeCount") || 0) + 1,
+        );
+      return original.call(this, frames, opts);
+    };
+  });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await fixture(page, "Off", false, "", false);
+  await page.getByLabel("Search", { exact: true }).click();
+  await expect(page.getByLabel("Search YouTube")).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, "routeCount"))).toBe(1);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByLabel("Back", { exact: true }).click();
+  await expect(page.locator("article")).toHaveCount(2);
+  expect(await page.evaluate(() => Reflect.get(window, "routeCount"))).toBe(1);
+});
+
+test("touch tab drag cancels outside the bar and commits the released tab", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "CDP touch injection");
+  await fixture(page, "Off", false, "", false);
+  const client = await page.context().newCDPSession(page);
+  await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const nav = page.getByRole("navigation");
+  const selected = nav.locator("[aria-current]");
+  const box = (await nav.boundingBox())!;
+  const y = box.y + box.height / 2;
+  for (const outside of [true, false]) {
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: 55, y }],
+    });
+    for (const x of [88, 145, 211, 266]) {
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x, y: outside && x === 266 ? y - 100 : y }],
+      });
+    }
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await expect(selected).toHaveAttribute(
+      "aria-label",
+      outside ? "Home" : "History",
+    );
+  }
+});
+test("signed Home preview does not wait for a slow saved page archive", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        ["home", "feeds"].every(
+          (slot) => !!localStorage.getItem("itube:snapshot:" + slot),
+        ),
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(() => sessionStorage.setItem("test-relaunch", "yes"));
+  await page.addInitScript(() => {
+    const read = crypto.subtle.decrypt.bind(crypto.subtle);
+    crypto.subtle.decrypt = (options, key, bytes) => {
+      const name = new TextDecoder().decode(
+        (options as AesGcmParams).additionalData,
+      );
+      if (name === "itube:snapshot:feeds")
+        return new Promise<ArrayBuffer>((resolve) => {
+          Reflect.set(window, "releasePages", () =>
+            resolve(read(options, key, bytes)),
+          );
+        });
+      return read(options, key, bytes);
+    };
+  });
+  await page.reload();
+  await expect(page.locator(".restoring article").first()).toBeVisible();
+  await page.evaluate(() => Reflect.get(window, "releasePages")());
+  await expect(page.locator("main .card").first()).toBeVisible();
+});
+
+test("3g skips speculative feed lookups and still opens the chosen video", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "connection", {
+      value: Object.assign(new EventTarget(), { effectiveType: "3g" }),
+    });
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:previews",
+      "false",
+    );
+  });
+  const ids = lookups(page);
+  await page.clock.install();
+  await fixture(page, "Off", false, "", false);
+  await page.clock.fastForward(1100);
+  expect(ids).toHaveLength(0);
+  await page.getByText("Ocean sunset").click();
+  await expect(page.locator(".watch video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+  expect(ids).toHaveLength(1);
+});
+
+test("phone sheets share readable headers and fit compact widths", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 670 });
+  await fixture(page, "Off");
+  await page.getByLabel("Playback settings").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("header")).toHaveCSS("font-size", "17px");
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  if (process.env.SETTINGS_CAPTURE)
+    await page.screenshot({ path: "/tmp/125-playback.png" });
+  await page.getByLabel("Close", { exact: true }).click();
+  await page.getByLabel("Minimize").click();
+  await expect(page.locator(".mini")).toBeVisible();
+  await page.getByLabel("Video options").first().click();
+  await expect(dialog.locator("header")).toHaveCSS("font-size", "17px");
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  if (process.env.SETTINGS_CAPTURE)
+    await page.screenshot({ path: "/tmp/125-menu.png" });
 });

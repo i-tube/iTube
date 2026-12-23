@@ -51,10 +51,12 @@ export function Thumbnail({
   short = false,
   id,
   alternative,
+  priority,
 }: {
   id: string;
   short?: boolean;
   alternative?: string;
+  priority?: boolean;
 }) {
   return (
     <ThumbnailImage
@@ -62,6 +64,7 @@ export function Thumbnail({
       short={short}
       id={id}
       alternative={alternative}
+      priority={priority}
     />
   );
 }
@@ -69,10 +72,12 @@ function ThumbnailImage({
   id,
   short,
   alternative,
+  priority,
 }: {
   id: string;
   short: boolean;
   alternative?: string;
+  priority?: boolean;
 }) {
   // Freeze the fallback sequence for this mount so a parallel load cannot
   // shift its index while an image is decoding.
@@ -93,7 +98,8 @@ function ThumbnailImage({
     <img
       src={src}
       alt=""
-      loading="lazy"
+      loading={priority ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : "auto"}
       decoding="async"
       referrerPolicy="no-referrer"
       onError={next}

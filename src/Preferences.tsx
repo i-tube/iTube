@@ -145,3 +145,30 @@ function ShortcutGuide() {
     </>
   );
 }
+
+export function LockPlayback({
+  enabled,
+  change,
+}: {
+  enabled: boolean;
+  change: (on: boolean) => void;
+}) {
+  return (
+    <>
+      <label className="row">
+        Keep playing when locked
+        <input
+          type="checkbox"
+          role="switch"
+          checked={enabled}
+          onChange={(e) => change(e.target.checked)}
+        />
+      </label>
+      <small>
+        {"audioSession" in navigator
+          ? "Keeps the video stream and requests background audio. Uses video data and may pause other apps. iOS can still suspend playback."
+          : "This browser manages background playback automatically and doesn’t support audio session requests."}
+      </small>
+    </>
+  );
+}
