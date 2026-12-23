@@ -1,3 +1,5 @@
+import { rankClips } from "./discovery";
+import { read } from "./library";
 import { isGuest } from "./guest";
 import { anticipate } from "./lookahead";
 import { prepareSelection } from "./playback";
@@ -156,7 +158,8 @@ export function Shorts({
       active = false;
     };
   }, [user, visible, fallback, page, more, error, home]);
-  const clips = fallback ? page?.items || [] : embedded;
+  const [seen] = useState(() => read<string[]>("recentShorts", []));
+  const clips = rankClips(fallback ? page?.items || [] : embedded, seen, true);
   if (!clips.length && !expanded) return null;
   return (
     <section className="shortShelf" aria-label="Shorts">

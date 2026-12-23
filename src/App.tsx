@@ -1,3 +1,12 @@
+import {
+  SearchLibrary,
+  HomeShelves,
+  homeSections,
+  SectionOptions,
+} from "./LibrarySearch";
+import { rankClips } from "./discovery";
+import { lazy, Suspense } from "react";
+const Backup = lazy(() => import("./Backup"));
 import { useTabDrag } from "./tabDrag";
 import { feedScroller, feedY, installedFeed } from "./feedScroll";
 import {
@@ -56,6 +65,7 @@ import {
   setPerformanceSharing,
 } from "./performance";
 import {
+  warmFormats,
   useFeedPreparation,
   clearPrepared,
   limitedPreload,
@@ -313,6 +323,8 @@ function viewCount(v: Video) {
   );
 }
 function Feed({
+  settings,
+  sectionsHome,
   route,
   user,
   open,
@@ -331,6 +343,8 @@ function Feed({
   open: (tab: string, arg?: string, title?: string, selection?: string) => void;
   saved: Video[];
   hidden: Set<string>;
+  settings: boolean;
+  sectionsHome: string[];
   rulesLocal: ReturnType<typeof localFilters>;
   rename: (name: string) => void;
   startList: (items: Video[]) => void;
@@ -704,6 +718,9 @@ function Feed({
     const previews = read<[string, string][]>("searchPreviews", []);
     return (
       <section className="recent">
+        <div>
+          <SearchLibrary />
+        </div>
         {terms.map((t) => {
           const id = previews.find(([q]) => q === t)?.[1];
           return (
@@ -992,8 +1009,19 @@ function Feed({
           ))}
         </div>
       )}
+      {home && filter === "All" && page && sectionsHome.length > 0 && (
+        <HomeShelves
+          active={visible && !busy && !settings && !error}
+          key={sectionsHome.join("|")}
+          sections={sectionsHome}
+          items={items}
+          Tile={HistoryTile}
+          hidden={hidden}
+        />
+      )}
       {tab === "Search" && (
         <div className="chips searchTypes">
+          <SearchLibrary initial={arg} />
           {[...searchTypes.keys()].map((x) => (
             <button
               key={x}
@@ -1196,6 +1224,7 @@ export function App({
   const [inbox, setInbox] = useState(false);
   const [removed, revision] = useState(0);
   const [link, setLink] = useState<{ v: Video; at: number }>();
+  const [sectionsHome, changeSections] = useState(homeSections);
   const [rulesLocal, setLocal] = useState(localFilters);
   function changeLocal(next: typeof rulesLocal) {
     setLocal(next);
@@ -1442,6 +1471,10 @@ export function App({
     unobstructed &&
     (tab === "Home" || (tab === "Search" && !!arg));
   useFeedPreparation(!economy && prepare && unobstructed, inline);
+  useEffect(() => {
+    if (economy || !prepare || video || !canPrepare()) return;
+    return warmFormats();
+  }, [economy, prepare, !!video]);
   function updateQueue(list: Video[]) {
     if (!list.length) cycle(false);
     setQueue(list);
@@ -1503,7 +1536,9 @@ export function App({
       queue.current = {
         items: [
           v,
-          ...(list && offset >= 0 ? list.items.slice(offset + 1) : []),
+          ...(list && offset >= 0
+            ? rankClips(list.items.slice(offset + 1))
+            : []),
         ],
         token: list?.token || "",
       };
@@ -1536,11 +1571,28 @@ export function App({
     )
       return batchRequest.current.result;
     // Start the first Short immediately. Let the queue effect load its continuation.
-    const result = sequence(
-      user,
-      current.token ? current : undefined,
-      current.items.length ? 2 : 1,
-    ).finally(() => {
+    const result = (async () => {
+      let batch = await sequence(
+        user,
+        current.token ? current : undefined,
+        current.items.length ? 2 : 1,
+      );
+      const old = new Set(current.items.map((v) => v.id));
+      const recent = new Set(
+        read("freshShorts", true) ? read<string[]>("recentShorts", []) : [],
+      );
+      const fresh = rankClips(batch.items.filter((v) => !old.has(v.id))).some(
+        (v) => !recent.has(v.id),
+      );
+      if (
+        !fresh &&
+        batch.token &&
+        queue.current === current &&
+        !document.hidden
+      )
+        batch = await sequence(user, batch).catch(() => batch);
+      return batch;
+    })().finally(() => {
       if (
         batchRequest.current?.page.items === current.items &&
         batchRequest.current.page.token === current.token
@@ -1570,10 +1622,10 @@ export function App({
           )
             return;
           const ids = new Set(current.items.map((v) => v.id));
-          const extra = batch.items.filter((v) => !ids.has(v.id));
+          const extra = rankClips(batch.items.filter((v) => !ids.has(v.id)));
           if (!extra.length) return;
           queue.current = {
-            items: [...current.items, ...extra],
+            items: [...current.items.slice(-100), ...extra],
             token: batch.token,
           };
           watch((v) => (v?.id === current.items[shortIndex].id ? { ...v } : v));
@@ -1605,10 +1657,10 @@ export function App({
       )
         return;
       const ids = new Set(current.items.map((v) => v.id));
-      const extra = batch.items.filter((v) => !ids.has(v.id));
+      const extra = rankClips(batch.items.filter((v) => !ids.has(v.id)));
       if (!extra.length) throw Error();
       queue.current = {
-        items: [...current.items, ...extra],
+        items: [...current.items.slice(-100), ...extra],
         token: batch.token,
       };
       shortStep(direction);
@@ -1761,6 +1813,8 @@ export function App({
               )}
             </header>
             <Feed
+              settings={settings}
+              sectionsHome={sectionsHome}
               key={keyFor(route) + (tab === "History" ? removed : "")}
               startList={(items) => {
                 if (
@@ -2220,7 +2274,30 @@ export function App({
             links: appearance.links,
             feed: (
               <>
+                <SectionOptions
+                  guest={guest}
+                  value={sectionsHome}
+                  set={changeSections}
+                />
                 <h3>Home</h3>
+                <section>
+                  <label className="row">
+                    Prefer new Shorts
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      defaultChecked={read("freshShorts", true)}
+                      onChange={(e) => {
+                        store("freshShorts", e.target.checked);
+                        if (!e.target.checked) store("recentShorts", []);
+                      }}
+                    />
+                  </label>
+                  <small>
+                    Prefer unplayed clips on new shelves and future swipes.
+                    Turning off clears the last 200 clip IDs.
+                  </small>
+                </section>
                 <section>
                   {guest && (
                     <>
@@ -2433,6 +2510,9 @@ export function App({
             ),
             privacy: (
               <>
+                <Suspense fallback={<p>Loading backup tools…</p>}>
+                  <Backup />
+                </Suspense>
                 <h3>Optional reports</h3>
                 <section>
                   <label className="row">

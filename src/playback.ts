@@ -613,3 +613,45 @@ export function usePreload(
     };
   }, [video, next, previous]);
 }
+
+// Let the shell paint before asking WebKit about native HLS. No source,
+// playback, network request or AudioContext is needed for this query.
+let probed = false;
+export function warmFormats() {
+  if (probed || navigator.vendor !== "Apple Computer, Inc.") return;
+  let idle: number | undefined;
+  const probe = () => {
+    if (!canPrepare() || probed) return;
+    probed = true;
+    controller.abort();
+    supportsMedia(document.createElement("video"));
+  };
+  let timer = 0;
+  const stop = () => {
+    clearTimeout(timer);
+    if (idle !== undefined) cancelIdleCallback(idle);
+    idle = undefined;
+  };
+  // The probe is synchronous. Keep it away from scrolling and taps.
+  const schedule = () => {
+    stop();
+    if (probed || document.hidden) return;
+    timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function")
+        idle = requestIdleCallback(probe);
+      else probe();
+    }, 350);
+  };
+  const controller = new AbortController();
+  for (const name of ["scroll", "pointerdown", "visibilitychange"])
+    document.addEventListener(name, schedule, {
+      capture: true,
+      passive: true,
+      signal: controller.signal,
+    });
+  schedule();
+  return () => {
+    stop();
+    controller.abort();
+  };
+}

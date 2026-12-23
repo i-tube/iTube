@@ -1,3 +1,4 @@
+import { markShort } from "./discovery";
 import { supportsMedia } from "./directMedia";
 import { usePlaybackTools } from "./PlaybackTools";
 import { SaveMoment } from "./Personal";
@@ -399,7 +400,19 @@ export function Player({
     if (saveDefaults(creator, patch)) updatePreferences(defaults(creator));
     else notify("Couldn’t save channel preferences.");
   }
-  const { speed, controls: speedControls } = useSpeed(media, creator);
+  const { speed, controls: speedControls } = useSpeed(
+    media,
+    creator,
+    !!item.short,
+    !!(source?.live || item.live),
+    item.duration,
+    !!source &&
+      !economy &&
+      (listening ||
+        (!source.file
+          ? navigator.vendor !== "Apple Computer, Inc."
+          : source.file.selected.combined)),
+  );
   const id = item.id;
   const v = {
     ...item,
@@ -795,7 +808,11 @@ export function Player({
         !(activeStream?.live || item.live) &&
         Number.isFinite(video.duration)
       ) {
-        video.currentTime = Math.min(previewTime, video.duration);
+        if (
+          metrics.reused !== "preview" ||
+          Math.abs(video.currentTime - previewTime) > 0.5
+        )
+          video.currentTime = Math.min(previewTime, video.duration);
         snapshot();
         return;
       }
@@ -812,7 +829,12 @@ export function Player({
       snapshot();
     });
     let recorded = false;
+    let countedShort = false;
     function playing() {
+      if (item.short && !countedShort) {
+        countedShort = true;
+        markShort(id);
+      }
       // Restore only a lost automatic category. Never take over an
       // interrupted session or an explicitly selected recording category.
       const session = lockSession.current;
@@ -1582,7 +1604,8 @@ export function Player({
       .then((data) => {
         if (active) {
           metrics.detailsMs = Math.round(performance.now() - requested);
-          if (item.short && data.title) rememberTitle(id, data.title);
+          if (item.short && data.title)
+            rememberTitle(id, data.title, data.channel, data.by);
           if (data.rating) recordRating(user, id, data.rating);
           set(data);
         }
