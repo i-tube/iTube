@@ -6956,6 +6956,21 @@ test("lock playback defaults to the same video and persists opt-out", async ({
   const session = () =>
     page.evaluate(() => Reflect.get(navigator, "audioSession").type);
   await expect.poll(session).toBe("playback");
+  expect(
+    await page.locator(".watch video").evaluate((v) => {
+      const audio = Reflect.get(navigator, "audioSession");
+      function start(type: string, state: string) {
+        Object.assign(audio, { type, state });
+        v.dispatchEvent(new Event("playing"));
+        return audio.type;
+      }
+      return [
+        start("auto", "interrupted"),
+        start("play-and-record", "active"),
+        start("auto", "active"),
+      ];
+    }),
+  ).toEqual(["auto", "play-and-record", "playback"]);
   const video = await page.locator(".watch video").elementHandle();
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
@@ -7189,12 +7204,28 @@ for (const scenario of [
     const calls = await page
       .locator(".watch video")
       .evaluate(async (v: HTMLVideoElement, scenario) => {
+        let clock = 1000;
+        const order: string[] = [];
+        if (scenario === "before hide" || scenario === "playing") {
+          Object.defineProperty(performance, "now", {
+            configurable: true,
+            value: () => clock,
+          });
+          const set = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (key, value) {
+            if (key.includes("pos:") || key.endsWith("pendingError:background"))
+              order.push("save");
+            set.call(this, key, value);
+          };
+        }
         let attempts = 0,
           paused = scenario === "already paused";
         Object.defineProperty(v, "paused", { get: () => paused });
         v.muted = scenario.endsWith("muted");
         v.play = async () => {
           attempts++;
+          order.push("play");
+          clock += 310;
           if (scenario === "aborted") throw new DOMException("", "AbortError");
           if (scenario.endsWith("denied"))
             throw new DOMException("", "NotAllowedError");
@@ -7227,11 +7258,16 @@ for (const scenario of [
           const now = Date.now();
           Date.now = () => now + 1100;
         }
+        clock += 175;
         Object.defineProperty(document, "hidden", {
           value: true,
           configurable: true,
         });
         document.dispatchEvent(new Event("visibilitychange"));
+        if (scenario === "playing") {
+          order.length = 0;
+          clock += 35;
+        }
         if (scenario === "pagehide")
           window.dispatchEvent(new Event("pagehide"));
         if (scenario === "interrupted")
@@ -7244,6 +7280,11 @@ for (const scenario of [
         else if (scenario !== "before hide" && !scenario.startsWith("early "))
           v.pause();
         await Promise.resolve();
+        if (
+          (scenario === "before hide" || scenario === "playing") &&
+          (order[0] !== "play" || !order.includes("save"))
+        )
+          throw new Error("Resume order: " + order.join(","));
         const first = attempts;
         v.pause();
         return [first, attempts, v.currentTime];
@@ -7272,6 +7313,20 @@ for (const scenario of [
       return;
     }
     expect(draft).toContain('"hidden"');
+    if (scenario === "before hide")
+      expect(JSON.parse(draft!).body).toMatchObject({
+        pauseMs: -175,
+        attemptMs: 0,
+        playingMs: 310,
+      });
+    if (scenario === "playing")
+      expect(JSON.parse(draft!).body).toMatchObject({
+        pauseMs: 35,
+        attemptMs: 35,
+        playingMs: 345,
+      });
+    if (scenario === "early denied")
+      expect(JSON.parse(draft!).body.playingMs).toBeNull();
     if (scenario === "relaunch") {
       await page.reload();
     } else {

@@ -2,6 +2,7 @@ import {
   reportingEnabled,
   saveBackground,
   type BackgroundStep,
+  type LockTiming,
 } from "./diagnostics";
 
 // Keep the event order, never the media position, exception or wall time.
@@ -13,8 +14,19 @@ export function backgroundTrace(
 ) {
   let sequence: BackgroundStep[] | undefined;
   let pageHidden = false;
-  let pausedAt = 0,
-    baseline = 0,
+  let pausedAt: number | undefined;
+  let hiddenAt = 0,
+    pending = false,
+    auto = false;
+  function empty(): LockTiming {
+    return { pauseMs: null, attemptMs: null, playingMs: null };
+  }
+  let timing = empty();
+  function offset(at = performance.now()) {
+    const ms = Math.round(at - hiddenAt);
+    return ms <= 60000 ? ms : null;
+  }
+  let baseline = 0,
     advanced = false;
   const session = (
     navigator as Navigator & {
@@ -30,7 +42,7 @@ export function backgroundTrace(
   }
   function clear() {
     sequence = undefined;
-    pausedAt = 0;
+    pausedAt = undefined;
     pageHidden = false;
   }
   function add(...events: BackgroundStep[]) {
@@ -40,14 +52,26 @@ export function backgroundTrace(
       if (sequence.length < 22) sequence.push(event);
       else sequence[22] = "truncated";
     }
-    saveBackground(video, engine(), sequence, false);
+    // Keep storage and serialization off the synchronous play() path.
+    if (!pending) {
+      pending = true;
+      queueMicrotask(() => {
+        pending = false;
+        if (sequence) saveBackground(video, engine(), sequence, false, timing);
+      });
+    }
   }
-  function begin(reason: BackgroundStep) {
+  function begin(reason: BackgroundStep, at: number) {
     if (sequence || !reportingEnabled()) return;
     sequence = pageHidden ? ["pagehide"] : [];
-    if (pausedAt && Date.now() - pausedAt <= 2000)
+    hiddenAt = at;
+    timing = empty();
+    auto = false;
+    if (pausedAt !== undefined && hiddenAt - pausedAt <= 2000) {
+      timing.pauseMs = Math.round(pausedAt - hiddenAt);
       sequence.push("pause_before_hide");
-    pausedAt = 0;
+    }
+    pausedAt = undefined;
     baseline = video.currentTime;
     advanced = false;
     add("hidden", state(), reason);
@@ -68,7 +92,7 @@ export function backgroundTrace(
           ? "returned_paused"
           : "returned_running",
     );
-    saveBackground(video, engine(), sequence, true);
+    saveBackground(video, engine(), sequence, true, timing);
     clear();
   }
   function progress() {
@@ -82,15 +106,30 @@ export function backgroundTrace(
       add("advanced");
     }
   }
-  function pause(reason: BackgroundStep) {
-    if (!sequence) pausedAt = Date.now();
-    if (sequence) add("pause", state(), reason);
+  function pause(reason: BackgroundStep, at: number) {
+    if (!sequence) pausedAt = at;
+    else {
+      if (timing.attemptMs === null && timing.pauseMs === null)
+        timing.pauseMs = offset(at);
+      add("pause", state(), reason);
+    }
+  }
+  function attempt() {
+    if (!sequence || sequence.length > 22 || timing.pauseMs === null) return;
+    timing.attemptMs = offset();
+    auto = timing.attemptMs !== null;
+  }
+  function cancelAttempt() {
+    auto = false;
   }
   function playing() {
-    pausedAt = 0;
+    pausedAt = undefined;
+    if (sequence && auto && sequence.length < 22) timing.playingMs = offset();
+    auto = false;
     add("playing");
   }
   function remotePlay() {
+    auto = false;
     baseline = video.currentTime;
     advanced = false;
     add("remote_play");
@@ -103,5 +142,16 @@ export function backgroundTrace(
     { signal },
   );
   window.addEventListener("itube-reporting-off", clear, { signal });
-  return { pagehide, begin, add, pause, playing, progress, remotePlay, finish };
+  return {
+    attempt,
+    cancelAttempt,
+    pagehide,
+    begin,
+    add,
+    pause,
+    playing,
+    progress,
+    remotePlay,
+    finish,
+  };
 }

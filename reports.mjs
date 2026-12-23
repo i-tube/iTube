@@ -97,6 +97,28 @@ export function validReport(data) {
     )
       return false;
     keys.push("steps");
+    // Previously installed clients do not include relative event times.
+    if (Object.hasOwn(data, "pauseMs")) {
+      const { pauseMs, attemptMs, playingMs } = data;
+      const offset = (value, min) =>
+        value === null ||
+        (Number.isInteger(value) && value >= min && value <= 60000);
+      if (
+        !offset(pauseMs, -2000) ||
+        !offset(attemptMs, 0) ||
+        !offset(playingMs, 0) ||
+        (attemptMs !== null &&
+          (pauseMs === null ||
+            pauseMs > attemptMs ||
+            !data.steps.includes("attempt"))) ||
+        (playingMs !== null &&
+          (attemptMs === null ||
+            attemptMs > playingMs ||
+            !data.steps.includes("playing")))
+      )
+        return false;
+      keys.push("pauseMs", "attemptMs", "playingMs");
+    }
   }
   if (
     Object.keys(data).length !== keys.length ||
