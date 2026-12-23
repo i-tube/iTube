@@ -18,6 +18,7 @@ export type Video = {
   live?: boolean;
   upcoming?: number;
   short?: boolean;
+  queueStart?: number;
 };
 export type Client = Innertube;
 let feedRequest: AbortController | undefined;

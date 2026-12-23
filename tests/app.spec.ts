@@ -6130,6 +6130,9 @@ test("guest launch, public search, playback and local library never request acco
     page.getByRole("button", { name: "Sign in", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".welcome")).toHaveCount(0);
+  await expect(
+    page.getByLabel("Paste YouTube link", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Subscriptions" })).toHaveCount(
     0,
   );
@@ -7499,4 +7502,127 @@ test.describe("fullscreen touch", () => {
         await expect(video).toHaveJSProperty("currentTime", 34);
       },
     );
+});
+
+test.describe("clipboard links", () => {
+  test.use({ hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  const paste = "Paste YouTube link";
+  async function setup(page: Page, text: string | null) {
+    await page.addInitScript((text) => {
+      Reflect.set(window, "reads", 0);
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          readText: async () => {
+            Reflect.set(window, "reads", Reflect.get(window, "reads") + 1);
+            if (text === null) throw new DOMException("", "NotAllowedError");
+            return text;
+          },
+        },
+      });
+    }, text);
+    await fixture(page, "Off", false, "", false);
+    const button = page.getByRole("button", { name: paste });
+    await expect(button).toBeVisible();
+    expect(await page.evaluate(() => Reflect.get(window, "reads"))).toBe(0);
+    expect(
+      await button.evaluate((b) =>
+        b.nextElementSibling?.getAttribute("aria-label"),
+      ),
+    ).toBe("Search");
+    await button.tap();
+    const sheet = page.getByRole("dialog", { name: paste });
+    await expect(sheet).toBeVisible();
+    expect(await page.evaluate(() => Reflect.get(window, "reads"))).toBe(1);
+    return sheet;
+  }
+  test("preview stays private and Play now honors a copied timestamp", async ({
+    page,
+  }) => {
+    const requests: string[] = [];
+    page.on("request", (r) => requests.push(r.url() + (r.postData() || "")));
+    const sheet = await setup(
+      page,
+      "private-message (https://youtu.be/abcdefghijk?si=secret-tag&t=1m12s).",
+    );
+    await expect(sheet).toContainText("Start at 1:12");
+    await expect(sheet).toContainText("Ocean sunset");
+    await expect(page.locator(".watch video")).toHaveCount(0);
+    if (process.env.PASTE_CAPTURE)
+      await page.screenshot({ path: "/tmp/itube-paste.png" });
+    await sheet.getByText("Play now").tap();
+    const video = page.locator(".watch video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await video.dispatchEvent("loadedmetadata");
+    await expect(video).toHaveJSProperty("currentTime", 72);
+    expect(requests.join(" ")).not.toMatch(
+      /private-message|secret-tag|suggestqueries/,
+    );
+    expect(
+      await page.evaluate(() =>
+        JSON.stringify([localStorage, sessionStorage, location.href]),
+      ),
+    ).not.toMatch(/private-message|secret-tag/);
+  });
+  test("Shorts open vertically", async ({ page }) => {
+    const sheet = await setup(
+      page,
+      "https://www.youtube.com/shorts/abcdefghijk",
+    );
+    await expect(sheet).toContainText("YouTube Short");
+    await sheet.getByText("Play now").tap();
+    await expect(page.locator(".reel video")).toHaveAttribute(
+      "data-stream",
+      /googlevideo/,
+    );
+  });
+  for (const path of [
+    "watch?v=abcdefghijk&t=1m",
+    "shorts/abcdefghijk?start=60",
+  ])
+    test(
+      "queue keeps position and does not start playback " + path,
+      async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 680 });
+        const sheet = await setup(page, "https://m.youtube.com/" + path);
+        await sheet.getByText("Add to queue").tap();
+        await expect(sheet).toHaveCount(0);
+        await expect(page.locator(".watch video")).toHaveCount(0);
+        expect(
+          await page
+            .locator("header.top")
+            .evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+        await page.getByRole("button", { name: paste }).tap();
+        await sheet.getByText("Add to queue").tap();
+        await page.getByLabel("Queue", { exact: true }).tap();
+        await expect(page.locator(".queueItem")).toHaveCount(1);
+        await page.getByText("Play next", { exact: true }).tap();
+        const video = page.locator(".watch:not(.reel) video");
+        await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+        await video.dispatchEvent("loadedmetadata");
+        await expect(video).toHaveJSProperty("currentTime", 60);
+      },
+    );
+  test("denied clipboard and unsupported text allow manual paste or cancel", async ({
+    page,
+  }) => {
+    const sheet = await setup(page, null);
+    await expect(sheet).toContainText("Clipboard unavailable");
+    const field = sheet.getByLabel("YouTube link", { exact: true });
+    await field.fill("https://youtube.com.example.org/watch?v=abcdefghijk");
+    await expect(sheet).toContainText("No YouTube link found");
+    await expect(sheet.getByText("Play now")).toHaveCount(0);
+    await field.evaluate((el) => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: { getData: () => "https://youtube.com/live/abcdefghijk#t=9" },
+      });
+      el.dispatchEvent(event);
+    });
+    await expect(sheet).toContainText("Start at 0:09");
+    await sheet.getByLabel("Close", { exact: true }).tap();
+    await expect(page.locator(".watch video")).toHaveCount(0);
+    await expect(page.getByLabel("Queue", { exact: true })).toHaveCount(0);
+  });
 });

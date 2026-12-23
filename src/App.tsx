@@ -69,6 +69,7 @@ import { clearThumbnails } from "./thumbnails";
 import { useUpdates } from "./updates";
 import { SettingsSheet } from "./SettingsSheet";
 import { snapshot, saveSnapshot, clearSnapshots } from "./session";
+import { usePasteVideo } from "./PasteVideo";
 import { Queue } from "./Queue";
 import { LockPlayback, incoming, useAppearance } from "./Preferences";
 import { markRead, useSubscriptions } from "./Subscriptions";
@@ -1380,8 +1381,23 @@ export function App({
   }
   const [queueOpen, showQueue] = useState(false);
   const releaseStats = settings ? releases() : [];
+  const pasteReplay = useRef(0);
+  const paste = usePasteVideo(
+    (v, time) => {
+      if (video?.id === v.id) pasteReplay.current++;
+      play(v, undefined, time);
+    },
+    (v, time) => enqueue({ ...v, short: false, queueStart: time }, false),
+  );
   const unobstructed =
-    !shared && !video && !settings && !menu && !queueOpen && !inbox && !link;
+    !paste.active &&
+    !shared &&
+    !video &&
+    !settings &&
+    !menu &&
+    !queueOpen &&
+    !inbox &&
+    !link;
   const updates = useUpdates(
     unobstructed && !message && tab === "Home" && !route.selection,
   );
@@ -1421,9 +1437,9 @@ export function App({
     } else consume(target);
     setListenNext(listen);
     selectedAt.current = performance.now();
-    previewTime.current = undefined;
+    previewTime.current = target.queueStart;
     trackVideo(target);
-    watch(target);
+    watch(withoutQueueStart(target));
   }
   const queue = useRef<Page>({ items: [], token: "" });
   const pendingShort = useRef<Page | null>(null);
@@ -1431,7 +1447,14 @@ export function App({
     ? queue.current.items.findIndex((c) => c.id === video.id)
     : -1;
 
+  function withoutQueueStart({ queueStart, ...v }: Video) {
+    return v;
+  }
   function play(v: Video, list?: Page, time?: number) {
+    if (v.queueStart) {
+      time ??= v.queueStart;
+      v = withoutQueueStart(v);
+    }
     if (v.short) {
       originTab.current = tab;
       shortStep(0);
@@ -1634,7 +1657,7 @@ export function App({
                   {tab === "Home" ? (
                     <div className="brand">
                       <img src="/icon.svg" alt="" />
-                      iTube
+                      <span>iTube</span>
                     </div>
                   ) : (
                     <div className="heading">
@@ -1684,6 +1707,7 @@ export function App({
                           <RotateCw size={20} />
                         </button>
                       )}
+                    {paste.button}
                     <button aria-label="Search" onClick={() => open("Search")}>
                       <Search />
                     </button>
@@ -1758,7 +1782,7 @@ export function App({
       )}
       {video && (
         <Player
-          key={video.id}
+          key={video.id + ":" + pasteReplay.current}
           sleep={sleep}
           setSleep={setSleep}
           locked={locked}
@@ -1801,6 +1825,7 @@ export function App({
           expand={() => play(video)}
         />
       )}
+      {paste.sheet}
       {shared && (
         <Sheet title="Shared video" close={() => receive(undefined)}>
           <div className="list">

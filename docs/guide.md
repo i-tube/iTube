@@ -27,6 +27,10 @@ After signing in, use the import prompt or **Settings → Import guest data**. M
 
 ### Open a shared video
 
+Tap the clipboard beside **Search** to paste a YouTube link, including a link in a copied message. On iPhone, confirm **Paste** if asked. If reading the clipboard is unavailable, touch and hold the field to paste manually. Choose **Play now** or **Add to queue**. Both keep the link’s start time. Shorts open in the Shorts player when played immediately and play once as regular videos in the queue.
+
+iTube reads the clipboard only when you tap the button. It finds the first supported link on your device. The preview loads a thumbnail using the video ID. The surrounding message and tracking parameters stay out of searches and the queue.
+
 Installed browsers with Web Share Target support can offer iTube in the system share menu. Choose **Play** to use the link’s timestamp or queue a regular video from the beginning. iTube accepts YouTube watch, live, Shorts and youtu.be links. The browser sends the shared URL or text as a query to the host before iTube clears the address, so avoid sharing sensitive text.
 
 [Safari lacks this share target](https://bugs.webkit.org/show_bug.cgi?id=194593). On iPhone, paste the link in Search or create an [Apple Shortcut](https://support.apple.com/en-gb/guide/shortcuts/apd163eb9f95/ios).
