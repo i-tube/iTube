@@ -8,9 +8,11 @@ import { cache, saveFeeds } from "./navigation";
 
 export function NewPlaylist({
   video,
+  queue,
   done,
 }: {
   video?: Video;
+  queue?: Video[];
   done: (id: string, title: string) => void;
 }) {
   const { user, notify } = useContext(Context);
@@ -32,7 +34,11 @@ export function NewPlaylist({
           const r = await user.actions.execute("/playlist/create", {
             title,
             privacyStatus: "PRIVATE",
-            ...(video ? { videoIds: [video.id] } : {}),
+            ...(queue
+              ? { videoIds: queue.map((v) => v.id) }
+              : video
+                ? { videoIds: [video.id] }
+                : {}),
           });
           const id = r.data?.playlistId;
           if (!id || !accepted(r) || !/^PL[-\w]+$/.test(id)) throw Error();
@@ -57,7 +63,14 @@ export function NewPlaylist({
         placeholder="Playlist name"
         aria-label="Playlist name"
       />
-      <small>Private on YouTube{video ? " · Adds this video" : ""}</small>
+      <small>
+        Private on YouTube
+        {queue
+          ? " · " + queue.length + " queued · Videos only, without start times"
+          : video
+            ? " · Adds this video"
+            : ""}
+      </small>
       {error && (
         <p role="alert">
           Couldn’t confirm creation. Check YouTube before retrying.
@@ -79,7 +92,7 @@ export function NewPlaylist({
       }}
     >
       <Plus />
-      New playlist
+      {queue ? "Save queue as playlist" : "New playlist"}
     </button>
   );
 }

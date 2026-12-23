@@ -89,7 +89,7 @@ export function usePreviewTarget(
         });
       // Resolve the same card the preview will use, without starting media
       // until the scroll has settled. A tap can join this request.
-      lookup = window.setTimeout(() => choose(true), 230);
+      lookup = window.setTimeout(() => choose(true), 150);
       timer = window.setTimeout(() => choose(), 540);
     }
     const resize = new ResizeObserver(schedule);

@@ -149,10 +149,26 @@ export function rememberTitle(id: string, title: string) {
 }
 // A public partial response avoids downloading recommendations for each card.
 // Use the existing relay without the signed-in client's OAuth or visitor headers.
-async function lookup(v: Video, epoch: number) {
+export async function pasteDetails(v: Video, signal: AbortSignal) {
+  let item = v;
+  await lookup(v, generation, {
+    signal,
+    update: (next) => {
+      item = next;
+    },
+  });
+  return item;
+}
+async function lookup(
+  v: Video,
+  epoch: number,
+  preview?: { signal: AbortSignal; update: (v: Video) => void },
+) {
   const { NAME: clientName, VERSION: clientVersion } = Constants.CLIENTS.TV;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6000);
+  const abort = () => controller.abort();
+  preview?.signal.addEventListener("abort", abort);
+  const timer = setTimeout(abort, 6000);
   try {
     const response = await fetch("/relay", {
       method: "POST",
@@ -164,9 +180,10 @@ async function lookup(v: Video, epoch: number) {
         url:
           "https://www.youtube.com/youtubei/v1/next?" +
           new URLSearchParams({
-            fields: v.short
-              ? fields + "(title," + ownerFields + ")"
-              : fields + "/" + ownerFields,
+            fields:
+              preview || v.short
+                ? fields + "(title," + ownerFields + ")"
+                : fields + "/" + ownerFields,
           }),
         headers: {
           "x-youtube-client-name": "7",
@@ -190,7 +207,8 @@ async function lookup(v: Video, epoch: number) {
           text?.simpleText ||
           text?.runs?.map((t: { text: string }) => t.text).join("");
         if (v.short && title) rememberTitle(v.id, title);
-        const owner = row.videoMetadataRenderer?.owner?.videoOwnerRenderer;
+        const owner =
+          row.videoMetadataRenderer?.owner?.videoOwnerRenderer ?? {};
         const images = owner?.thumbnail?.thumbnails;
         const src =
           stackedAvatars(owner?.avatarStack?.avatarStackViewModel) ||
@@ -199,7 +217,7 @@ async function lookup(v: Video, epoch: number) {
                 (images.find((i) => i.width >= 80) || images.at(-1))?.url,
               )
             : undefined);
-        if (!src) continue;
+        if (!preview && !src) continue;
         const channel =
           owner.subscribeButton?.subscribeButtonRenderer?.channelId ||
           owner.navigationEndpoint?.browseEndpoint?.browseId ||
@@ -208,11 +226,21 @@ async function lookup(v: Video, epoch: number) {
           owner.title?.simpleText ||
           owner.title?.runs?.map((t: { text: string }) => t.text).join("") ||
           v.by;
+        if (preview && (title || by))
+          preview.update({
+            ...v,
+            title: title || v.title,
+            by,
+            channel,
+            avatar: src,
+          });
+        if (!src) continue;
         rememberLogo({ ...v, by, channel, avatar: src });
         return src;
       }
     }
   } finally {
+    preview?.signal.removeEventListener("abort", abort);
     clearTimeout(timer);
   }
 }

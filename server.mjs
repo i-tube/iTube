@@ -252,8 +252,10 @@ async function relay(req, res) {
         data.privacyStatus !== "PRIVATE" ||
         (data.videoIds !== undefined &&
           (!Array.isArray(data.videoIds) ||
-            data.videoIds.length !== 1 ||
-            !video(data.videoIds[0])))
+            !data.videoIds.length ||
+            data.videoIds.length > 100 ||
+            new Set(data.videoIds).size !== data.videoIds.length ||
+            !data.videoIds.every(video)))
       )
         return reject();
       body = JSON.stringify({

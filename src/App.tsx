@@ -1387,7 +1387,16 @@ export function App({
       if (video?.id === v.id) pasteReplay.current++;
       play(v, undefined, time);
     },
-    (v, time) => enqueue({ ...v, short: false, queueStart: time }, false),
+    (items) => {
+      const ids = new Set(items.map((v) => v.id));
+      updateQueue([...upNext.filter((v) => !ids.has(v.id)), ...items]);
+      notify(
+        items.length === 1
+          ? "Added to queue"
+          : items.length + " videos added to queue",
+      );
+    },
+    (id) => open("Playlist", id, "Playlist"),
   );
   const unobstructed =
     !paste.active &&
@@ -2477,6 +2486,24 @@ export function App({
                               ? Math.round(r.start / r.plays) + " ms"
                               : "—"}
                           </dd>
+                          {r.videoFrames > 0 && (
+                            <>
+                              <dt>Video first frame</dt>
+                              <dd>
+                                {Math.round(r.videoFrameMs / r.videoFrames)} ms
+                                · {r.videoFrames}×
+                              </dd>
+                            </>
+                          )}
+                          {r.shortFrames > 0 && (
+                            <>
+                              <dt>Shorts first frame</dt>
+                              <dd>
+                                {Math.round(r.shortFrameMs / r.shortFrames)} ms
+                                · {r.shortFrames}×
+                              </dd>
+                            </>
+                          )}
                           <dt>Failed starts</dt>
                           <dd>{r.failedStarts}</dd>
                           <dt>CDN refusals (403)</dt>

@@ -182,6 +182,7 @@ export function Player({
     el.playsInline = true;
     el.preload = "auto";
     host.current!.append(el);
+    if (warm.current && el.readyState >= 2) cover(false);
     return () => {
       el.remove();
     };
@@ -424,28 +425,6 @@ export function Player({
   useLayoutEffect(() => {
     if (!mini) window.scrollTo(0, 0);
   }, [mini, item.short]);
-  useEffect(() => {
-    let active = true;
-    const requested = performance.now();
-    void watch(user, id)
-      .then((data) => {
-        if (active) {
-          metrics.detailsMs = Math.round(performance.now() - requested);
-          if (item.short && data.title) rememberTitle(id, data.title);
-          if (data.rating) recordRating(user, id, data.rating);
-          set(data);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          metrics.failures++;
-          reportError("details");
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [id, user]);
   useEffect(() => {
     const video = media.current!;
     if (!listening) cover(video.readyState < 2);
@@ -1169,7 +1148,12 @@ export function Player({
         video.paused && (started || !!resume?.paused || !!retryState?.paused);
       savedTime = video.currentTime || last || restoreTime || resume?.time || 0;
       if (earlyDeadline) continuePlayback(earlyDeadline);
-      savePause();
+      // A hide followed immediately by pause should checkpoint only once.
+      // Let the pause event issue play() before synchronous storage work.
+      if (lockWindow.current) {
+        clearTimeout(pendingPosition);
+        pendingPosition = window.setTimeout(savePause, lockGraceMs);
+      } else savePause();
     }
     function probe() {
       clearTimeout(foregroundCheck);
@@ -1324,12 +1308,13 @@ export function Player({
         trace?.begin(reason, hiddenAt);
         background(reason === "armed" && early ? deadline : 0);
       },
-      options,
+      { ...options, capture: true },
     );
     window.addEventListener(
       "pagehide",
       () => {
         earlyPause.current = 0;
+        if (pendingPosition !== undefined) savePause();
         trace?.pagehide();
         lockWindow.current = 0;
         background();
@@ -1577,6 +1562,28 @@ export function Player({
       video.load();
     };
   }, [id, user, retry, media]);
+  useEffect(() => {
+    let active = true;
+    const requested = performance.now();
+    void watch(user, id)
+      .then((data) => {
+        if (active) {
+          metrics.detailsMs = Math.round(performance.now() - requested);
+          if (item.short && data.title) rememberTitle(id, data.title);
+          if (data.rating) recordRating(user, id, data.rating);
+          set(data);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          metrics.failures++;
+          reportError("details");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, user]);
   const knownChannel = /^UC[-\w]{22}$/.test(v.channel);
   const exempt = knownChannel && exceptions.includes(v.channel);
   const resolvingChannel = exceptions.length > 0 && !knownChannel && !details;

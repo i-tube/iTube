@@ -2704,6 +2704,37 @@ for (const reduced of [true, false])
     },
   );
 
+test("installed edge drag shows the previous channel and releases on hide", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "standalone", { value: true }),
+  );
+  await fixture(page, "Off", false, "", false);
+  await page.getByLabel("Search", { exact: true }).click();
+  await page.locator("main").evaluate((target) => {
+    for (const [name, x] of [
+      ["touchstart", 60],
+      ["touchmove", 165],
+    ] as const) {
+      const event = new Event(name, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "touches", {
+        value: [{ clientX: x, clientY: 270 }],
+      });
+      target.dispatchEvent(event);
+    }
+  });
+  await expect(page.locator(".backPreview")).toContainText("Blue");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      value: true,
+      configurable: true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.locator(".backPreview")).toHaveCount(0);
+  await expect(page.locator(".slidingBack")).toHaveCount(0);
+});
 test("edge navigation previews the destination, cancels and commits once", async ({
   page,
 }) => {
@@ -3197,6 +3228,13 @@ test("mini grip expands continuously, cancels and retains playback", async ({
 test("next Short reuses the prepared video and a hold never becomes a tap or swipe", async ({
   page,
 }) => {
+  // Exercise explicit media preparation even where Safari defaults to lookup only.
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:lookupOnly",
+      "false",
+    ),
+  );
   await fixture(page, "Off", false, "", false);
   await page.evaluate(() => {
     const create = document.createElement.bind(document);
@@ -3327,6 +3365,11 @@ test("playback by release shows local frame and buffering totals alongside an ea
   page,
 }) => {
   await page.addInitScript(() => {
+    HTMLVideoElement.prototype.requestVideoFrameCallback = function (cb) {
+      return requestAnimationFrame((now) =>
+        cb(now, {} as VideoFrameCallbackMetadata),
+      );
+    };
     localStorage.setItem(
       "itube:releaseStats",
       JSON.stringify([
@@ -3364,6 +3407,9 @@ test("playback by release shows local frame and buffering totals alongside an ea
   const totals = page.locator(".releaseStats");
   await expect(totals.locator("section").first()).toContainText(
     "Selection to player",
+  );
+  await expect(totals.locator("section").first()).toContainText(
+    "Video first frame",
   );
   await expect(totals.locator("section").first()).toContainText("3 / 500");
   await expect(totals.locator("section").last()).toContainText("600 ms");
@@ -4537,6 +4583,48 @@ test("mixed Home refresh promotes unseen uploads and keeps completed videos acce
     "abcdefghijk",
     "finished000",
   ]);
+});
+test("decoded preview moves with the stage without a still overlay", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const clip = page.locator(".feedPlayback.ready video");
+  await expect(clip).toBeVisible();
+  await clip.evaluate((v) => {
+    Object.defineProperty(v, "readyState", { get: () => 4 });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const a = animate.call(this, frames, options);
+      if (a.id === "preview-open") {
+        a.pause();
+        Reflect.set(window, "original", v);
+      }
+      return a;
+    };
+  });
+  await page
+    .locator(".feedPlayback.ready")
+    .evaluate((el) =>
+      el.closest("article")!.querySelector<HTMLButtonElement>(".card")!.click(),
+    );
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          Reflect.get(window, "original") ===
+          document.querySelector(".watch video"),
+      ),
+    )
+    .toBe(true);
+  await expect(page.locator("body > .movingPoster,.frameCover")).toHaveCount(0);
+  await page.mouse.click(10, 700);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        document.getAnimations().some((a) => a.id === "preview-open"),
+      ),
+    )
+    .toBe(false);
 });
 test("opening a buffering preview keeps the in-flight player", async ({
   page,
@@ -7335,7 +7423,7 @@ for (const scenario of [
         });
         document.dispatchEvent(new Event("visibilitychange"));
         if (scenario === "playing") {
-          order.length = 0;
+          // Include hide-time storage writes, not just the pause handler.
           clock += 35;
         }
         if (scenario === "pagehide")
@@ -7564,6 +7652,83 @@ test.describe("clipboard links", () => {
       ),
     ).not.toMatch(/private-message|secret-tag/);
   });
+  test("multiple links keep order, resolve public titles and save a private queue", async ({
+    page,
+  }) => {
+    const sheet = await setup(page, null);
+    const writes: unknown[] = [];
+    await page.route("**/relay", (r) => {
+      const { url, body, headers } = r.request().postDataJSON();
+      if (url.includes("playlist/create")) {
+        writes.push(JSON.parse(body));
+        return r.fulfill({ json: { playlistId: "PLcreated" } });
+      }
+      if (!url.includes("/next?") || JSON.parse(body).videoId !== "otherclip12")
+        return r.fallback();
+      expect(headers.authorization).toBeUndefined();
+      const videoMetadataRenderer = {
+        title: { simpleText: "River" },
+        owner: { videoOwnerRenderer: { title: { simpleText: "Green" } } },
+      };
+      const results = {
+        contents: [
+          { itemSectionRenderer: { contents: [{ videoMetadataRenderer }] } },
+        ],
+      };
+      return r.fulfill({
+        json: {
+          contents: { singleColumnWatchNextResults: { results: { results } } },
+        },
+      });
+    });
+    await page.evaluate(() => {
+      for (const id of ["otherclip12", "abcdefghijk"])
+        localStorage.setItem(
+          "itube:profile:00000000-0000-4000-8000-000000000001:pos:" + id,
+          JSON.stringify({ time: 20, length: 120 }),
+        );
+    });
+    await sheet
+      .getByLabel("YouTube link", { exact: true })
+      .fill(
+        "https://youtu.be/otherclip12?t=30 https://youtu.be/abcdefghijk https://youtu.be/otherclip12",
+      );
+    await expect(sheet).toContainText("Green");
+    await sheet.getByText("Queue all 2 videos").tap();
+    await page.getByLabel("Queue", { exact: true }).tap();
+    await expect(page.locator(".queueItem strong")).toHaveText([
+      "River",
+      "Ocean sunset",
+    ]);
+    await expect(page.locator(".queueTime")).toContainText("3:10");
+    await expect(page.locator(".queueTime")).toContainText("Finish around");
+    await page.getByText("Save queue as playlist").tap();
+    await page.getByLabel("Playlist name").fill("Road trip");
+    expect(writes).toEqual([]);
+    await page.getByText("Create playlist", { exact: true }).tap();
+    await expect(page.locator(".queueTime")).toHaveCount(0);
+    expect(writes).toEqual([
+      expect.objectContaining({
+        privacyStatus: "PRIVATE",
+        videoIds: ["otherclip12", "abcdefghijk"],
+        title: "Road trip",
+      }),
+    ]);
+  });
+  test("playlist links open only on tap and strip sharing parameters", async ({
+    page,
+  }) => {
+    const sheet = await setup(
+      page,
+      "(https://www.youtube.com/playlist?list=PLdemo&si=unwanted).",
+    );
+    const browse = page.waitForRequest(
+      (r) => r.url().endsWith("/relay") && !!r.postData()?.includes("VLPLdemo"),
+    );
+    await sheet.getByText("Open playlist", { exact: false }).tap();
+    expect((await browse).postData()).not.toContain("unwanted");
+    await expect(sheet).toHaveCount(0);
+  });
   test("Shorts open vertically", async ({ page }) => {
     const sheet = await setup(
       page,
@@ -7625,4 +7790,28 @@ test.describe("clipboard links", () => {
     await expect(page.locator(".watch video")).toHaveCount(0);
     await expect(page.getByLabel("Queue", { exact: true })).toHaveCount(0);
   });
+});
+test("repeated player sessions release media and transition layers", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:previews",
+      "false",
+    ),
+  );
+  await fixture(page, "Off", false, "", false);
+  for (let i = 0; i < 8; i++) {
+    await page.locator("main .card").first().dispatchEvent("click");
+    await expect(page.locator(".watch video")).toHaveAttribute(
+      "data-stream",
+      /googlevideo/,
+    );
+    await page.getByLabel("Minimize").dispatchEvent("click");
+    await page.getByLabel("Close player").dispatchEvent("click");
+    await expect(
+      page.locator("video,audio,.backPreview,.pagingShort,.slidingBack"),
+    ).toHaveCount(0);
+  }
+  await expect(page.locator("body > .movingPoster")).toHaveCount(0);
 });

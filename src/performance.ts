@@ -183,6 +183,10 @@ function empty() {
     failedStarts: 0,
     shorts: 0,
     shortStart: 0,
+    videoFrames: 0,
+    videoFrameMs: 0,
+    shortFrames: 0,
+    shortFrameMs: 0,
     start: 0,
     prepared: 0,
     reused: 0,
@@ -209,6 +213,10 @@ export function releases(): ReturnType<typeof empty>[] {
         failedStarts: 0,
         shorts: 0,
         shortStart: 0,
+        videoFrames: 0,
+        videoFrameMs: 0,
+        shortFrames: 0,
+        shortFrameMs: 0,
         ...r,
       }))
       .filter(
@@ -240,6 +248,16 @@ function record(m: PlaybackMetrics, base: typeof imageStats) {
     if (m.short) {
       row.shorts++;
       row.shortStart += m.firstFrame ?? m.firstPlay!;
+    }
+    // Keep actual compositor callbacks separate from playing-event estimates.
+    if (m.firstFrame !== undefined) {
+      if (m.short) {
+        row.shortFrames++;
+        row.shortFrameMs += m.firstFrame;
+      } else {
+        row.videoFrames++;
+        row.videoFrameMs += m.firstFrame;
+      }
     }
     row.start += m.firstFrame ?? m.firstPlay!;
     row.prepared += Number(m.prepared);
