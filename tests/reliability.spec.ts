@@ -262,6 +262,9 @@ test("cached guest launch paints a bounded preview while the relay is pending", 
   await page.route("**/relay", () => {});
   await page.goto("/");
   await expect(page.locator(".restoring article")).toHaveCount(8);
+  await expect(page.locator(".restoring img[fetchpriority=high]")).toHaveCount(
+    2,
+  );
   await expect(page.locator(".restoring article").first()).toContainText(
     clip.title,
   );

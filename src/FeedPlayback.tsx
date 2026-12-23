@@ -1,4 +1,11 @@
-import { feedScroller, feedY, observeFeedSize } from "./feedScroll";
+import {
+  feedScroller,
+  approach,
+  likelyPreview,
+  score,
+  viewport,
+  observeFeedSize,
+} from "./feedScroll";
 import { pairAudio } from "./directMedia";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Pause, Play, Volume2, VolumeX, Captions } from "lucide-react";
@@ -16,36 +23,6 @@ import {
 import { qualityOptions } from "./quality";
 import { watchHistory } from "./watchHistory";
 import type { Video, Page, Client } from "./browser";
-
-function viewport() {
-  const top =
-    (
-      document.querySelector(".chips") || document.querySelector("main .top")
-    )?.getBoundingClientRect().bottom || 0;
-  const bottom = Math.min(
-    innerHeight,
-    document.querySelector("nav")?.getBoundingClientRect().top ?? innerHeight,
-  );
-  return { top, bottom };
-}
-function score(
-  thumb: HTMLElement,
-  { top, bottom }: ReturnType<typeof viewport>,
-) {
-  const r = thumb.getBoundingClientRect();
-  const visible = Math.min(bottom, r.bottom) - Math.max(top, r.top);
-  if (
-    !r.height ||
-    visible < 0.7 * r.height ||
-    r.right <= 0 ||
-    r.left >= innerWidth
-  )
-    return Infinity;
-  return Math.hypot(
-    (r.top + r.bottom - top - bottom) / 2,
-    (r.left + r.right - innerWidth) / 2,
-  );
-}
 
 // Only measure the active thumbnail while scrolling. Wait until scrolling has
 // stopped before choosing a new one, excluding the sticky header and tab bar.
@@ -82,21 +59,10 @@ export function usePreviewTarget(
         !document.querySelector("dialog[open],input[name=q]:focus")
       );
     }
+    const direction = approach();
     function choose(prepareOnly = false) {
       if (!allowed()) return stop();
-      const bounds = viewport();
-      let closest = Infinity;
-      let candidate: HTMLElement | undefined;
-      for (const el of document.querySelectorAll<HTMLElement>(
-        "main .thumb[data-preview]",
-      )) {
-        const distance = score(el, bounds);
-        if (distance < closest) {
-          closest = distance;
-          candidate = el;
-          if (feedY() <= 0) break;
-        }
-      }
+      const candidate = likelyPreview(direction());
       if (prepareOnly) {
         if (candidate?.dataset.preview)
           prepareSelection(candidate.dataset.preview, true);
@@ -106,6 +72,7 @@ export function usePreviewTarget(
       select(active?.dataset.preview);
     }
     function schedule() {
+      direction();
       clearTimeout(lookup);
       clearTimeout(timer);
       if (!allowed()) return stop();

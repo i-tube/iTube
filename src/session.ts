@@ -69,7 +69,9 @@ export async function bindProfile(user: Client, restore: boolean) {
   }
   await identify(user, restore);
 }
-export async function savedGrant(): Promise<Grant | undefined> {
+export async function savedGrant(
+  preview?: () => void,
+): Promise<Grant | undefined> {
   const previous = sessionStorage.getItem(legacy);
   if (previous) return decode(previous);
   const data = await record();
@@ -80,8 +82,21 @@ export async function savedGrant(): Promise<Grant | undefined> {
     data.encrypted,
   );
   localKey = data.key;
-  await recover(data);
-  return decode(new TextDecoder().decode(bytes));
+  const grant = decode(new TextDecoder().decode(bytes));
+  // Restore the small Home window independently of the much larger page
+  // archive. Never paint a personalized preview before verifying its grant.
+  const quick = recover(data, ["home", "visits"]);
+  const rest = recover(data, ["queue", "resume", "dismissed", "feeds"]);
+  await quick;
+  if (
+    !stopped &&
+    snapshot("home").length &&
+    (snapshot("visits").at(-1)?.route?.tab ?? "Home") === "Home" &&
+    localStorage.getItem(generation) === started
+  )
+    preview?.();
+  await rest;
+  return grant;
 }
 export async function remember(yt: Client) {
   const grant = yt.session.oauth.oauth2_tokens;
@@ -227,9 +242,9 @@ export function clearSnapshots() {
 function aad(slot: Slot) {
   return new TextEncoder().encode(slotName(slot));
 }
-async function recover(data: RecordData) {
+async function recover(data: RecordData, selected: Slot[]) {
   await Promise.all(
-    slots.map(async (slot) => {
+    selected.map(async (slot) => {
       try {
         const saved = localStorage.getItem(slotName(slot));
         if (!saved) return;

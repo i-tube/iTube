@@ -212,7 +212,9 @@ function Root() {
         void Promise.all([import("./browser"), import("./App")]).catch(
           () => {},
         );
-      const saved = await savedGrant();
+      const saved = await savedGrant(
+        showLogin || !navigator.onLine ? undefined : () => showCache(true),
+      );
       const activation = !saved && restoreActivation();
       if (!saved && !activation && !showLogin) {
         guestStorage();

@@ -54,10 +54,14 @@ export function Offline({ loading }: { loading: boolean }) {
         </div>
       )}
       <div className="grid">
-        {displayed.map((v) => (
+        {displayed.map((v, i) => (
           <article key={v.id}>
             <div className="thumb">
-              <Thumbnail id={v.id} short={v.short} />
+              <Thumbnail
+                id={v.id}
+                short={v.short}
+                priority={loading && i < 2}
+              />
               {v.duration && <b>{v.duration}</b>}
             </div>
             <div className="caption">

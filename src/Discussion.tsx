@@ -266,13 +266,15 @@ function Thread({
             busy(true);
           }}
         >
-          {loading
-            ? "Loading…"
-            : error
-              ? "Try again"
-              : parent
-                ? "More replies"
-                : "More comments"}
+          {loading ? (
+            <span role="status" aria-label="Loading" className="activity" />
+          ) : error ? (
+            "Try again"
+          ) : parent ? (
+            "More replies"
+          ) : (
+            "More comments"
+          )}
         </button>
       ) : (
         !rows.length && <p>No {parent ? "replies" : "comments"} available</p>
@@ -490,7 +492,11 @@ export function Discussion({
         ) : (
           <p>
             {data?.comment ||
-              (!data && !error ? "Loading…" : "Comments unavailable.")}
+              (!data && !error ? (
+                <span role="status" aria-label="Loading" className="activity" />
+              ) : (
+                "Comments unavailable."
+              ))}
           </p>
         )}
       </div>

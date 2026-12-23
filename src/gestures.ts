@@ -80,6 +80,7 @@ export function useGestures(
     const signal = new AbortController();
     const opts = { signal: signal.signal };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let pinchCenter: Point | undefined;
     let snap: Animation | undefined;
     let grip = false,
       expanding = false;
@@ -229,7 +230,20 @@ export function useGestures(
     }
     function toggleSize() {
       const { min, max } = bounds();
+      const before = root.getBoundingClientRect();
       resize(placed.current!.width > (min + max) / 2 ? min : max);
+      const after = root.getBoundingClientRect();
+      if (!reduced && after.width)
+        snap = root.animate(
+          [
+            {
+              transformOrigin: "top left",
+              transform: `translate(${before.x - after.x}px,${before.y - after.y}px) scale(${before.width / after.width})`,
+            },
+            { transformOrigin: "top left", transform: "none" },
+          ],
+          { duration: 210, easing: "ease-out" },
+        );
     }
     function release() {
       clearTimeout(hold);
@@ -290,6 +304,8 @@ export function useGestures(
         }
         if (mini && points.size === 2) {
           origin = placed.current!;
+          const [a, b] = points.values();
+          pinchCenter = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
           pinch = distance();
           root.setPointerCapture(e.pointerId);
         }
@@ -328,8 +344,25 @@ export function useGestures(
       const last = points.get(e.pointerId)!;
       points.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && points.size === 2) {
-        if (mini) resize((origin.width * distance()) / pinch);
-        else {
+        if (mini && pinchCenter) {
+          const [a, b] = points.values();
+          const { left, right, top, bottom, min, max } = bounds();
+          const width = clamp((origin.width * distance()) / pinch, min, max);
+          const ratio = width / origin.width;
+          // Keep the content under the fingers until release, even if the
+          // pinch also moves the player across the middle of the screen.
+          const x = (a.x + b.x) / 2 - (pinchCenter.x - origin.x) * ratio;
+          const y = (a.y + b.y) / 2 - (pinchCenter.y - origin.y) * ratio;
+          place(
+            {
+              width,
+              x: clamp(x, left, right - width),
+              y: clamp(y, top, bottom - (width * 9) / 16),
+              edge: 0,
+            },
+            true,
+          );
+        } else {
           const [a, b] = points.values();
           zoom?.pinch(a, b, distance() / pinch);
         }
@@ -534,7 +567,9 @@ export function useGestures(
               tap = 0;
               open();
             }, 270);
-        } else reset();
+        } else if (pinchCenter && e.type !== "pointercancel") settle(0);
+        else reset();
+        pinchCenter = undefined;
       } else {
         const from = stage.getBoundingClientRect();
         const transform = stage.style.transform;

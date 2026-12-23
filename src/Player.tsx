@@ -1,3 +1,4 @@
+import { LockPlayback } from "./Preferences";
 import { defaults, validChannel, saveDefaults } from "./channelDefaults";
 import { pairAudio } from "./directMedia";
 import { FollowButton } from "./guestHome";
@@ -109,6 +110,8 @@ type Props = {
   previousVideo?: (listen: boolean) => void;
   previousShort?: Video;
   nextShort?: Video;
+  locked: boolean;
+  lockPlayback: (enabled: boolean) => void;
   startListening: boolean;
   stepShort: (step: number) => void;
   search: () => void;
@@ -130,6 +133,8 @@ export function Player({
   previousVideo,
   previousShort,
   nextShort,
+  locked,
+  lockPlayback,
   startListening,
   item,
   mini,
@@ -299,8 +304,9 @@ export function Player({
     if (!document.hidden && !mini && !item.short && source?.audioURL)
       show("Playback");
   });
-  useEffect(() => {
-    if (!listening) return;
+  const wantsPlayback = listening || (locked && !item.short);
+  useLayoutEffect(() => {
+    if (!wantsPlayback) return;
     const session = (
       navigator as Navigator & { audioSession?: { type: string } }
     ).audioSession;
@@ -316,7 +322,7 @@ export function Player({
         session.type = before;
       } catch {}
     };
-  }, [listening]);
+  }, [wantsPlayback]);
   const [sync, historyStatus] = useState("Waiting for 10 seconds of playback");
   const [stats, report] = useState({
     buffer: 0,
@@ -899,6 +905,7 @@ export function Player({
         audioStart.current = undefined;
       const dt = video.currentTime - last;
       last = video.currentTime;
+      if (dt > 0 && pendingPlay && !video.seeking) cancelRemote();
       if (started && !video.seeking && dt > 0 && dt < 3) {
         frozenSince = performance.now();
         if (!video.paused) {
@@ -930,9 +937,11 @@ export function Player({
     // A user-initiated Media Session action can arrive while the normal
     // foreground watchdog is suspended. Allow one recovery for that action.
     let remoteTimer: number | undefined;
+    let pendingPlay: { at: number; check: () => void } | undefined;
     function cancelRemote() {
       clearTimeout(remoteTimer);
       remoteTimer = undefined;
+      pendingPlay = undefined;
     }
     remote.current = {
       pause() {
@@ -960,11 +969,13 @@ export function Player({
           reportError(code, video, true, engine);
           recover(false, 0, true);
         }
-        remoteTimer = window.setTimeout(() => {
+        const check = () => {
           if (video.currentTime === before && !video.seeking)
             retry("remote_stall");
           else cancelRemote();
-        }, 5000);
+        };
+        pendingPlay = { at: Date.now(), check };
+        remoteTimer = window.setTimeout(check, 5000);
         if (
           video.error ||
           (started &&
@@ -1041,6 +1052,12 @@ export function Player({
         offline = false;
         disconnect(false);
         retryAllowed.current = true;
+      }
+      // A suspended timer can resume much later than its deadline. Check
+      // the media clock now, before rearming the foreground watchdog.
+      if (pendingPlay && Date.now() - pendingPlay.at >= 5000) {
+        pendingPlay.check();
+        if (refreshing) return;
       }
       // WebKit can evict a suspended media resource without an error event.
       // Preserve a deliberate pause, including a lock-screen pause.
@@ -2504,6 +2521,9 @@ export function Player({
             <div className="list">
               {!item.short && (
                 <>
+                  {!listening && (
+                    <LockPlayback enabled={locked} change={lockPlayback} />
+                  )}
                   {(source?.audioURL || listening) && (
                     <button disabled={pip.active} onClick={switchMode}>
                       {listening ? <VideoIcon /> : <Headphones />}

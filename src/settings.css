@@ -1,14 +1,17 @@
-dialog:has(.preferences) {
+dialog:has(> .sheet) {
   --panel: light-dark(#fff, #212124);
   --canvas: light-dark(#f2f2f7, #101012);
   --rule: light-dark(#dadade, #39393c);
+  background: var(--canvas);
+}
+dialog:has(.preferences) {
   width: min(100%, 520px);
   height: min(730px, 88dvh);
   max-height: calc(100dvh - env(safe-area-inset-top) - 8px);
   background: var(--canvas);
   scrollbar-width: thin;
 }
-.sheet:has(.preferences) > header {
+.sheet > header {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   min-height: 64px;
@@ -21,7 +24,7 @@ dialog:has(.preferences) {
   letter-spacing: -0.3px;
   text-align: center;
 }
-.sheet:has(.preferences) > header:before {
+.sheet > header:before {
   content: "";
   position: absolute;
   top: 7px;
@@ -31,16 +34,16 @@ dialog:has(.preferences) {
   border-radius: 4px;
   background: var(--rule);
 }
-.sheet:has(.preferences) > header strong {
+.sheet > header strong {
   grid-column: 2;
   white-space: normal;
   text-wrap: balance;
   line-height: 1.2;
 }
-.sheet:has(.preferences) > header button:last-child {
+.sheet > header button:last-child {
   grid-column: 3;
 }
-.sheet:has(.preferences) > header button:last-child svg {
+.sheet > header button:last-child svg {
   background: var(--soft);
   border-radius: 50%;
   width: 30px;
@@ -149,11 +152,11 @@ dialog:has(.preferences) {
 .preferences .row:has(input:disabled) {
   color: var(--dim);
 }
-.preferences .row input[role="switch"] {
+.sheet .row input[role="switch"] {
   margin: 0;
   border-radius: 30px;
 }
-.preferences .row select {
+:is(.preferences, .sheet > .list) .row select {
   min-width: 0;
   max-width: 52%;
   min-height: 44px;
@@ -166,7 +169,7 @@ dialog:has(.preferences) {
   text-align: right;
   text-align-last: right;
 }
-.preferences .row:has(select) {
+:is(.preferences, .sheet > .list) .row:has(select) {
   position: relative;
 }
 .preferences summary {
@@ -177,7 +180,7 @@ dialog:has(.preferences) {
   display: none;
 }
 .preferences summary:after,
-.preferences .row:has(select):after {
+:is(.preferences, .sheet > .list) .row:has(select):after {
   content: "";
   border-right: 2px solid var(--dim);
   border-bottom: 2px solid var(--dim);
@@ -187,7 +190,7 @@ dialog:has(.preferences) {
   margin-right: 3px;
   pointer-events: none;
 }
-.preferences .row:has(select):after {
+:is(.preferences, .sheet > .list) .row:has(select):after {
   position: absolute;
   right: 0;
   top: calc(50% - 6px);
@@ -270,4 +273,55 @@ dialog:has(.preferences) {
 }
 .preferences .shortcutNote {
   margin: 10px 14px;
+}
+
+.sheet > .list {
+  margin: 4px 16px 16px;
+  padding: 0 14px;
+  background: var(--panel);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.sheet > .list > :is(button, .row) {
+  font-size: 16px;
+  min-height: 50px;
+  gap: 10px;
+  padding: 6px 0;
+}
+.sheet > .list > button + button,
+.sheet > .list > .row + .row {
+  border-top: 1px solid var(--rule);
+}
+.sheet > .list > small {
+  display: block;
+  padding: 0 0 12px;
+  line-height: 1.4;
+  font-size: 13px;
+  color: var(--dim);
+}
+.sheet > .list > button > svg:first-child {
+  flex: none;
+  width: 21px;
+  height: 21px;
+}
+p.feedError[role="alert"] {
+  margin: 18px auto 0;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--soft);
+  color: var(--fg);
+  font-size: 16px;
+}
+.activity {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--hair);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .activity {
+    animation: shortLoad 0.75s linear infinite;
+  }
 }

@@ -1,3 +1,4 @@
+import { useTabDrag } from "./tabDrag";
 import { feedScroller, feedY, installedFeed } from "./feedScroll";
 import {
   Compass,
@@ -69,7 +70,7 @@ import { useUpdates } from "./updates";
 import { SettingsSheet } from "./SettingsSheet";
 import { snapshot, saveSnapshot, clearSnapshots } from "./session";
 import { Queue } from "./Queue";
-import { incoming, useAppearance } from "./Preferences";
+import { LockPlayback, incoming, useAppearance } from "./Preferences";
 import { markRead, useSubscriptions } from "./Subscriptions";
 import { SearchBox } from "./Search";
 import { ListVideo, ListPlus, ListStart } from "lucide-react";
@@ -1134,7 +1135,7 @@ function Feed({
           </div>
         )}
       {error && (
-        <p role="alert">
+        <p className="feedError" role="alert">
           {guest
             ? "Couldn’t load public videos. Try searching or refresh."
             : "Couldn’t load videos. Reload the page if your session expired."}
@@ -1149,7 +1150,13 @@ function Feed({
           disabled={busy}
           onClick={() => load(page)}
         >
-          {busy ? "Loading…" : error ? "Try again" : "Load more"}
+          {busy ? (
+            <span className="activity" role="status" aria-label="Loading" />
+          ) : error ? (
+            "Try again"
+          ) : (
+            "Load more"
+          )}
         </button>
       )}
     </>
@@ -1257,6 +1264,22 @@ export function App({
   const [refresh, update] = useState(0);
   const clock = useRef(0);
   const full = !!video && !mini;
+  const originTab = useRef("Shorts");
+  const [locked, setLocked] = useState(() => read("lockPlayback", true));
+  function lockPlayback(enabled: boolean) {
+    store("lockPlayback", enabled);
+    setLocked(enabled);
+  }
+  const navigation = (
+    (appearance.historyFirst
+      ? ["Home", "History", "Subscriptions", "Shorts", "You"]
+      : Object.keys(tabs)) as (keyof typeof tabs)[]
+  ).filter((t) => !guest || t !== "Subscriptions");
+  const navRef = useTabDrag(
+    !full || !!video?.short,
+    full ? originTab.current : route.tab,
+    navigation.join(),
+  );
 
   const { tab, arg } = route;
   function notify(t: string) {
@@ -1407,7 +1430,7 @@ export function App({
   const shortIndex = video?.short
     ? queue.current.items.findIndex((c) => c.id === video.id)
     : -1;
-  const originTab = useRef("Shorts");
+
   function play(v: Video, list?: Page, time?: number) {
     if (v.short) {
       originTab.current = tab;
@@ -1702,46 +1725,37 @@ export function App({
       )}
       {(!full || video?.short) && (
         <div className="navAnchor">
-          <nav>
-            {(
-              (appearance.historyFirst
-                ? ["Home", "History", "Subscriptions", "Shorts", "You"]
-                : Object.keys(tabs)) as (keyof typeof tabs)[]
-            )
-              .filter((t) => !guest || t !== "Subscriptions")
-
-              .map((t) => {
-                const Icon = tabs[t];
-                return (
-                  <button
-                    key={t}
-                    aria-label={t === "Shorts" ? "Watch Shorts" : t}
-                    aria-current={
-                      (full ? originTab.current : tab) === t
-                        ? "page"
-                        : undefined
-                    }
-                    onClick={() =>
-                      t === "Shorts"
-                        ? ((originTab.current = "Shorts"), stepShort(1))
-                        : open(t)
-                    }
-                  >
-                    {t === "You" && account ? (
-                      <Avatar name={account.name} url={account.url} />
-                    ) : (
-                      <Icon
-                        fill={
-                          (full ? originTab.current : tab) === t
-                            ? "currentColor"
-                            : "none"
-                        }
-                      />
-                    )}
-                    {!full && <span className="tabLabel">{t}</span>}
-                  </button>
-                );
-              })}
+          <nav ref={navRef}>
+            {navigation.map((t) => {
+              const Icon = tabs[t];
+              return (
+                <button
+                  key={t}
+                  aria-label={t === "Shorts" ? "Watch Shorts" : t}
+                  aria-current={
+                    (full ? originTab.current : tab) === t ? "page" : undefined
+                  }
+                  onClick={() =>
+                    t === "Shorts"
+                      ? ((originTab.current = "Shorts"), stepShort(1))
+                      : open(t)
+                  }
+                >
+                  {t === "You" && account ? (
+                    <Avatar name={account.name} url={account.url} />
+                  ) : (
+                    <Icon
+                      fill={
+                        (full ? originTab.current : tab) === t
+                          ? "currentColor"
+                          : "none"
+                      }
+                    />
+                  )}
+                  {!full && <span className="tabLabel">{t}</span>}
+                </button>
+              );
+            })}
           </nav>
         </div>
       )}
@@ -1750,6 +1764,8 @@ export function App({
           key={video.id}
           sleep={sleep}
           setSleep={setSleep}
+          locked={locked}
+          lockPlayback={lockPlayback}
           startListening={listenNext}
           queued={upNext[0]}
           advance={advance}
@@ -2224,6 +2240,9 @@ export function App({
                       ))}
                     </select>
                   </label>
+                </section>
+                <section>
+                  <LockPlayback enabled={locked} change={lockPlayback} />
                 </section>
                 <h3>Preloading</h3>
                 <section>
