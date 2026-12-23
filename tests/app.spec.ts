@@ -7315,3 +7315,65 @@ for (const scenario of [
       expect(reports[0].at(-1)).toBe("returned_paused");
   });
 }
+
+test.describe("fullscreen touch", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const nativeClick of [true, false])
+    test(
+      "Fill, pause, reset and play respond exactly once " +
+        (nativeClick ? "with browser taps" : "without compatibility clicks"),
+      async ({ page }) => {
+        async function tap(button: import("@playwright/test").Locator) {
+          if (nativeClick) return button.tap();
+          await button.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const point = {
+              clientX: r.left + r.width / 2,
+              clientY: r.top + r.height / 2,
+            };
+            for (const type of ["touchstart", "touchend"]) {
+              const event = new Event(type, {
+                bubbles: true,
+                cancelable: true,
+              });
+              Object.assign(event, {
+                touches: type === "touchstart" ? [point] : [],
+                changedTouches: [point],
+              });
+              el.dispatchEvent(event);
+            }
+          });
+        }
+        const { tick } = await fixture(page, "Off");
+        await tick(34);
+        const video = page.locator(".watch video");
+        await video.evaluate((v: HTMLVideoElement) => {
+          let paused = false;
+          Object.defineProperty(v, "paused", { get: () => paused });
+          v.pause = () => {
+            paused = true;
+            v.dispatchEvent(new Event("pause"));
+          };
+          v.play = async () => {
+            paused = false;
+            v.dispatchEvent(new Event("playing"));
+          };
+        });
+        await page.setViewportSize({ width: 844, height: 390 });
+        const fill = page.getByLabel("Zoom to fill"),
+          reset = page.getByLabel("Reset video zoom");
+        const toggle = page.locator(".transport button").nth(1);
+        await tap(fill);
+        await expect(reset).toBeVisible();
+        await expect(video).toHaveCSS("transform", /matrix/);
+        await tap(toggle);
+        await expect(toggle).toHaveAttribute("aria-label", "Play");
+        await tap(reset);
+        await expect(fill).toBeVisible();
+        await expect(video).toHaveCSS("transform", "none");
+        await tap(toggle);
+        await expect(toggle).toHaveAttribute("aria-label", "Pause");
+        await expect(video).toHaveJSProperty("currentTime", 34);
+      },
+    );
+});
