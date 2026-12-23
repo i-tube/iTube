@@ -7,7 +7,7 @@ RUN npm run build
 FROM node:24-alpine
 WORKDIR /app
 COPY --from=build /app/dist ./dist
-COPY server.mjs reports.mjs error-codes.json ./
+COPY server.mjs reports.mjs error-codes.json background-steps.json ./
 ENV HOST=0.0.0.0
 EXPOSE 8080
 USER node

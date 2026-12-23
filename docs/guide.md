@@ -180,7 +180,9 @@ The player gear shows time from selection to the first video frame (or the playi
 
 After opt-in, the browser sends predefined [error codes](../error-codes.json), app version, standalone mode, online status and page visibility to same-origin `POST /diagnostics`. Media errors can also include playback engine, resume status, paused and seeking flags, media error code and browser readiness and network states. Reports omit raw exceptions, stacks, links, video and account identifiers, credentials and playback positions. Requests omit cookies and referrers. As with other requests, the transport and reverse proxy can still see connection metadata such as IP addresses.
 
-The server accepts JSON up to 1 KiB with `X-iTube: 1` and explicit consent. It writes accepted reports to standard output as `itube.client_error` events. Log retention is controlled by the operator. Clients throttle identical codes for 30 seconds. Each server process accepts up to 60 reports per minute. Reports are unauthenticated, so treat them as untrusted observations.
+With error sharing enabled, regular videos also report up to 24 [background playback events](../background-steps.json) per transition, including successful transitions. These show the order of pauses, audio session changes and resume attempts. The browser reports the page becoming hidden for both screen lock and app switching. The latest sequence is saved locally until return or player teardown. After an interrupted session, startup may deliver a partial sequence without a final step. The same 24-hour expiry applies.
+
+The server accepts JSON up to 1 KiB with `X-iTube: 1` and explicit consent. It writes accepted reports to standard output as `itube.client_error` or `itube.background` events. Log retention is controlled by the operator. Clients throttle identical error codes for 30 seconds. Each server process accepts up to 60 reports per minute. Reports are unauthenticated, so treat them as untrusted observations.
 
 ## Home feed comparison
 
