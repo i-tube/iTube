@@ -1,3 +1,4 @@
+import { Reading } from "./Reading";
 import { useState } from "react";
 import { snapshot } from "./session";
 import { Thumbnail } from "./thumbnails";
@@ -30,6 +31,7 @@ export function Offline({ loading }: { loading: boolean }) {
       </div>
       {!loading && (
         <>
+          <Reading offline />
           <div className="offlineTabs">
             {feeds.map((p, i) => (
               <button

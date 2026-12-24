@@ -17,6 +17,8 @@ type History = {
   seconds: number;
   vote: number;
   skip: boolean;
+  finished?: boolean;
+  opened?: boolean;
 };
 type Model = {
   ignored?: Record<string, number>;
@@ -31,7 +33,15 @@ export const lengthOf = (v: Video) =>
     : 0;
 export function signal(
   v: Video,
-  action: "watch" | "skip" | "like" | "dislike" | "clear" | "dismiss",
+  action:
+    | "watch"
+    | "skip"
+    | "like"
+    | "dislike"
+    | "clear"
+    | "dismiss"
+    | "open"
+    | "finish",
   seconds = 0,
 ) {
   if (v.short || v.live || !read("localRank", false)) return;
@@ -43,10 +53,14 @@ export function signal(
     vote: 0,
     skip: false,
   };
-  if (action === "watch") {
+  if (action === "open") item.opened = true;
+  else if (action === "finish") {
+    item.finished = true;
+    item.skip = false;
+  } else if (action === "watch") {
     item.seconds += seconds;
     item.skip = false;
-  } else if (action === "skip") item.skip = true;
+  } else if (action === "skip") item.skip = !item.finished;
   else item.vote = action === "like" ? 1 : action === "clear" ? 0 : -1;
   item.name = v.by;
   item.topics = topics(v);
@@ -79,7 +93,11 @@ function scores(data: Model) {
   const weights = new Map<string, number>();
   for (const [index, x] of data.events.entries()) {
     if (!x.channel) continue;
-    const value = x.vote * 4 + (x.skip ? -1.5 : Math.min(3, x.seconds / 90));
+    const value =
+      x.vote * 4 +
+      (x.opened && !x.skip ? 0.3 : 0) +
+      (x.finished ? 2 : 0) +
+      (x.skip ? -1.5 : Math.min(3, x.seconds / 90));
     weights.set(
       x.channel,
       (weights.get(x.channel) || 0) + value * Math.pow(0.985, index),
@@ -103,6 +121,15 @@ export function useDiscovery(
   );
   const weights = useMemo(() => scores(data), [data]);
   const seen = useMemo(() => new Set(data.seen), [data]);
+  const themes = useMemo(
+    () => new Map(interests(data).filter(([, n]) => n >= 2)),
+    [data],
+  );
+  const match = (v: Video) => topics(v).find((t) => themes.has(t));
+  const finished = useMemo(
+    () => new Set(data.events.filter((x) => x.finished).map((x) => x.id)),
+    [data],
+  );
   function why(v: Video) {
     const weight = weights.get(channel(v));
     const reason =
@@ -111,7 +138,13 @@ export function useDiscovery(
         : weight > 0
           ? "You watched or liked this creator."
           : "Lower priority after skips or dismissals.";
-    return reason + (seen.has(v.id) ? " Shown before." : "");
+    const topic = match(v);
+    return (
+      reason +
+      (topic ? " Shared interest · " + topic + "." : "") +
+      (finished.has(v.id) ? " Already finished." : "") +
+      (seen.has(v.id) ? " Shown before." : "")
+    );
   }
   const counted = useMemo(() => new Set<string>(), [generation, active]);
   const rank = (items: Video[]) => {
@@ -119,7 +152,11 @@ export function useDiscovery(
 
     const ignored = read<number>("ignoreCount", 3),
       limit = read<number>("creatorLimit", 2);
-    const watched = new Set(data.events.map((x) => x.id));
+    const watched = new Set(
+      data.events
+        .filter((x) => x.finished || x.vote > 0 || x.seconds >= 8)
+        .map((x) => x.id),
+    );
     const candidates = items.filter(
       (v) =>
         !v.short &&
@@ -157,7 +194,13 @@ export function useDiscovery(
         return {
           v,
           group: batch.get(v.id) ?? 0,
-          value: affinity - (seen.has(v.id) ? 5 : 0) - i * 0.18,
+          value:
+            affinity +
+            (match(v) ? 1.8 : 0) -
+            (finished.has(v.id) ? 8 : 0) -
+            Math.min(6, (data.ignored?.[v.id] || 0) * 2) -
+            (seen.has(v.id) ? 5 : 0) -
+            i * 0.18,
         };
       })
       .sort((a, b) => a.group - b.group || b.value - a.value)
@@ -187,12 +230,12 @@ export function useDiscovery(
     return result;
   };
   useEffect(() => {
-    if (!enabled || !visible || !page) return;
+    if (!active || !visible || !page) return;
     const seen = new Set<string>();
     const observer = new IntersectionObserver(
       (entries) => {
         for (const e of entries)
-          if (e.intersectionRatio >= 0.5) {
+          if (!document.hidden && e.intersectionRatio >= 0.5) {
             const id = (e.target as HTMLElement).dataset.preview;
             if (id && !counted.has(id)) {
               seen.add(id);
@@ -218,7 +261,7 @@ export function useDiscovery(
       .querySelectorAll("main .grid [data-preview]")
       .forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [enabled, visible, page, lens, balance]);
+  }, [active, visible, page, lens, balance]);
   return { rank, why };
 }
 export function DiscoverySettings({
@@ -247,9 +290,9 @@ export function DiscoverySettings({
         />
       </label>
       <small>
-        Unlock four extra Home feeds. Rank regular videos on this device using
-        viewing time, quick exits, ratings and hidden videos. Turning this off
-        stops learning.
+        Unlock five extra Home feeds. Rank regular videos on this device using
+        visible cards, viewing time, completions, recurring topics, quick exits
+        and ratings. Turning this off stops learning.
       </small>
       {enabled && (
         <>

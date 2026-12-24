@@ -1,3 +1,4 @@
+import { SaveReading } from "./Reading";
 import { Passage } from "./Sections";
 import {
   useEffect,
@@ -38,6 +39,8 @@ export function useCaptions(
     enable(!!defaults(channel).captions);
   }, [channel]);
   const [tracks, list] = useState<TextTrack[]>([]);
+  const [translation, showTranslation] = useState("");
+  const [secondary, second] = useState<TextTrack>();
   const [cc, select] = useState<TextTrack>();
   const [subtitles, display] = useState(false);
   function change(part: Partial<Preferences>) {
@@ -63,6 +66,11 @@ export function useCaptions(
         current ||
         available[0];
       const visible = pref.visible ?? !!current;
+      const other =
+        visible && pref.second
+          ? available.find((t) => t !== active && t.language === pref.second)
+          : undefined;
+      second(other);
       for (const t of available) {
         const mode =
           t === active
@@ -71,7 +79,9 @@ export function useCaptions(
               : transcript
                 ? "hidden"
                 : "disabled"
-            : "disabled";
+            : t === other
+              ? "hidden"
+              : "disabled";
         if (t.mode !== mode) t.mode = mode;
       }
       list(available);
@@ -89,6 +99,21 @@ export function useCaptions(
     });
     return () => controller.abort();
   }, [media, pref, transcript]);
+  useEffect(() => {
+    function refresh() {
+      showTranslation(
+        Array.from(secondary?.activeCues || [])
+          .map((c) => {
+            const cue = c as VTTCue;
+            return cue.getCueAsHTML?.().textContent || cue.text;
+          })
+          .join(" "),
+      );
+    }
+    refresh();
+    secondary?.addEventListener("cuechange", refresh);
+    return () => secondary?.removeEventListener("cuechange", refresh);
+  }, [secondary]);
   const languages = [
     ...new Set(
       [
@@ -144,6 +169,22 @@ export function useCaptions(
               {lang.toUpperCase()}
             </option>
           ))}
+        </select>
+      </label>
+      <label className="row">
+        Second caption language
+        <select
+          value={pref.second || ""}
+          onChange={(e) => change({ second: e.target.value, visible: true })}
+        >
+          <option value="">Off</option>
+          {languages
+            .filter((lang) => lang !== cc?.language)
+            .map((lang) => (
+              <option key={lang} value={lang}>
+                {lang.toUpperCase()}
+              </option>
+            ))}
         </select>
       </label>
       <label className="row">
@@ -235,6 +276,7 @@ export function useCaptions(
     cc,
     subtitles,
     controls,
+    translation,
     toggleCaptions: () => change({ visible: !subtitles }),
   };
 }
@@ -272,12 +314,41 @@ export function Transcript({
   params?: string;
 }) {
   const { user } = useContext(Context);
+  const [choices, menu] = useState<{ name: string; token: string }[]>([]);
+  const [translation, translate] = useState("");
+  const [translated, replace] = useState<Line[]>([]);
+  const [unavailable, fail] = useState(false);
+  useEffect(() => {
+    let live = true;
+    replace([]);
+    fail(false);
+    if (translation)
+      void user.actions
+        .execute("/get_transcript", { client: "WEB", params: translation })
+        .then((r) => {
+          if (!live) return;
+          const result = r.success ? lines(r.data) : [];
+          if (result.length) replace(result);
+          else fail(true);
+        })
+        .catch(() => {
+          if (live) fail(true);
+        });
+    return () => {
+      live = false;
+    };
+  }, [translation, user]);
   const [rows, load] = useState<Line[]>([]),
     [native, cues] = useState<Line[]>([]);
   const [busy, wait] = useState(true);
   const [query, search] = useState("");
-  const source =
-    native.length && track?.language ? native : rows.length ? rows : native;
+  const source = translated.length
+    ? translated
+    : native.length && track?.language
+      ? native
+      : rows.length
+        ? rows
+        : native;
   const hits = useMemo(
     () =>
       source.filter((r) =>
@@ -331,7 +402,7 @@ export function Transcript({
     };
   }, [track, media]);
   useEffect(() => {
-    if (track?.language && track.cues?.length) {
+    if (track?.language && track.cues?.length && !params) {
       wait(false);
       return;
     }
@@ -353,7 +424,27 @@ export function Transcript({
         client: "WEB",
         params: token,
       });
-      if (active && r.success) load(lines(r.data));
+      if (active && r.success) {
+        load(lines(r.data));
+        const choices = field(r.data, "languageMenu");
+        const items =
+          field(choices, "sortFilterSubMenuRenderer")?.subMenuItems ||
+          choices?.subMenuItems ||
+          [];
+        if (Array.isArray(items))
+          menu(
+            items.flatMap((i) => {
+              const token =
+                i.continuation?.reloadContinuationData?.continuation ||
+                i.serviceEndpoint?.getTranscriptEndpoint?.params;
+              const name =
+                typeof i.title === "string" ? i.title : label(i.title);
+              return !i.selected && typeof token === "string" && name
+                ? [{ name, token }]
+                : [];
+            }),
+          );
+      }
     }
     void fetchLines()
       .catch(() => {})
@@ -392,15 +483,45 @@ export function Transcript({
       )}
       {excerpt && <button onClick={() => edit(undefined)}>Cancel</button>}
 
+      {!!choices.length && (
+        <label className="row">
+          Transcript language
+          <select
+            value={translation}
+            onChange={(e) => {
+              search("");
+              translate(e.target.value);
+            }}
+          >
+            <option value="">Default</option>
+            {choices.map((c) => (
+              <option key={c.token} value={c.token}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {translation && !translated.length && (
+        <small role="status">
+          {unavailable
+            ? "Translation unavailable. Showing default."
+            : "Loading translation…"}
+        </small>
+      )}
       {source.length > 0 && (
-        <Passage
-          lines={source}
-          time={() => media.current!.currentTime}
-          video={video}
-          save={edit}
-          range={range}
-          suggest={suggest}
-        />
+        <>
+          {" "}
+          <SaveReading v={video} lines={source} />
+          <Passage
+            lines={source}
+            time={() => media.current!.currentTime}
+            video={video}
+            save={edit}
+            range={range}
+            suggest={suggest}
+          />
+        </>
       )}
       <div className="transcript list">
         <input

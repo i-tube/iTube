@@ -1,3 +1,4 @@
+import { hasReading } from "./Reading";
 import { requestedSignIn, leaveGuest, isGuest } from "./guest";
 import { guestStorage } from "./profileStorage";
 import { reportError } from "./diagnostics";
@@ -226,7 +227,8 @@ function Root() {
         !activation &&
         !showLogin &&
         (snapshot("feeds").some((p) => p.items.length) ||
-          snapshot("home").length)
+          snapshot("home").length ||
+          (!navigator.onLine && hasReading()))
       ) {
         showCache(true);
         if (!navigator.onLine) {

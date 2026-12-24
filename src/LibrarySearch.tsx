@@ -189,7 +189,15 @@ export function HomeShelves({
     </>
   );
 }
-function Matches({ initial, close }: { initial: string; close: () => void }) {
+function Matches({
+  initial,
+  close,
+  results,
+}: {
+  results: Video[];
+  initial: string;
+  close: () => void;
+}) {
   const { user, play, saved } = useContext(Context);
   const guest = isGuest(user);
   const [q, edit] = useState(initial);
@@ -203,6 +211,13 @@ function Matches({ initial, close }: { initial: string; close: () => void }) {
   const following = follows();
   type Match = { video: Video; time?: number; label: string; note?: string };
   const groups: Pages = {
+    "YouTube results": results,
+    Playlists: [
+      ...Array.from(cache).flatMap(([k, p]) =>
+        k.startsWith("Playlist/") ? p.items : [],
+      ),
+      ...read<{ items: Video[] }[]>("folders", []).flatMap((f) => f.items),
+    ],
     History: [
       ...localHistory(),
       ...(pages.History || cache.get("History/")?.items || []),
@@ -226,6 +241,14 @@ function Matches({ initial, close }: { initial: string; close: () => void }) {
   }
   for (const moment of read<Match[]>("moments", []))
     add({ ...moment, label: "Moments" });
+  if (q.trim())
+    for (const { video, lines } of read<
+      { video: Video; lines: { text: string; start: number }[] }[]
+    >("transcriptIndex", [])) {
+      for (const l of lines)
+        if (terms.every((t) => l.text.toLowerCase().includes(t)))
+          add({ video, note: l.text, time: l.start, label: "Transcripts" });
+    }
   for (const [label, videos] of Object.entries(groups))
     for (const video of videos) add({ video, label });
   return (
@@ -236,7 +259,7 @@ function Matches({ initial, close }: { initial: string; close: () => void }) {
             aria-label="Search library"
             type="search"
             value={q}
-            placeholder="Title, channel or note"
+            placeholder="Title, channel, note or transcript"
             onChange={(e) => {
               edit(e.target.value);
               show(30);
@@ -244,20 +267,24 @@ function Matches({ initial, close }: { initial: string; close: () => void }) {
           />
         </div>
         <div className="personalChips libraryScopes">
-          {["All", "Moments", ...Object.keys(groups)].map((s) => (
-            <button
-              key={s}
-              aria-pressed={scope === s}
-              onClick={() => {
-                pick(s);
-                show(30);
-              }}
-            >
-              {s}
-            </button>
-          ))}
+          {["All", "Moments", "Transcripts", ...Object.keys(groups)].map(
+            (s) => (
+              <button
+                key={s}
+                aria-pressed={scope === s}
+                onClick={() => {
+                  pick(s);
+                  show(30);
+                }}
+              >
+                {s}
+              </button>
+            ),
+          )}
         </div>
-        <small>Search loaded videos and notes on this device.</small>
+        <small>
+          Search loaded results, playlists, notes and indexed transcripts.
+        </small>
         {!guest && (!more || problem || busy) && (
           <button disabled={busy} onClick={() => (more ? retry() : load(true))}>
             {busy
@@ -298,7 +325,13 @@ function Matches({ initial, close }: { initial: string; close: () => void }) {
     </Sheet>
   );
 }
-export function SearchLibrary({ initial = "" }: { initial?: string }) {
+export function SearchLibrary({
+  initial = "",
+  results = [],
+}: {
+  initial?: string;
+  results?: Video[];
+}) {
   const [open, toggle] = useState(false);
   return (
     <>
@@ -308,9 +341,77 @@ export function SearchLibrary({ initial = "" }: { initial?: string }) {
       </button>
       {open &&
         createPortal(
-          <Matches initial={initial} close={() => toggle(false)} />,
+          <Matches
+            results={results}
+            initial={initial}
+            close={() => toggle(false)}
+          />,
           document.body,
         )}
     </>
+  );
+}
+
+type SavedQuery = { term: string; selection?: string };
+export function SearchPins({
+  query,
+  selection,
+  run,
+}: {
+  query: string;
+  selection?: string;
+  run: (q: string, filters?: string) => void;
+}) {
+  const [pins, set] = useState(() => read<SavedQuery[]>("searchPins", []));
+  const { play, channel } = useContext(Context);
+  const pinned = pins.find(
+    (p) => p.term === query && p.selection === selection,
+  );
+  function toggle(p?: SavedQuery) {
+    const next = p
+      ? pins.filter((x) => x !== p)
+      : [{ term: query, selection }, ...pins].slice(0, 30);
+    store("searchPins", next);
+    set(next);
+  }
+  if (query)
+    return (
+      <button aria-pressed={!!pinned} onClick={() => toggle(pinned)}>
+        {pinned ? "Unsave search" : "Save search"}
+      </button>
+    );
+  const recent = read<Video[]>("foundVideos", []);
+  if (!pins.length && !recent.length) return null;
+  return (
+    <details className="lab">
+      <summary>Saved searches & discoveries</summary>
+      {pins.map((p) => (
+        <div className="inboxRow" key={JSON.stringify(p)}>
+          <button onClick={() => run(p.term, p.selection)}>
+            {p.term} · {p.selection?.replaceAll("|", " · ") || "All"}
+          </button>
+          <button onClick={() => toggle(p)}>Remove</button>
+        </div>
+      ))}
+      {!!recent.length && (
+        <>
+          <small>Recent search results</small>
+          {recent.map((v) => (
+            <div className="inboxRow" key={v.id}>
+              <button onClick={() => play(v)}>{v.title}</button>
+              <button onClick={() => channel(v)}>{v.by}</button>
+            </div>
+          ))}
+          <button
+            onClick={() => {
+              store("foundVideos", []);
+              set([...pins]);
+            }}
+          >
+            Clear discoveries
+          </button>
+        </>
+      )}
+    </details>
   );
 }

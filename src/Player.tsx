@@ -1,3 +1,4 @@
+import { SaveReading } from "./Reading";
 import { useClipTime, ClipActions, ClipSettings } from "./ClipTools";
 import { useSections } from "./Sections";
 import { AudioSettings, Listening, listens, useDeck } from "./PlayerDesk";
@@ -285,6 +286,12 @@ export function Player({
           : notify("No recommendations available"),
     firstShort,
     item.short ? stepShort : undefined,
+    (forward) => {
+      if (sheet || mini || listening || !wide) return;
+      if (forward) skipNext ? skipNext() : show("More videos");
+      else if (previousVideo) previousVideo(false);
+      else show("More videos");
+    },
   );
   useOpening(item.id);
   useLayoutEffect(() => {
@@ -671,6 +678,7 @@ export function Player({
       )
         return;
       if (!navigator.onLine) {
+        savePosition(true);
         offline = true;
         failed = true;
         disconnect(true);
@@ -861,7 +869,13 @@ export function Player({
         );
       snapshot();
     }
-    on("loadedmetadata", metadata);
+    on("loadedmetadata", () => {
+      if (!listening)
+        metrics.metadataMs ??= Math.round(
+          performance.now() - metrics.selectedAt,
+        );
+      metadata();
+    });
     let recorded = false;
     let countedShort = false;
     function playing() {
@@ -1341,6 +1355,7 @@ export function Player({
     window.addEventListener(
       "offline",
       () => {
+        savePosition(true);
         offline = true;
         disconnect(true);
       },
@@ -1792,6 +1807,7 @@ export function Player({
     cc,
     subtitles,
     controls: captionOptions,
+    translation,
     toggleCaptions,
   } = useCaptions(media, sheet === "Transcript", creator);
   const [automatic, advanceShorts] = useState(() => read("autoShorts", false));
@@ -1864,6 +1880,7 @@ export function Player({
       sleep !== -1
       ? next?.id
       : undefined,
+    metrics.firstFrame ?? metrics.firstPlay,
   );
   const skipNext = queued
     ? () => advance(listening)
@@ -1909,7 +1926,21 @@ export function Player({
       el.removeEventListener("timeupdate", check);
     };
   }, [sleep, media, setSleep]);
+  const [endScreen, finish] = useState(false);
+  useEffect(() => {
+    const el = media.current!;
+    function clear() {
+      finish(false);
+    }
+    el.addEventListener("play", clear);
+    el.addEventListener("seeking", clear);
+    return () => {
+      el.removeEventListener("play", clear);
+      el.removeEventListener("seeking", clear);
+    };
+  }, [media]);
   function ended() {
+    learnFeedback(item, "finish");
     if (sleep === -1 || (sleep > 0 && Date.now() >= sleep)) {
       setSleep(0);
       return;
@@ -1943,6 +1974,7 @@ export function Player({
       !document.hidden
     )
       skipNext?.();
+    else if (!mini && !listening && !source?.live && !item.live) finish(true);
   }
   useEffect(() => {
     if (item.short || !shown || paused || sheet || mini) return;
@@ -2223,6 +2255,34 @@ export function Player({
             style={{ display: "contents" }}
             onClick={item.short ? undefined : () => reveal(!shown)}
           />
+          {endScreen && !mini && !sheet && (
+            <div className="ending">
+              <button
+                onClick={() => {
+                  finish(false);
+                  media.current!.currentTime = 0;
+                  if (media.current!.paused) toggle();
+                }}
+              >
+                Replay
+              </button>
+              {eligible?.slice(0, wide ? 3 : 1).map((r) => (
+                <button key={r.id} onClick={() => play(r)}>
+                  <Thumbnail id={r.id} />
+                  <span>{r.title}</span>
+                </button>
+              ))}
+              <button
+                aria-label="Close suggestions"
+                onClick={() => finish(false)}
+              >
+                ×
+              </button>
+            </div>
+          )}
+          {translation && !mini && !listening && (
+            <span className="secondSubtitle">{translation}</span>
+          )}
           {covered && !listening && !error && (
             <img className="frameCover" alt="" src={poster} />
           )}
@@ -2867,6 +2927,11 @@ export function Player({
           ) : sheet === "Description" ? (
             <section className="copy">
               <h2>{v.title}</h2>
+              <SaveReading
+                v={v}
+                chapters={sections.chapters}
+                description={details?.description}
+              />
               <button onClick={() => show("Transcript")}>
                 Show transcript
               </button>
@@ -2905,11 +2970,24 @@ export function Player({
                   </div>
                 </>
               )}
-              <Body
-                body={details?.description || "No description available."}
-                media={media}
-                afterSeek={() => show("")}
-              />
+              {details?.description && details.description.length > 360 ? (
+                <details className="moreCopy">
+                  <summary>
+                    {details.description.slice(0, 150)}… <b>Show more</b>
+                  </summary>
+                  <Body
+                    body={details.description}
+                    media={media}
+                    afterSeek={() => show("")}
+                  />
+                </details>
+              ) : (
+                <Body
+                  body={details?.description || "No description available."}
+                  media={media}
+                  afterSeek={() => show("")}
+                />
+              )}
             </section>
           ) : (
             <div className="list">

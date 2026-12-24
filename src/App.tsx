@@ -1,3 +1,5 @@
+import { SearchPins } from "./LibrarySearch";
+import { Reading, pendingQueue } from "./Reading";
 import { useRowMotion } from "./rowMotion";
 import { LiveGuide, useDestinations } from "./Live";
 import { Review, incomingQueue } from "./Transfer";
@@ -605,6 +607,16 @@ function Feed({
       }
       if (!prev) renew((n) => n + 1);
       if (!prev && tab === "Search" && next.items[0]) {
+        const found = next.items.slice(0, 3);
+        store(
+          "foundVideos",
+          [
+            ...found,
+            ...read<Video[]>("foundVideos", []).filter(
+              (v) => !found.some((x) => x.id === v.id),
+            ),
+          ].slice(0, 15),
+        );
         const prior = read<[string, string][]>("searchPreviews", []);
         store(
           "searchPreviews",
@@ -760,6 +772,15 @@ function Feed({
       <section className="recent">
         <div>
           <SearchLibrary />
+          <SearchPins
+            query=""
+            run={(q, selection) => {
+              cache.delete(
+                keyFor({ tab: "Search", title: "Search", arg: q, selection }),
+              );
+              open("Search", q, "Search", selection);
+            }}
+          />
         </div>
         {terms.map((t) => {
           const id = previews.find(([q]) => q === t)?.[1];
@@ -810,6 +831,7 @@ function Feed({
               recent([]);
               store("search", []);
               store("searchPreviews", []);
+              store("foundVideos", []);
             }}
           >
             Clear recent searches
@@ -1121,7 +1143,8 @@ function Feed({
       )}
       {tab === "Search" && (
         <div className="chips searchTypes">
-          <SearchLibrary initial={arg} />
+          <SearchLibrary initial={arg} results={items} />
+          <SearchPins query={arg} selection={route.selection} run={() => {}} />
           {[...searchTypes.keys()].map((x) => (
             <button
               key={x}
@@ -1620,6 +1643,24 @@ export function App({
     if (guest) store("guestQueue", list);
     else saveSnapshot("queue", list);
   }
+  useEffect(() => {
+    const pending = pendingQueue();
+    if (!pending.length) return;
+    const next = [
+      ...upNext,
+      ...pending.filter((v) => !upNext.some((x) => x.id === v.id)),
+    ];
+    setQueue(next);
+    if (guest) {
+      store("guestQueue", next);
+      if (JSON.stringify(read("guestQueue", [])) === JSON.stringify(next))
+        store("offlineQueue", []);
+    } else
+      void saveSnapshot("queue", next)?.then((ok) => {
+        if (ok) store("offlineQueue", []);
+      });
+    notify("Offline queue restored");
+  }, []);
   function enqueue(v: Video, first: boolean) {
     const rest = upNext.filter((x) => x.id !== v.id);
     updateQueue(first ? [v, ...rest] : [...rest, v]);
@@ -1686,6 +1727,7 @@ export function App({
   }
   function showVideo(v: Video, time?: number) {
     if (video?.id === v.id && time !== undefined) replayRevision.current++;
+    if (video?.id !== v.id) signal(v, "open");
     if (!guest) markRead([v.id]);
     previewTime.current = time;
     if (video?.id !== v.id) setListenNext(false);
@@ -2703,6 +2745,7 @@ export function App({
                 <Suspense fallback={<p>Loading backup tools…</p>}>
                   <Backup />
                 </Suspense>
+                <Reading />
                 <h3>Optional reports</h3>
                 <section>
                   <label className="row">
@@ -2869,6 +2912,18 @@ export function App({
                               <dd>{Math.round(r.streamMs / r.measured)} ms</dd>
                               <dt>URL to first frame</dt>
                               <dd>{Math.round(r.renderMs / r.measured)} ms</dd>
+                              {r.splitFrames > 0 && (
+                                <>
+                                  <dt>URL to metadata</dt>
+                                  <dd>
+                                    {Math.round(r.metadata / r.splitFrames)} ms
+                                  </dd>
+                                  <dt>Metadata to frame</dt>
+                                  <dd>
+                                    {Math.round(r.decode / r.splitFrames)} ms
+                                  </dd>
+                                </>
+                              )}
                               <dt>Starts taking 2s or more</dt>
                               <dd>
                                 {r.slow} / {r.measured}

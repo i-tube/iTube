@@ -34,6 +34,7 @@ export function useGestures(
   more: () => void,
   firstShort: boolean,
   stepShort?: (step: number) => void,
+  navigate?: (next: boolean) => void,
 ) {
   const dock = useRef<HTMLDivElement>(null);
   const corner = useRef({ right: true, bottom: true });
@@ -50,6 +51,7 @@ export function useGestures(
     more,
     firstShort,
     stepShort,
+    navigate,
   });
   callbacks.current = {
     minimize,
@@ -60,6 +62,7 @@ export function useGestures(
     more,
     firstShort,
     stepShort,
+    navigate,
   };
   useLayoutEffect(() => {
     const root = dock.current!,
@@ -73,6 +76,7 @@ export function useGestures(
     let start: Point | undefined,
       origin: Position,
       delta = 0,
+      horizontal = false,
       downAt = 0,
       pinch = 0,
       dragging = false,
@@ -333,6 +337,7 @@ export function useGestures(
       }
       const point = { x: e.clientX, y: e.clientY };
       points.set(e.pointerId, point);
+      horizontal = false;
       if (points.size > 1) {
         releaseDrawer();
         if (expanding) finishExpansion(true);
@@ -432,6 +437,16 @@ export function useGestures(
         return;
       }
       if (!mini && !dragging && Math.abs(dx) > Math.abs(dy)) {
+        if (
+          root.closest(".cinema") &&
+          !callbacks.current.stepShort &&
+          start.x > 28 &&
+          start.x < innerWidth - 28
+        ) {
+          horizontal = true;
+          root.setPointerCapture(e.pointerId);
+          clearTimeout(tap);
+        }
         ignore = true;
         return;
       }
@@ -536,6 +551,12 @@ export function useGestures(
       releaseDrawer();
       const elapsed = Math.max(1, performance.now() - downAt);
       const dx = e.clientX - start.x;
+      const swipe =
+        horizontal &&
+        e.type === "pointerup" &&
+        Math.abs(dx) > Math.max(72, innerWidth * 0.15) &&
+        Math.abs(dx) > Math.abs(e.clientY - start.y) * 1.8;
+      horizontal = false;
       start = undefined;
       if (ignore || dragging) {
         // Suppress the synthetic click following a hold or a drag.
@@ -551,6 +572,10 @@ export function useGestures(
         };
         root.addEventListener("click", stop, { capture: true, once: true });
         setTimeout(() => root.removeEventListener("click", stop, true), 220);
+      }
+      if (swipe) {
+        callbacks.current.navigate?.(dx < 0);
+        return;
       }
       if (expanding) {
         finishExpansion(
@@ -713,7 +738,14 @@ export function useGestures(
             },
             { transformOrigin: "top left", transform: "none" },
           ],
-          { duration: 265, easing: spring },
+          {
+            duration: clamp(
+              185 + Math.hypot(from.x - to.x, from.y - to.y) * 0.14,
+              195,
+              305,
+            ),
+            easing: "cubic-bezier(.2,.82,.22,1)",
+          },
         );
     }
     function onResize() {
