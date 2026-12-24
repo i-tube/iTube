@@ -3530,7 +3530,9 @@ test("rating and replying use the selected comment commands", async ({
     if (!url.includes("/comment/")) return r.fallback();
     expect(headers.authorization).toBe("Bearer test");
     writes.push(JSON.parse(body));
-    return r.fulfill({ json: { actions: [{}] } });
+    return r.fulfill({
+      json: { actionResults: [{ status: "STATUS_SUCCEEDED" }] },
+    });
   });
   await page.locator(".commentCard .preview").click();
   const row = page.locator(".comment").first();
@@ -3540,6 +3542,7 @@ test("rating and replying use the selected comment commands", async ({
     "true",
   );
   expect(writes[0].actions).toEqual(["testLike"]);
+  expect(writes[0].context.client.clientName).toBe("TVHTML5");
   await row.getByLabel("Reply", { exact: true }).click();
   await row.getByLabel("Public reply").fill("Test reply");
   expect(writes).toHaveLength(1);
@@ -8344,4 +8347,145 @@ test("release 128 · silence needs an audible signal, restores normal rate and r
   await expect(v).toHaveJSProperty("playbackRate", 1);
   await toggle.uncheck();
   expect(await page.evaluate(() => (window as any).stopped)).toBeTruthy();
+});
+
+test.describe("comment rating confirmation", () => {
+  for (const mode of [
+    "success",
+    "ambiguous",
+    "lost",
+    "rejected",
+    "already",
+    "unknown",
+    "lookup",
+  ]) {
+    test(
+      mode + " · use TV detail for the exact target without replaying writes",
+      async ({ page }) => {
+        await fixture(page, "Off");
+        const writes: string[][] = [];
+        let reads = 0,
+          liked = false;
+        const reports: any[] = [];
+        await page.evaluate(() =>
+          localStorage.setItem("itube:reportErrors", "true"),
+        );
+        await page.route("**/diagnostics", (r) => {
+          reports.push(r.request().postDataJSON());
+          return r.fulfill({ status: 204 });
+        });
+        const row = (commentId: string, detail = false) => ({
+          commentRenderer: {
+            commentId,
+            authorText: { simpleText: "Creator" },
+            contentText: { simpleText: "Comment text" },
+            voteCount: { simpleText: "4" },
+            voteStatus: liked ? "LIKE" : "INDIFFERENT",
+            detailViewEndpoint: {
+              reloadContinuationData: { continuation: "target-detail" },
+            },
+            ...(detail
+              ? {
+                  actionButtons: {
+                    commentActionButtonsRenderer: {
+                      likeButton: {
+                        toggleButtonRenderer: {
+                          defaultServiceEndpoint: {
+                            performCommentActionEndpoint: {
+                              action: "like-" + commentId,
+                            },
+                          },
+                          toggledServiceEndpoint: {
+                            performCommentActionEndpoint: {
+                              action: "undo-" + commentId,
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                }
+              : {}),
+          },
+        });
+        await page.route("**/relay", (r) => {
+          const request = r.request().postDataJSON();
+          const data = JSON.parse(request.body || "{}");
+          const next = request.url.includes("/next") && data.continuation;
+          if (!next && !request.url.includes("/comment/perform_comment_action"))
+            return r.fallback();
+          expect(request.headers.authorization).toBe("Bearer test");
+          expect(request.headers["x-youtube-client-name"]).toBe("7");
+          expect(data.context.client.clientName).toBe("TVHTML5");
+          if (next) {
+            const detail = next === "target-detail";
+            if (detail) {
+              reads++;
+              if (mode === "lookup") return r.fulfill({ status: 503 });
+              if (mode === "already") liked = true;
+            }
+            return r.fulfill({
+              json: {
+                continuationContents: {
+                  itemSectionContinuation: {
+                    contents: detail
+                      ? [row("other", true), row("target", true)]
+                      : [row("target")],
+                  },
+                },
+              },
+            });
+          }
+          writes.push(data.actions);
+          if (mode === "rejected")
+            return r.fulfill({
+              json: {
+                actionResults: [{ status: "STATUS_FAILED" }],
+                actions: [{}],
+              },
+            });
+          if (mode === "unknown")
+            return r.fulfill({ json: { actions: [{ addToToastAction: {} }] } });
+          liked = !liked;
+          if (mode === "lost") return r.abort();
+          return r.fulfill({
+            json:
+              mode === "ambiguous"
+                ? { responseContext: {} }
+                : { actionResults: [{ status: "STATUS_SUCCEEDED" }] },
+          });
+        });
+        await page.locator(".commentCard .preview").click();
+        const comment = page.locator(".comment").first();
+        const like = comment.getByLabel("Like comment", { exact: true });
+        await like.click();
+        if (mode === "rejected" || mode === "unknown" || mode === "lookup") {
+          const code = {
+            rejected: "comment_rejected",
+            unknown: "comment_unconfirmed",
+            lookup: "comment_lookup",
+          }[mode];
+          await expect(comment.getByRole("alert")).toBeVisible();
+          await expect(like).toHaveAttribute("aria-pressed", "false");
+          await expect.poll(() => reports.map((x) => x.code)).toContain(code);
+          expect(JSON.stringify(reports)).not.toMatch(
+            /target|Creator|Comment text|Bearer/,
+          );
+          expect(writes.length).toBe(mode === "lookup" ? 0 : 1);
+          return;
+        }
+        await expect(like).toHaveAttribute("aria-pressed", "true");
+        await expect(like).toContainText("5");
+        if (mode === "already") {
+          expect(writes).toEqual([]);
+          return;
+        }
+        expect(writes).toEqual([["like-target"]]);
+        await like.click();
+        await expect(like).toHaveAttribute("aria-pressed", "false");
+        expect(writes).toEqual([["like-target"], ["undo-target"]]);
+        expect(reads).toBe(mode === "success" ? 2 : 4);
+      },
+    );
+  }
 });
