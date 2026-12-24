@@ -180,6 +180,10 @@ const key = "itube:releaseStats";
 function empty() {
   return {
     version,
+    coldStarts: 0,
+    coldMs: 0,
+    preparedStarts: 0,
+    preparedMs: 0,
     plays: 0,
     mount: 0,
     mounts: 0,
@@ -215,6 +219,10 @@ export function releases(): ReturnType<typeof empty>[] {
     const rows = JSON.parse(localStorage.getItem(key) || "[]");
     return rows
       .map((r: any) => ({
+        coldStarts: 0,
+        coldMs: 0,
+        preparedStarts: 0,
+        preparedMs: 0,
         mount: 0,
         mounts: 0,
         failures: 0,
@@ -280,7 +288,15 @@ function record(m: PlaybackMetrics, base: typeof imageStats) {
         row.videoFrameMs += m.firstFrame;
       }
     }
-    row.start += m.firstFrame ?? m.firstPlay!;
+    const latency = m.firstFrame ?? m.firstPlay!;
+    if (m.prepared) {
+      row.preparedStarts++;
+      row.preparedMs += latency;
+    } else {
+      row.coldStarts++;
+      row.coldMs += latency;
+    }
+    row.start += latency;
     row.prepared += Number(m.prepared);
     row.reused += Number(!!m.reused);
     row.frames += m.frames;

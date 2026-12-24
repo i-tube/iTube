@@ -1,3 +1,4 @@
+import { Studio } from "./Studio";
 import { useState, useEffect, useContext } from "react";
 import {
   Bookmark,
@@ -467,11 +468,13 @@ export function PersonalLibrary({
   history: Video[];
   start: Start;
 }) {
+  const { saved } = useContext(Context);
   const [page, show] = useState("");
   return (
     <>
       {(
         [
+          ["Collections", ListVideo],
           ["Moments", Bookmark],
           ["Smart playlists", ListVideo],
           ["Viewing statistics", ChartColumn],
@@ -486,7 +489,16 @@ export function PersonalLibrary({
       {page && (
         <Sheet title={page} close={() => show("")}>
           <div className="personal">
-            {page === "Moments" ? (
+            {page === "Collections" ? (
+              <Studio
+                items={saved}
+                history={history}
+                start={(list) => {
+                  show("");
+                  start(list);
+                }}
+              />
+            ) : page === "Moments" ? (
               <Moments />
             ) : page === "Smart playlists" ? (
               <Smart history={history} start={start} />

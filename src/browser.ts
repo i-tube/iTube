@@ -2,7 +2,7 @@ import { cdnUrl, selectFile } from "./directMedia";
 import { markGuest, isGuest } from "./guest";
 import { HistoryResponseError } from "./watchHistory";
 import { reportError } from "./diagnostics";
-import { chapters } from "./chapters";
+import { chapters, heatmap } from "./chapters";
 import { imageUrl, stackedAvatars, rememberLogo, type Logo } from "./logos";
 import { Innertube, Log } from "youtubei.js/web";
 Log.setLevel();
@@ -527,6 +527,7 @@ function channelInfo(data: any, id: string): ChannelInfo {
   };
 }
 export type Page = {
+  recommendationBreaks?: number[];
   channelInfo?: ChannelInfo;
   editable?: boolean;
   canDelete?: boolean;
@@ -742,6 +743,7 @@ export async function watch(yt: Client, id: string) {
       .join(" · "),
     description,
     chapters: chapters(data, id, description),
+    heat: heatmap(data),
     comment: label(entry?.contentText),
     commentAvatar: avatar(entry?.authorThumbnail),
     count:

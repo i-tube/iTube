@@ -8,6 +8,7 @@ import type { Client } from "./browser";
 import type { App } from "./App";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+import "./expansion.css";
 
 import {
   clearSnapshots,

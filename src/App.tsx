@@ -1,3 +1,10 @@
+import { Album, SubscriptionStudio } from "./Studio";
+import {
+  DiscoverySettings,
+  lenses,
+  signal,
+  useDiscovery,
+} from "./DiscoveryLab";
 import {
   SearchLibrary,
   HomeShelves,
@@ -331,6 +338,8 @@ function Feed({
   saved,
   previews,
   mobile,
+  localRank,
+  balance,
   hidden,
   rulesLocal,
   rename,
@@ -350,6 +359,8 @@ function Feed({
   startList: (items: Video[]) => void;
   previews: boolean;
   mobile: boolean;
+  localRank: boolean;
+  balance: number;
   covered: boolean;
   refresh: number;
 }) {
@@ -392,7 +403,11 @@ function Feed({
   const [generation, renew] = useState(0);
   const [unchanged, same] = useState(false);
   const [manual, pause] = useState(false);
-  const [filter, choose] = useState(() => filters.get(key) || "All");
+  const [selectedFilter, choose] = useState(() => filters.get(key) || "All");
+  const filter =
+    !localRank && lenses.includes(selectedFilter) ? "All" : selectedFilter;
+  const ranked =
+    localRank && tab === "Home" && !route.selection && lenses.includes(filter);
   useEffect(() => {
     filters.set(key, filter);
     saveVisits();
@@ -409,6 +424,14 @@ function Feed({
   const remote = !local && !searching && tab !== "You";
   const [pendingHome, stage] = useState<Page>();
   const home = tab === "Home" && !route.selection;
+  const { rank, why } = useDiscovery(
+    page,
+    visible && !settings,
+    localRank && home,
+    balance,
+    filter,
+    generation,
+  );
   const [previousHome, rememberHome] = useState(new Set<string>());
   function commitHome(next: Page) {
     rememberHome(new Set(page?.items.map((v) => v.id)));
@@ -564,7 +587,14 @@ function Feed({
       if (prev && restored.has(prev)) restored.delete(prev);
       if (next.token === prev?.token) next.token = "";
       next.items = [...unique.values()];
-      if (prev) next.shelf = prev.shelf;
+      if (prev) {
+        next.shelf = prev.shelf;
+        if (home && next.items.length > prev.items.length)
+          next.recommendationBreaks = [
+            ...(prev.recommendationBreaks || []),
+            prev.items.length,
+          ];
+      }
       if (!prev) renew((n) => n + 1);
       if (!prev && tab === "Search" && next.items[0]) {
         const prior = read<[string, string][]>("searchPreviews", []);
@@ -809,7 +839,7 @@ function Feed({
     guest && home && !page?.layout?.length && !busy && !error && !!page;
   const items =
     tab === "Home"
-      ? raw.filter((v) => !hidden.has(v.id) && !hidden.has(v.channel))
+      ? rank(raw.filter((v) => !hidden.has(v.id) && !hidden.has(v.channel)))
       : selectedSource
         ? raw.filter((v) => sourceId(v) === selectedSource)
         : needle
@@ -844,6 +874,7 @@ function Feed({
     : items;
   const list = (shelf ? items.filter((v) => !v.short) : channelItems).filter(
     (v) =>
+      ranked ||
       filter === "All" ||
       (filter === "Shorts"
         ? v.short
@@ -939,6 +970,7 @@ function Feed({
       {tab === "Subscriptions" && (
         <>
           {subs?.controls}
+          <SubscriptionStudio items={items} start={startList} />
           <Channels
             items={page?.items || []}
             selection={selectedSource}
@@ -1004,7 +1036,14 @@ function Feed({
                 {title}
               </button>
             ))}
-          {["All", "Shorts", "Unwatched", "In progress", "Live"].map((x) => (
+          {[
+            "All",
+            ...(localRank && home ? lenses : []),
+            "Shorts",
+            "Unwatched",
+            "In progress",
+            "Live",
+          ].map((x) => (
             <button
               key={x}
               aria-pressed={!route.selection && x === filter}
@@ -1084,13 +1123,16 @@ function Feed({
       )}
       {["Playlist", "Watch later", "Liked", "Mix"].includes(tab) &&
         !!page?.items.length && (
-          <PlaylistPlay
-            tab={tab}
-            id={arg}
-            page={page}
-            start={startList}
-            loading={busy}
-          />
+          <>
+            <Album title={route.title || tab} items={page.items} />
+            <PlaylistPlay
+              tab={tab}
+              id={arg}
+              page={page}
+              start={startList}
+              loading={busy}
+            />
+          </>
         )}
       {tab === "Playlists" && (
         <NewPlaylist done={(id, title) => open("Playlist", id, title)} />
@@ -1173,6 +1215,7 @@ function Feed({
               <Card
                 key={v.id}
                 video={v}
+                reason={ranked ? why(v) : undefined}
                 preview={preview === v.id && !v.live && !v.short}
               />
             ))
@@ -1281,6 +1324,12 @@ export function App({
   const [video, watch] = useState<Video>();
   const selectedAt = useRef(0);
   const [lookupOnly, limitData] = useState(limitedPreload);
+  const [localRank, enableRank] = useState(() =>
+    read<boolean>("localRank", false),
+  );
+  const [balance, setBalance] = useState(() =>
+    read<number>("discoveryBalance", 50),
+  );
   const [mobile, setMobile] = useState(() => read("mobileHome", true));
   const [prepare, setPrepare] = useState(() => read("prepare", true));
   const [previewHistory, syncPreviews] = useState(() =>
@@ -1850,6 +1899,8 @@ export function App({
               covered={full}
               previews={inline}
               mobile={mobile}
+              localRank={localRank}
+              balance={balance}
               refresh={refresh}
             />
           </main>
@@ -1963,6 +2014,11 @@ export function App({
       {queueOpen && (
         <Queue
           items={upNext}
+          listen={() => {
+            showQueue(false);
+            play(upNext[0]);
+            setListenNext(true);
+          }}
           repeat={repeat}
           cycle={cycle}
           close={() => showQueue(false)}
@@ -2019,6 +2075,7 @@ export function App({
             {tab === "Home" && (
               <button
                 onClick={() => {
+                  signal(menu, "dismiss");
                   dismiss(menu.id);
                   close();
                   notify("Hidden on this device for 24 hours");
@@ -2294,6 +2351,12 @@ export function App({
                   set={changeSections}
                 />
                 <h3>Home</h3>
+                <DiscoverySettings
+                  enabled={localRank}
+                  change={enableRank}
+                  balance={balance}
+                  setBalance={setBalance}
+                />
                 <section>
                   <label className="row">
                     Prefer new Shorts
@@ -2643,6 +2706,24 @@ export function App({
                           {r.plays === 1 ? "play" : "plays"}
                         </strong>
                         <dl>
+                          {r.preparedStarts > 0 && (
+                            <>
+                              <dt>Prepared startup</dt>
+                              <dd>
+                                {Math.round(r.preparedMs / r.preparedStarts)} ms
+                                · {r.preparedStarts} plays
+                              </dd>
+                            </>
+                          )}
+                          {r.coldStarts > 0 && (
+                            <>
+                              <dt>Unprepared startup</dt>
+                              <dd>
+                                {Math.round(r.coldMs / r.coldStarts)} ms ·{" "}
+                                {r.coldStarts} plays
+                              </dd>
+                            </>
+                          )}
                           <dt>Average startup</dt>
                           <dd>
                             {r.plays

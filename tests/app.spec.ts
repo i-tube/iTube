@@ -8595,3 +8595,390 @@ test("1.29 · follow transcript, pause on manual scroll and save a private excer
     )
     .toMatchObject({ time: 4, note: "Example sentence 4" });
 });
+
+test.describe("release 130", () => {
+  const prefix = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  test("repeated Shorts sessions release the video and gesture layers", async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (p) => localStorage.setItem(p + "previews", "false"),
+      prefix,
+    );
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (route) =>
+      route.request().postDataJSON().url.includes("/reel_watch_sequence")
+        ? route.fulfill({
+            json: {
+              entries: ["abcdefghijk", "12345678901"].map((videoId) => ({
+                command: { reelWatchEndpoint: { videoId } },
+              })),
+            },
+          })
+        : route.fallback(),
+    );
+    for (let i = 0; i < 5; i++) {
+      await page.getByLabel("Watch Shorts").click();
+      await expect(page.locator(".reel video")).toHaveAttribute(
+        "data-stream",
+        /googlevideo/,
+      );
+      await page.getByLabel("Back to feed").click();
+      await expect(
+        page.locator("video,audio,.swipePreview,.pagingShort,.slidingBack"),
+      ).toHaveCount(0);
+    }
+  });
+  test("channel audio preference applies on entry and video can take over", async ({
+    page,
+  }) => {
+    const channel = "UCabcdefghijklmnopqrstuv";
+    await page.addInitScript(
+      ([p, channel]) =>
+        localStorage.setItem(p + "listenChannels", JSON.stringify([channel])),
+      [prefix, channel],
+    );
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("/browse")
+        ? r.fulfill({
+            json: {
+              contents: [
+                {
+                  videoRenderer: {
+                    title: { simpleText: "Audio episode" },
+                    ownerText: {
+                      runs: [
+                        {
+                          text: "Podcast",
+                          navigationEndpoint: {
+                            browseEndpoint: { browseId: channel },
+                          },
+                        },
+                      ],
+                    },
+                    videoId: "abcdefghijk",
+                  },
+                },
+              ],
+            },
+          })
+        : r.fallback(),
+    );
+    await page.getByLabel("Refresh", { exact: true }).click();
+    await page.getByText("Audio episode", { exact: true }).click();
+    await expect(page.locator(".watch audio")).toHaveAttribute(
+      "data-stream",
+      /audio.m4a/,
+    );
+    await page.getByLabel("Return to video").click();
+    await expect(page.locator(".watch video")).toBeVisible();
+  });
+  async function settings(page: Page) {
+    await page.getByLabel("Playback settings").click();
+    return page.getByRole("dialog", { name: "Playback", exact: true });
+  }
+  test("local lenses rank a cold creator, explain picks and reset", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (r) => {
+      if (!r.request().postDataJSON().url.includes("/browse"))
+        return r.fallback();
+      return r.fulfill({
+        json: {
+          contents: ["Blue", "Black", "White"].map((by, i) => ({
+            videoRenderer: {
+              title: { simpleText: by + " film" },
+              ownerText: { simpleText: by },
+              lengthText: { simpleText: i ? "3:00" : "45:00" },
+              videoId: "abcdefghij" + i,
+            },
+          })),
+        },
+      });
+    });
+    await page.evaluate(
+      (prefix) =>
+        localStorage.setItem(
+          prefix + "discoveryModel",
+          JSON.stringify({
+            events: [
+              {
+                channel: "blue",
+                seconds: 200,
+                id: "abcdef11111",
+                vote: 1,
+                skip: false,
+              },
+            ],
+            seen: [],
+          }),
+        ),
+      prefix,
+    );
+    await page.getByLabel("Refresh", { exact: true }).click();
+    await expect(page.getByText("Blue film")).toBeVisible();
+    await page.getByLabel("Settings", { exact: true }).click();
+    await page.locator('[data-page="feed"]').click();
+    await page.getByLabel("Local recommendations", { exact: true }).check();
+    await page.getByLabel("Discovery", { exact: true }).fill("100");
+    await page.getByLabel("Close", { exact: true }).click();
+    await page.getByRole("button", { name: "For you", exact: true }).click();
+    await expect(page.locator("article .caption").first()).toHaveText(
+      "Black film",
+    );
+    await page.getByText("Why this video?").first().click();
+    await expect(page.locator("details.why").first()).toContainText("Outside");
+    await page.getByText("Long-form", { exact: true }).click();
+    await expect(page.locator("article .caption")).toHaveText(["Blue film"]);
+    await page.getByText("Quick watch", { exact: true }).click();
+    await expect(page.locator("article .caption")).toHaveCount(2);
+    await page.getByLabel("Settings", { exact: true }).click();
+    await page.locator('[data-page="feed"]').click();
+    page.once("dialog", (d) => d.accept());
+    await page.getByText("Reset local recommendations").click();
+    await expect(
+      page.getByLabel("Local recommendations", { exact: true }),
+    ).not.toBeChecked();
+    expect(
+      await page.evaluate(
+        (p) => JSON.parse(localStorage.getItem(p + "discoveryModel")!),
+        prefix,
+      ),
+    ).toEqual({ events: [], seen: [] });
+  });
+  test("local rule, nested folders and bulk membership survive reload", async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (p) =>
+        localStorage.setItem(
+          p + "saved",
+          JSON.stringify(
+            ["Sun", "Moon"].map((title, i) => ({
+              id: "abcdefghij" + i,
+              title,
+              by: "Blue",
+              duration: "12:00",
+              channel: "",
+              stats: "",
+              progress: 0,
+            })),
+          ),
+        ),
+      prefix,
+    );
+    await fixture(page, "Off", false, "", false);
+    async function open() {
+      await page.getByRole("button", { name: "You", exact: true }).click();
+      await page
+        .getByRole("button", { name: "Collections", exact: true })
+        .click();
+    }
+    await open();
+    const panel = page.getByRole("dialog", { name: "Collections" });
+    await panel.getByText("Build a smart playlist").click();
+    await panel.getByLabel("include", { exact: true }).fill("blue");
+    await panel.getByLabel("exclude", { exact: true }).fill("moon");
+    await panel.getByLabel("Rule name").fill("Daytime");
+    await panel.getByText("Save rule").click();
+    await expect(panel.locator(".selectEntry")).toHaveCount(1);
+    await panel.getByText("Select all").click();
+    await panel
+      .locator("summary")
+      .getByText("Collections", { exact: true })
+      .click();
+    await panel.getByLabel("Collection name").fill("Space");
+    await panel.getByText("Create with 1").click();
+    await panel.getByText("Space · 1").click();
+    await panel.getByLabel("Collection name").fill("Solar");
+    await panel.getByText("Create collection").click();
+    await panel.getByText("Select all").click();
+    await panel
+      .getByLabel("Destination collection")
+      .selectOption({ label: "Space / Solar" });
+    await panel.getByText("Add selected").click();
+    await page.reload();
+    await open();
+    await panel
+      .locator("summary")
+      .getByText("Collections", { exact: true })
+      .click();
+    await panel.getByText("Space · 1").click();
+    await panel.getByText("Solar · 1").click();
+    await expect(panel.getByText("Daytime")).toBeVisible();
+    await expect(panel.locator(".smartEntry")).toContainText("Sun");
+  });
+  test("SponsorBlock reviews, voting, heat and segment submission require confirmation", async ({
+    page,
+  }) => {
+    const writes: string[] = [];
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      (p) => localStorage.setItem(p + "skip", JSON.stringify("Ask")),
+      prefix,
+    );
+    await page.route("https://sponsor.ajay.app/api/**", (r) => {
+      const headers = {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "content-type",
+        "access-control-allow-methods": "POST",
+      };
+      if (r.request().method() === "OPTIONS")
+        return r.fulfill({ headers, status: 204 });
+      if (r.request().method() === "POST") {
+        writes.push(new URL(r.request().url()).pathname);
+        return r.fulfill({ headers, json: [{ UUID: "confirmed" }] });
+      }
+      return r.fulfill({
+        headers,
+        json: [
+          {
+            videoID: "abcdefghijk",
+            segments: [
+              {
+                category: "sponsor",
+                segment: [3, 7],
+                actionType: "skip",
+                UUID: "test-vote",
+              },
+            ],
+          },
+        ],
+      });
+    });
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("/next")
+        ? r.fulfill({
+            json: {
+              heatMarkers: [
+                {
+                  heatMarkerRenderer: {
+                    timeRangeStartMillis: "23000",
+                    heatMarkerIntensityScoreNormalized: 1,
+                  },
+                },
+              ],
+            },
+          })
+        : r.fallback(),
+    );
+    await page.getByLabel("Settings", { exact: true }).click();
+    await page.locator('[data-page="community"]').click();
+    await page.getByLabel("SponsorBlock", { exact: true }).selectOption("Ask");
+    await page.getByLabel("Close", { exact: true }).click();
+    await page.getByText("Ocean sunset").click();
+    const panel = await settings(page);
+    await panel.getByText("Segments & most replayed").click();
+    await expect(page.getByText(/Most replayed · 0:23/)).toBeVisible();
+    await page.getByText("Upvote", { exact: true }).click();
+    expect(writes).toEqual([]);
+    await page.getByText("Cancel", { exact: true }).click();
+    expect(writes).toEqual([]);
+    await page.getByText("Upvote", { exact: true }).click();
+    await page.getByText("Confirm and send").click();
+    await expect(page.getByText("Sent to SponsorBlock")).toBeVisible();
+    await page.getByText("Submit a segment").click();
+    await page.getByLabel("From (seconds)").fill("25");
+    await page.getByLabel("To (seconds)").fill("42");
+    await page.getByText("Review segment").click();
+    expect(writes).toEqual(["/api/voteOnSponsorTime"]);
+    await page.getByText("Confirm and send").click();
+    await expect.poll(() => writes.length).toBe(2);
+    await page.getByText(/Most replayed · 0:23/).click();
+    await expect(page.locator(".watch video")).toHaveJSProperty(
+      "currentTime",
+      23,
+    );
+  });
+  test("listening artwork, transport, resume rewind and queue", async ({
+    page,
+  }) => {
+    await page.addInitScript((p) => {
+      localStorage.setItem(
+        p + "pos:abcdefghijk",
+        JSON.stringify({ length: 200, time: 75 }),
+      );
+      localStorage.setItem(p + "podcastRewind", "10");
+    }, prefix);
+    await fixture(page, "Off", false, "", false);
+    await page.getByLabel("Video options", { exact: true }).first().click();
+    await page.getByText("Add to queue", { exact: true }).click();
+    await page.getByLabel("Queue", { exact: true }).click();
+    await page.getByText("Listen to queue").click();
+    const audio = page.locator(".watch audio");
+    if (process.env.ITUBE_LAYOUT_SCREENSHOTS)
+      await page.screenshot({ path: test.info().outputPath("listening.png") });
+    await expect(audio).toHaveAttribute("data-stream", /audio.m4a/);
+    await audio.dispatchEvent("loadedmetadata");
+    await expect(audio).toHaveJSProperty("currentTime", 65);
+    await page.getByLabel("Forward 30 seconds").click();
+    await expect(audio).toHaveJSProperty("currentTime", 95);
+    await page.getByLabel("Rewind 15 seconds").click();
+    await expect(audio).toHaveJSProperty("currentTime", 80);
+    await page.getByText("Watch video", { exact: true }).click();
+    await expect(page.locator(".watch video")).toBeVisible();
+  });
+  for (const [width, height] of [
+    [390, 844],
+    [820, 1180],
+    [1366, 850],
+  ]) {
+    test("visual layout and controls at " + width, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await fixture(page, "Off", false, "Intro 0:34", false);
+      const nav = await page.locator("nav").boundingBox();
+      expect(nav!.width < nav!.height).toBe(width >= 768);
+      if (width >= 768) {
+        await page.getByText("Lake", { exact: true }).hover();
+        await page.locator("article").nth(1).locator(".thumb").hover();
+        await expect(
+          page.locator("article").nth(1).locator(".feedPlayback"),
+        ).toBeVisible();
+      }
+      await page.getByText("Ocean sunset").click();
+      const dock = page.locator(".watch .dock"),
+        rec = page.locator(".recommendations");
+      await expect(rec).toBeVisible();
+      if (process.env.ITUBE_LAYOUT_SCREENSHOTS)
+        await page.screenshot({
+          path: test.info().outputPath("watch-" + width + ".png"),
+        });
+      if (width >= 768) {
+        const first = await dock.boundingBox();
+        const rail = await rec.boundingBox();
+        expect(rail!.x).toBeGreaterThan(first!.x + first!.width);
+        await page.getByLabel("Player width").fill("51");
+        await expect
+          .poll(async () => (await dock.boundingBox())!.width)
+          .toBeLessThan(first!.width);
+        await page.getByText("Theater", { exact: true }).click();
+        await expect
+          .poll(async () => (await dock.boundingBox())!.width)
+          .toBeGreaterThan(first!.width);
+        await page.getByText("Theater", { exact: true }).click();
+      }
+      await page.evaluate(() =>
+        (document.activeElement as HTMLElement)?.blur(),
+      );
+      await page.keyboard.press("l");
+      const video = page.locator(".watch video");
+      await expect(video).toHaveJSProperty("currentTime", 10);
+      await page.keyboard.press("Period");
+      expect(
+        await video.evaluate((v: HTMLVideoElement) => v.currentTime),
+      ).toBeCloseTo(10 + 1 / 30);
+      await page.locator(".excerpt").click();
+      const panel = page.getByRole("dialog", { name: "Comments" });
+      await expect(panel).toBeVisible();
+      if (width >= 768)
+        expect((await panel.boundingBox())!.x).toBeGreaterThanOrEqual(
+          (await dock.boundingBox())!.width,
+        );
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+    });
+  }
+});

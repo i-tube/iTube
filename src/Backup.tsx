@@ -34,6 +34,34 @@ const captions = z.object({
 const settings = z
   .strictObject({
     saved: z.array(video),
+    folders: z.array(
+      z.object({ id: text, parent: text, name: text, items: z.array(video) }),
+    ),
+    customFeeds: z.array(
+      z.object({
+        name: text,
+        include: text,
+        exclude: text,
+        min: n,
+        max: n,
+        unplayed: flag,
+      }),
+    ),
+    localRank: flag,
+    discoveryBalance: n.max(100),
+    listenChannels: z.array(channel),
+    podcastRewind: z.literal([0, 5, 10, 15, 30]),
+    forwardStep: z.literal([0, 5, 10, 15, 30, 60]),
+    frameControls: flag,
+    keyboardControls: flag,
+    deskSize: n.min(48).max(72),
+    segmentRules: z.record(
+      channel,
+      z.partialRecord(
+        z.enum(Object.keys(defaults).filter((k) => k !== "highlight")),
+        mode,
+      ),
+    ),
     moments: z.array(z.object({ video, time: n, note: text })),
     viewing: z
       .array(

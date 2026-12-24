@@ -6,10 +6,12 @@ type Media = RefObject<HTMLMediaElement | null>;
 export function SeekZones({
   media,
   step,
+  forward = step,
   single,
 }: {
   media: Media;
   step: number;
+  forward?: number;
   single: () => void;
 }) {
   const last = useRef({ side: 0, at: 0, total: 0 });
@@ -41,7 +43,10 @@ export function SeekZones({
       ? ranges.end(ranges.length - 1)
       : video.duration;
     if (!Number.isFinite(upper) || upper <= lower) return;
-    const target = Math.min(upper, Math.max(lower, start + step * side));
+    const target = Math.min(
+      upper,
+      Math.max(lower, start + (side < 0 ? -step : forward)),
+    );
     video.currentTime = target;
     const total = (same ? prior.total : 0) + target - start;
     last.current = { side, at: now, total };
@@ -54,7 +59,11 @@ export function SeekZones({
       {[-1, 1].map((side) => (
         <button
           key={side}
-          aria-label={(side < 0 ? "Rewind " : "Forward ") + step + " seconds"}
+          aria-label={
+            (side < 0 ? "Rewind " : "Forward ") +
+            (side < 0 ? step : forward) +
+            " seconds"
+          }
           className={"seekZone " + (side < 0 ? "rewind" : "forward")}
           onClick={(e) => tap(side, e.detail === 0)}
         >
@@ -71,7 +80,7 @@ export function SeekZones({
 type Board = NonNullable<
   Awaited<ReturnType<typeof import("./browser").direct>>["board"]
 >;
-function Frame({
+export function Frame({
   board,
   time,
   length,

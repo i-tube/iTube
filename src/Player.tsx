@@ -1,3 +1,8 @@
+import { AudioSettings, Listening, listens, useDeck } from "./PlayerDesk";
+import { Frame } from "./Seek";
+import { useMemo } from "react";
+import { SegmentEditor, channelRules } from "./SegmentEditor";
+import { useLearning, signal as learnFeedback } from "./DiscoveryLab";
 import { markShort } from "./discovery";
 import { supportsMedia } from "./directMedia";
 import { usePlaybackTools } from "./PlaybackTools";
@@ -177,7 +182,7 @@ export function Player({
   const host = useRef<HTMLDivElement>(null);
   const warm = useRef<WarmVideo | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!startListening)
+    if (!listening)
       warm.current = take(item.id, item.short ? "short" : "preview");
     const el = (screen.current =
       warm.current?.video ?? document.createElement("video"));
@@ -194,7 +199,7 @@ export function Player({
     };
   }, []);
   const [covered, cover] = useState(true);
-  const [listening, listen] = useState(startListening);
+  const [listening, listen] = useState(() => startListening || listens(item));
   type Stream = Awaited<ReturnType<typeof streamFor>>;
   const [source, rememberSource] = useState<Stream>();
   const [flash, flashIcon] = useState<{ playing: boolean; at: number }>();
@@ -414,6 +419,7 @@ export function Player({
           : source.file.selected.combined)),
   );
   const id = item.id;
+  const learnTime = useLearning(item);
   const v = {
     ...item,
     by: details?.by || item.by,
@@ -783,7 +789,7 @@ export function Player({
       }
     }
     on("resize", () => resolution(screen.current?.videoHeight || 0));
-    on("loadedmetadata", () => {
+    function metadata() {
       resolution(screen.current?.videoHeight || 0);
       if (
         !(activeStream?.live || item.live) &&
@@ -825,9 +831,13 @@ export function Player({
         t >= 10 &&
         t < video.duration - 10
       )
-        video.currentTime = t;
+        video.currentTime = Math.max(
+          0,
+          t - (listening ? read<number>("podcastRewind", 0) : 0),
+        );
       snapshot();
-    });
+    }
+    on("loadedmetadata", metadata);
     let recorded = false;
     let countedShort = false;
     function playing() {
@@ -1072,6 +1082,7 @@ export function Player({
           if (pendingReplacement !== undefined && video.readyState >= 3)
             playing();
           progressed += dt;
+          learnTime(dt);
           if (progressed >= 5 && !learned) {
             learned = true;
             observeFormat(true);
@@ -1539,6 +1550,12 @@ export function Player({
       }
       if (reused) {
         resolution(screen.current?.videoHeight || 0);
+        if (
+          reused.kind === "preview" &&
+          previewTime === undefined &&
+          video.readyState >= 1
+        )
+          metadata();
         last = video.currentTime;
         snapshot();
       }
@@ -1622,7 +1639,16 @@ export function Player({
   }, [id, user]);
   const knownChannel = /^UC[-\w]{22}$/.test(v.channel);
   const exempt = knownChannel && exceptions.includes(v.channel);
-  const resolvingChannel = exceptions.length > 0 && !knownChannel && !details;
+  const [overrides, override] = useState(channelRules);
+  const effectiveRules = useMemo(
+    () =>
+      overrides[v.channel] ? { ...rules, ...overrides[v.channel] } : rules,
+    [rules, overrides, v.channel],
+  );
+  const resolvingChannel =
+    (exceptions.length > 0 || Object.keys(overrides).length > 0) &&
+    !knownChannel &&
+    !details;
   useEffect(() => {
     const video = media.current!;
     countdown(undefined);
@@ -1695,7 +1721,7 @@ export function Player({
         timer = window.setTimeout(() => prompt(undefined), 7000);
       } else prompt({ segment: part, undo: false });
     }
-    void sponsors(id, controller.signal, mode, rules)
+    void sponsors(id, controller.signal, mode, effectiveRules)
       .then((result) => {
         if (controller.signal.aborted) return;
         parts = result.parts;
@@ -1721,7 +1747,16 @@ export function Player({
       clearTimeout(timer);
       video.removeEventListener("timeupdate", inspect);
     };
-  }, [mode, rules, id, retry, media, exempt, resolvingChannel, !!source?.live]);
+  }, [
+    mode,
+    effectiveRules,
+    id,
+    retry,
+    media,
+    exempt,
+    resolvingChannel,
+    !!source?.live,
+  ]);
   const [shown, reveal] = useState(true);
   const [activity, wake] = useState(0);
   const [autoplay, auto] = useState(() => read("autoplay", false));
@@ -1959,6 +1994,10 @@ export function Player({
         set({ ...details, subscribed: !sub });
       } else {
         await rateVideo(user, id, rating === action ? "INDIFFERENT" : action);
+        learnFeedback(
+          v,
+          rating === action ? "clear" : action === "LIKE" ? "like" : "dislike",
+        );
         return true;
       }
     } catch {
@@ -1990,6 +2029,17 @@ export function Player({
     query.addEventListener("change", rotate);
     return () => query.removeEventListener("change", rotate);
   }, []);
+  const deck = useDeck(
+    media,
+    mini || !!item.short || !!item.live || !!source?.live,
+    source?.file?.selected.fps,
+    toggle,
+    skipNext,
+    () => {
+      if (!listening) fullscreen(screen.current!, notify);
+    },
+    () => mute(!muted),
+  );
   const wide = phoneLandscape && !inline && !mini && !item.short;
   useLayoutEffect(() => {
     if (wide) return;
@@ -2052,6 +2102,9 @@ export function Player({
   );
   return (
     <div
+      data-theater={deck.theater || undefined}
+      data-audio={listening || undefined}
+      style={{ "--player-width": deck.size + "%" } as React.CSSProperties}
       className={
         mini
           ? "mini"
@@ -2068,7 +2121,9 @@ export function Player({
         className={
           "dock" +
           (mini && edge ? " tucked" : "") +
-          (!mini && !item.short && !shown && !error ? " quiet" : "")
+          (!mini && !item.short && !shown && !error && (!listening || wide)
+            ? " quiet"
+            : "")
         }
         onPointerUp={() => wake((n) => n + 1)}
         onPointerDown={() => wake((n) => n + 1)}
@@ -2385,6 +2440,7 @@ export function Player({
             <SeekZones
               media={media}
               step={seek}
+              forward={deck.forward || seek}
               single={() => reveal(!shown)}
             />
           )}
@@ -2555,11 +2611,27 @@ export function Player({
       {!mini && !item.short && (
         <>
           <section className="details">
+            {!wide &&
+              (listening ? (
+                <Listening
+                  v={v}
+                  media={media}
+                  poster={poster}
+                  toggle={toggle}
+                  next={skipNext}
+                  paused={paused}
+                  queue={showQueue}
+                  video={switchMode}
+                  jump={deck.jump}
+                />
+              ) : (
+                deck.bar
+              ))}
             {ambient && !economy && !wide && !listening && (
               <Ambient screen={screen} poster={poster} intensity={intensity} />
             )}
             <button className="title" onClick={() => show("Description")}>
-              <h1>{v.title}</h1>
+              <h1>{listening && !wide ? "Description" : v.title}</h1>
               <small>
                 <b>{v.by}</b> {details?.stats || v.stats}{" "}
                 {details?.likes && " · " + details.likes + " likes"}
@@ -2664,7 +2736,20 @@ export function Player({
       )}
       {sheet && sheet !== "Comments" && sheet !== "More videos" && (
         <Sheet title={sheet} close={() => show("")}>
-          {sheet === "YouTube live player" ? (
+          {sheet === "Segments" ? (
+            <SegmentEditor
+              key={id}
+              id={id}
+              creator={v.channel}
+              media={media}
+              enabled={!exempt && mode !== "Off" && !item.live && !source?.live}
+              overrides={overrides}
+              change={override}
+              heat={details?.heat ?? []}
+              marks={marks}
+              close={() => show("")}
+            />
+          ) : sheet === "YouTube live player" ? (
             <>
               <iframe
                 title="YouTube live stream"
@@ -2711,6 +2796,14 @@ export function Player({
                     show("");
                   }}
                 >
+                  {source?.board &&
+                    Number.isFinite(media.current?.duration) && (
+                      <Frame
+                        board={source.board}
+                        time={c.time}
+                        length={media.current!.duration}
+                      />
+                    )}
                   <time>{clock(c.time)}</time>
                   {c.title}
                 </button>
@@ -2999,8 +3092,19 @@ export function Player({
                   {!item.short && tools.controls}
                 </>
               )}
+              {!item.short && !(source?.live || item.live) && (
+                <>
+                  <AudioSettings key={creator} v={{ ...v, channel: creator }} />
+                  {deck.controls}
+                </>
+              )}
               {speedControls}
               <SkipPreferences />
+              {!(source?.live || item.live) && (
+                <button onClick={() => show("Segments")}>
+                  Segments & most replayed
+                </button>
+              )}
               {knownChannel && (
                 <label className="row">
                   Disable SponsorBlock for this channel

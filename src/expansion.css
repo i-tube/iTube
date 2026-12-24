@@ -1,0 +1,453 @@
+.discoveryScale {
+  display: grid;
+  gap: 6px;
+  padding: 14px 0;
+}
+.discoveryScale input,
+.listeningDeck input,
+.deskSize input {
+  accent-color: var(--red);
+  padding: 0;
+  min-height: 32px;
+}
+.discoveryScale span {
+  display: flex;
+  justify-content: space-between;
+  color: var(--dim);
+  font-size: 13px;
+}
+.why {
+  font-size: 13px;
+  color: var(--dim);
+  padding: 0 16px 10px;
+}
+.why summary {
+  padding-block: 10px;
+  cursor: pointer;
+}
+.studioLink,
+.deskControls button,
+.album small,
+.segmentView a {
+  font-size: 14px;
+  font-weight: 600;
+}
+.studioLink {
+  margin: 8px 14px;
+  padding-inline: 16px;
+  border-radius: 22px;
+  background: var(--soft);
+}
+.studio,
+.segmentView {
+  padding: 8px 14px 24px;
+  overflow-wrap: anywhere;
+}
+.personal .studio {
+  padding: 0;
+}
+.studio details,
+.segmentView details {
+  border-block-end: 1px solid var(--hair);
+  padding-bottom: 6px;
+}
+.studio summary,
+.segmentView summary {
+  font-weight: 600;
+  cursor: pointer;
+  padding: 15px 0;
+}
+.studio input:not([type="checkbox"]),
+.segmentView input {
+  margin: 4px 0;
+}
+.studio input[type="number"],
+.segmentView input[type="number"] {
+  max-width: 112px;
+}
+.studio input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--red);
+  flex: none;
+}
+.studio :is(button, input, select),
+.segmentView :is(button, input, select) {
+  min-height: 44px;
+}
+.studio small,
+.segmentView small {
+  display: block;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.studio button,
+.selectEntry,
+.batch,
+.segmentView section > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.studio button:disabled,
+.segmentView button:disabled {
+  opacity: 0.5;
+}
+.studio form {
+  display: flex;
+  gap: 8px;
+}
+.studio form button {
+  white-space: nowrap;
+  flex: none;
+}
+.studio :is(.row, .personalChips),
+.segmentView .row {
+  margin: 8px 0;
+}
+.studio .smartEntry {
+  text-align: left;
+  min-width: 0;
+  justify-content: flex-start;
+  flex: 1;
+}
+.studio .smartEntry .thumb {
+  width: 88px;
+  flex-shrink: 0;
+}
+.batch,
+.publish {
+  position: sticky;
+  top: 56px;
+  background: var(--soft);
+  border-radius: 16px;
+  padding: 10px;
+  z-index: 1;
+  flex-wrap: wrap;
+}
+.batch select {
+  max-width: 180px;
+}
+.publish {
+  top: auto;
+  bottom: 0;
+}
+.publish button:first-of-type {
+  color: var(--bg);
+  background: var(--fg);
+  border-radius: 24px;
+  width: 100%;
+}
+.segmentView section {
+  padding-block: 8px;
+  border-block-end: 1px solid var(--hair);
+}
+.segmentView section i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.segmentMap {
+  position: relative;
+  height: 84px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--soft);
+  margin: 8px 0;
+}
+.segmentMap :is(button, i) {
+  position: absolute;
+  bottom: 0;
+}
+.segmentMap i {
+  bottom: 20px;
+  background: var(--dim);
+  opacity: 0.55;
+}
+.segmentMap button {
+  min-width: 4px;
+  min-height: 20px;
+  padding: 0;
+  border-radius: 4px;
+}
+.album {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  padding: 24px;
+  margin: 12px auto;
+  border-radius: 22px;
+  background: linear-gradient(
+    130deg,
+    color-mix(in srgb, var(--red) 14%, var(--soft)),
+    var(--soft)
+  );
+}
+.album h2 {
+  margin: 6px 0;
+  padding: 0;
+  font-size: clamp(18px, 3vw, 32px);
+  overflow-wrap: anywhere;
+}
+.album small,
+.listeningDeck small {
+  color: var(--dim);
+  letter-spacing: 0.04em;
+}
+.album .thumb {
+  width: min(30vw, 190px);
+  aspect-ratio: 1;
+  flex: none;
+  border-radius: 14px;
+  box-shadow: 0 6px 22px #0003;
+}
+.album img {
+  object-fit: cover;
+}
+.deskSize,
+.deskControls:not(:has(.stepButtons)) {
+  display: none;
+}
+.stepButtons,
+.deskControls,
+.audioTransport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.deskControls {
+  justify-content: space-between;
+  padding: 8px 0;
+}
+.deskControls button,
+.audioTransport button {
+  border-radius: 24px;
+  background: var(--soft);
+  padding: 0 14px;
+}
+.deskControls button[aria-pressed="true"],
+.audioTransport button:nth-child(2) {
+  background: var(--fg);
+  color: var(--bg);
+}
+.chapters .storyFrame {
+  display: block;
+  position: relative;
+  width: min(22vw, 130px);
+  flex: none;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.chapters .storyFrame img {
+  position: absolute;
+  max-width: none;
+}
+.listeningDeck {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr;
+  text-align: center;
+  padding: 16px;
+  gap: 14px;
+  margin-bottom: 14px;
+  border-radius: 24px;
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, #7666d6 25%, var(--soft)),
+    var(--soft)
+  );
+}
+.listeningDeck > img {
+  width: min(54vw, 260px);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 16px;
+  margin: auto;
+  box-shadow: 0 8px 18px #0003;
+}
+.listeningDeck :is(p, h2) {
+  margin: 6px 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.listeningDeck h2 {
+  font-size: 20px;
+}
+.listeningDeck :is(.personalChips, .audioTransport, small) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.audioTransport {
+  margin: 14px auto;
+}
+.audioTransport button {
+  padding: 0 8px;
+  font-size: 13px;
+  gap: 2px;
+}
+.audioTransport button:nth-child(2) {
+  height: 54px;
+  width: 54px;
+  border-radius: 50%;
+}
+.watch[data-audio]:not(.cinema) .listenPoster img {
+  filter: blur(16px);
+  opacity: 0.3;
+}
+@media (min-width: 768px) and (min-height: 550px) {
+  body:not(:has(.reel)) .navAnchor {
+    inset: var(--safe) auto 0 max(0px, env(safe-area-inset-left));
+    width: 104px;
+  }
+  body:not(:has(.reel)) .navAnchor nav {
+    flex-direction: column;
+    justify-content: flex-start;
+    height: 100%;
+    border: 0;
+    border-right: 1px solid var(--hair);
+    padding: 18px 5px;
+    gap: 8px;
+  }
+  body:not(:has(.reel)) .navAnchor button {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    width: 100%;
+    border-radius: 14px;
+    min-height: 68px;
+    font-size: 12px;
+    gap: 6px;
+  }
+  body:not(:has(.reel)) .navAnchor button[aria-current] {
+    background: var(--soft);
+  }
+  main {
+    padding-left: 124px;
+  }
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  }
+  .watch:not(.reel, .cinema) {
+    --split: min(var(--player-width), calc(100% - 315px));
+    max-width: 1680px;
+    padding-inline: 20px;
+    display: grid;
+    grid-template-columns: minmax(0, var(--split)) minmax(0, 1fr);
+    column-gap: 20px;
+    align-items: start;
+  }
+  .watch:not(.reel, .cinema) > :not(.recommendations) {
+    grid-column: 1;
+    min-width: 0;
+  }
+  .watch:not(.reel, .cinema) > .dock {
+    grid-row: 1;
+    top: 0;
+    background: #000;
+  }
+  .watch:not(.reel, .cinema) > .recommendations {
+    position: sticky;
+    top: var(--safe);
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    max-height: calc(100dvh - var(--safe));
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .watch .recommendations .watchFilters {
+    top: 0 !important;
+    padding: 8px 0;
+  }
+  .watch .grid.suggestionsGrid {
+    grid-template-columns: 1fr;
+    min-height: auto;
+    gap: 14px;
+  }
+  .watch:not(.reel, .cinema)[data-theater] > .dock {
+    grid-column: 1/-1;
+    position: relative;
+  }
+  .watch:not(.reel, .cinema)[data-theater] > .recommendations {
+    grid-row: 2 / span 4;
+  }
+  .watch[data-theater] .stage {
+    max-height: 80dvh;
+  }
+  .watch:not(.reel, .cinema) > .discussion[open] {
+    inset: var(--safe) max(16px, calc((100vw - 1640px) / 2)) auto auto;
+    height: calc(100dvh - var(--safe)) !important;
+    width: max(
+      295px,
+      calc(min(100vw, 1680px) - 60px - min(var(--player-width), 100vw - 355px))
+    );
+    background: var(--bg);
+    margin: 0;
+    border-radius: 16px;
+    border: 1px solid var(--hair);
+  }
+  .deskControls,
+  .deskControls:not(:has(.stepButtons)),
+  .deskSize {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .deskSize {
+    margin-left: auto;
+  }
+  .deskSize input {
+    width: min(16vw, 200px);
+  }
+  .deskSize button {
+    white-space: nowrap;
+  }
+  .listeningDeck {
+    grid-template-columns: 36% minmax(0, 1fr);
+    align-items: center;
+  }
+  .listeningDeck > img {
+    width: 100%;
+  }
+}
+@media (min-width: 1150px) and (min-height: 550px) {
+  body:not(:has(.reel)) .navAnchor {
+    width: 192px;
+  }
+  body:not(:has(.reel)) .navAnchor nav {
+    padding: 24px 12px;
+  }
+  body:not(:has(.reel)) .navAnchor button {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 18px;
+    font-size: 15px;
+    padding-inline: 16px;
+    min-height: 50px;
+  }
+  main {
+    padding-left: 216px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .navAnchor button:hover,
+  .studio button:hover,
+  .segmentView button:hover {
+    background: var(--soft);
+  }
+}
+.watch[data-audio]:not(.cinema) .stage:not(:has(.failure)) {
+  aspect-ratio: auto;
+  height: 56px;
+  min-height: 0;
+}
+.watch[data-audio]:not(.cinema)
+  :is(.transport, .listenPoster span, .seekZone, .timeline, .timing) {
+  display: none;
+}
+.watch[data-audio]:not(.cinema) .playerTop {
+  padding-right: 52px;
+}

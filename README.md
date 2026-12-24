@@ -10,7 +10,7 @@ Browse as a guest or connect YouTube for your subscriptions and personalized fee
 ## Quick start
 
 ```sh
-docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/i-tube/itube:1.29.0
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/i-tube/itube:1.30.0
 ```
 
 Open [localhost:8080](http://localhost:8080) to browse as a guest. If registry access is restricted, use the [downloadable image](docs/install.md#downloadable-packages). For iPhone, [serve over HTTPS](docs/install.md) and add the site to your Home Screen.
