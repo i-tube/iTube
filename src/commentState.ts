@@ -7,7 +7,12 @@ type State = {
   busy?: boolean;
   rating?: string;
   sent?: string;
-  error?: boolean;
+  error?:
+    | boolean
+    | "comment_lookup"
+    | "comment_unavailable"
+    | "comment_rejected"
+    | "comment_unconfirmed";
 };
 const empty: State = {};
 const sessions = new WeakMap<Client, Map<string, State>>();

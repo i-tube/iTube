@@ -184,7 +184,7 @@ To save a channel’s language, choose the track and enable **Remember audio lan
 
 ### Comments
 
-Select the preview below the player or the comment icon on a card. You can sort by Top or Newest when provided, expand replies, copy links and tap timestamps during playback. The comment field submits a public top-level comment only when you tap Post. Use the thumbs to rate a comment, or Reply to draft a response and Post public reply to send it. If YouTube does not provide commands for that comment, you can still open the thread on YouTube.
+Select the preview below the player or the comment icon on a card. You can sort by Top or Newest when provided, expand replies, copy links and tap timestamps during playback. The comment field submits a public top-level comment only when you tap Post. Use the thumbs to rate a comment, or Reply to draft a response and Post public reply to send it. If the comment list omits rating controls, iTube checks the selected comment’s detail view. When YouTube returns no clear confirmation, iTube reads the rating again without repeating the write. If the result is still uncertain, use **Check on YouTube** before trying again. Optional reports distinguish lookup, availability, rejection and confirmation failures without including comment text or IDs.
 
 ### Community features
 

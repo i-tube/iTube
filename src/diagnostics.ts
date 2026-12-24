@@ -121,11 +121,13 @@ function saveReport(
 // One pending report per code. Timestamps are local expiry data only.
 const prefix = "itube:pendingError:";
 let sending: AbortController | undefined;
+let reconnected = false;
 let retryTimer = 0;
 let delay = 15000;
 function stop() {
   window.dispatchEvent(new Event("itube-reporting-off"));
   recording = false;
+  reconnected = false;
   clearTimeout(retryTimer);
   sending?.abort();
   delay = 15000;
@@ -176,6 +178,8 @@ async function flush() {
     // A transport failure leaves the unsent entry in storage.
   } finally {
     sending = undefined;
+    const retryNow = reconnected;
+    reconnected = false;
     try {
       if (
         reportingEnabled() &&
@@ -186,8 +190,8 @@ async function flush() {
         )
       ) {
         if (navigator.onLine) {
-          retryTimer = window.setTimeout(flush, delay);
-          delay = Math.min(300000, delay * 2);
+          retryTimer = window.setTimeout(flush, retryNow ? 0 : delay);
+          if (!retryNow) delay = Math.min(300000, delay * 2);
         }
       } else delay = 15000;
     } catch {
@@ -203,7 +207,11 @@ function parseEntry(raw: string) {
   }
 }
 if (typeof window !== "undefined") {
-  window.addEventListener("online", flush);
+  window.addEventListener("online", () => {
+    // A reconnect can arrive before an earlier failed POST settles.
+    if (sending && reportingEnabled()) reconnected = true;
+    else void flush();
+  });
   window.addEventListener("pageshow", flush);
   window.addEventListener("storage", (e) => {
     if (e.key === key && !reportingEnabled()) stop();

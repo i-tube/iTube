@@ -758,12 +758,17 @@ export async function watch(yt: Client, id: string) {
   };
 }
 export type Details = Awaited<ReturnType<typeof watch>>;
-export async function comments(yt: Client, token: string) {
-  const { data } = await yt.actions.execute("/next", {
+export async function comments(
+  yt: Client,
+  token: string,
+  requireAccount = false,
+) {
+  const response = await yt.actions.execute("/next", {
     client: "TV",
     continuation: token,
   });
-  if (data.error) throw Error();
+  const { data } = response;
+  if (data.error || (requireAccount && !accepted(response))) throw Error();
   const items: {
     id: string;
     author: string;
@@ -777,6 +782,8 @@ export async function comments(yt: Client, token: string) {
     creator: boolean;
     liked: boolean;
     disliked: boolean;
+    sourceToken: string;
+    neutral: boolean;
     commands: ReturnType<typeof commentCommands>;
   }[] = [];
   function visit(n: any) {
@@ -792,12 +799,15 @@ export async function comments(yt: Client, token: string) {
         likes: label(c.voteCount),
         liked: !!c.isLiked || c.voteStatus === "LIKE",
         disliked: c.voteStatus === "DISLIKE" || !!c.isDisliked,
+        sourceToken: token,
+        neutral: c.voteStatus === "INDIFFERENT" || c.voteStatus === "NONE",
         commands: commentCommands(c),
         creator: !!c.authorIsChannelOwner,
         pinned: label(c.pinnedCommentBadge?.pinnedCommentBadgeRenderer?.label),
         replyCount: Number(c.replyCount) || 0,
-        replyToken: field(c.detailViewEndpoint, "reloadContinuationData")
-          ?.continuation,
+        replyToken:
+          field(c.detailViewEndpoint, "reloadContinuationData")?.continuation ||
+          field(c.detailViewEndpoint, "nextContinuationData")?.continuation,
       });
     } else Object.values(n).forEach(visit);
   }
