@@ -2421,6 +2421,19 @@ test("resume checks leave healthy and paused streams alone and refresh frozen pl
   await expect(page.getByText(/1 automatic stream recoveries/)).toBeAttached();
 });
 
+// Tests that require preloading must not depend on Chromium's fluctuating
+// connection estimate. Slow, cellular and data-saving paths have separate tests.
+async function healthyNetwork(page: Page) {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "connection", {
+      value: Object.assign(new EventTarget(), {
+        effectiveType: "4g",
+        downlink: 10,
+        rtt: 40,
+      }),
+    }),
+  );
+}
 function lookups(page: import("@playwright/test").Page) {
   const ids: string[] = [];
   page.on("request", (r) => {
@@ -2436,6 +2449,7 @@ function lookups(page: import("@playwright/test").Page) {
 test("a settled feed prepares one stream and playback reuses it", async ({
   page,
 }) => {
+  await healthyNetwork(page);
   const ids = lookups(page);
   await fixture(page, "Off", false, "", false);
   await expect.poll(() => ids.length).toBe(1);
@@ -2594,17 +2608,7 @@ for (const share of [false, true])
 test("stale prepared streams expire before selection", async ({ page }) => {
   const ids = lookups(page);
   await page.clock.install();
-  // Keep the TTL check independent of browser-estimated network congestion
-  // and a playing preview. Data saving and slow connections have separate tests.
-  await page.addInitScript(() =>
-    Object.defineProperty(navigator, "connection", {
-      value: Object.assign(new EventTarget(), {
-        effectiveType: "4g",
-        downlink: 10,
-        rtt: 40,
-      }),
-    }),
-  );
+  await healthyNetwork(page);
   await page.addInitScript(() =>
     localStorage.setItem(
       "itube:profile:00000000-0000-4000-8000-000000000001:previews",
@@ -3246,6 +3250,7 @@ test("mini grip expands continuously, cancels and retains playback", async ({
 test("next Short reuses the prepared video and a hold never becomes a tap or swipe", async ({
   page,
 }) => {
+  await healthyNetwork(page);
   // Exercise explicit media preparation even where Safari defaults to lookup only.
   await page.addInitScript(() =>
     localStorage.setItem(
@@ -5336,6 +5341,7 @@ test.describe("native stream recovery", () => {
 test("settled Shorts grid transfers its first silent preload without a second lookup", async ({
   page,
 }) => {
+  await healthyNetwork(page);
   const ids = lookups(page);
   await fixture(page, "Off", false, "", false);
   await page.route("**/relay", (r) => {
@@ -6326,6 +6332,7 @@ test("guest launch, public search, playback and local library never request acco
 test("low battery suspends speculative work and charging resumes it", async ({
   page,
 }) => {
+  await healthyNetwork(page);
   await page.addInitScript(() => {
     const power = Object.assign(new EventTarget(), {
       level: 0.1,
