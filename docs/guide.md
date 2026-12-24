@@ -1,5 +1,23 @@
 # Using iTube
 
+## Personalize Home
+
+Turn on **Settings → Feed and previews → Local recommendations** to get four extra views of the regular videos YouTube sends. **All** keeps your existing Home layout. **For you** uses recent watch time, quick exits, ratings and dismissals. Try **Something new** for unseen videos outside recent creators, **Quick watch** for up to ten minutes or **Long-form** for at least twenty. Move **Discovery** toward new creators or familiar channels. Expand the explanation below a card to see what influenced its position.
+
+Ranking happens separately for each page so loading more videos keeps earlier cards in place. The profile stores up to 250 recent activity records and 400 impressions locally. Turning learning off retains them. **Reset local recommendations** deletes them and turns learning off. These records are excluded from settings backups.
+
+## Build a listening queue and collections
+
+- Open **Subscriptions → Custom feeds & activity** to see how much of each channel's loaded uploads you've watched. Save a smart playlist with words to include or exclude, duration bounds and an unplayed filter. Results reflect the loaded items, so load more uploads to extend the search.
+- Under **You**, use **Collections** to organize local items into nested folders. Select multiple videos to change their membership together. Rules and folders stay local unless you export them.
+- Use **Listen to queue** to play the existing queue as audio with artwork, a scrubber and 15-second back and 30-second forward controls. In **Playback → Listening preferences** choose a resume rewind or start a recognized channel in audio mode. A direct audio stream is required. Lock-screen actions and silence skipping depend on browser support.
+
+## Player and larger screens
+
+- In **Playback → Player controls & shortcuts**, set a separate forward double-tap interval or show frame buttons. Stepping pauses and seeks by an estimated frame interval. Variable frame rates and browser seek precision can affect the result. Chapter images depend on available storyboards.
+- On larger screens, use the sidebar, hover to preview eligible videos, resize the player or select **Theater**. Press **K** to play or pause, **J/L** to move ten seconds, **←/→** for five, **0–9** for tenths of the video, **comma/period** to step, **M** to mute, **F** for fullscreen, **T** for theater and **Shift+N** for next.
+- When preparation is allowed, iTube can prepare the next native stream near the end of playback. The browser decides whether to preload video. Local playback statistics distinguish prepared and cold starts.
+
 ## Offline and startup
 
 Open iTube online once to install the app shell. On later launches, iTube can show up to eight cached cards while reconnecting. It prefers the last saved feed when available. Offline browsing still shows the full saved list. Offline, use the page tabs to browse recent lists. Guest pages stay in the guest profile. Signed-in snapshots use the saved login key. Pages expire after 24 hours. Previously viewed thumbnails may be missing if storage is full or cleared. Playback and new searches need a connection.
@@ -196,7 +214,9 @@ Select the preview below the player or the comment icon on a card. You can sort 
 
 Under [SponsorBlock](https://sponsor.ajay.app/), expand **Categories & highlights** in **Settings → SponsorBlock and DeArrow** or Playback. Custom mode defaults to automatically skipping sponsors, self-promotion, interaction reminders, intros and outros. Configure Auto, Ask or Off separately by category. Ask for all prompts for enabled categories. Undo replays an automatically skipped segment. Colored markers identify segments, and a highlight button jumps to the community-selected moment when available.
 
-Both community APIs receive a four-character SHA-256 prefix of the video ID and the requesting IP. Matching happens locally without sending Google credentials. Disable both to stop these requests.
+For lookups, both community APIs receive a four-character SHA-256 prefix of the video ID and the requesting IP. Matching happens locally without sending Google credentials. Disable both to stop these requests.
+
+Open **Playback → Segments & most replayed** to inspect colored segments, jump to a replay peak when supplied by YouTube, skip manually or change channel rules. Voting and submitting a segment require separate confirmation. These actions send the full video ID and a persistent random contributor ID for this profile directly to SponsorBlock. Votes send the segment ID and vote in the request URL. Submissions include category, timing and video duration. The contributor ID stays out of backups. Acceptance does not guarantee publication.
 
 ## Returning to playback
 

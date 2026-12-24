@@ -142,7 +142,7 @@ export function useGestures(
     };
     function bounds() {
       const safe = getComputedStyle(document.body);
-      const left = 8 + (parseFloat(safe.paddingLeft) || 0);
+      let left = 8 + (parseFloat(safe.paddingLeft) || 0);
       const right = innerWidth - 8 - (parseFloat(safe.paddingRight) || 0);
       // The stationary anchor includes the bottom safe area even when hidden.
       const bar = document.querySelector<HTMLElement>(".navAnchor");
@@ -152,7 +152,9 @@ export function useGestures(
       const height = layer.matches(".installedFeed ~ .mini")
         ? layer.clientHeight
         : Math.min(innerHeight, window.visualViewport?.height || innerHeight);
-      const nav = height - (bar?.offsetHeight ?? 65);
+      const side = bar && bar.offsetHeight > bar.offsetWidth;
+      if (side) left += bar.offsetWidth;
+      const nav = side ? height : height - (bar?.offsetHeight ?? 65);
       const top = Math.max(
         8,
         parseFloat(

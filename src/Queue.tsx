@@ -67,6 +67,7 @@ function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
 }
 export function Queue({
   items,
+  listen,
   repeat,
   cycle,
   play,
@@ -74,6 +75,7 @@ export function Queue({
   close,
 }: {
   items: Video[];
+  listen: () => void;
   repeat: boolean;
   cycle: (v: boolean) => void;
   play: (v: Video) => void;
@@ -114,6 +116,11 @@ export function Queue({
         {items.length ? (
           <>
             <QueueTime items={items} repeat={repeat} />
+            {!items[0].short && !items[0].live && (
+              <button className="undoQueue" onClick={listen}>
+                Listen to queue
+              </button>
+            )}
             {!isGuest(user) &&
               (items.length <= 100 ? (
                 <NewPlaylist queue={items} done={close} />

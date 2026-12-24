@@ -141,8 +141,18 @@ export function useRemote(
     bind("play", () => remote.current?.play());
     bind("pause", () => remote.current?.pause());
     bind("seekto", (e) => seek(e.seekTime ?? el.currentTime));
-    bind("seekforward", (e) => seek(el.currentTime + (e.seekOffset ?? 10)));
-    bind("seekbackward", (e) => seek(el.currentTime - (e.seekOffset ?? 10)));
+    bind("seekforward", (e) =>
+      seek(
+        el.currentTime +
+          (e.seekOffset ?? (el instanceof HTMLAudioElement ? 30 : 10)),
+      ),
+    );
+    bind("seekbackward", (e) =>
+      seek(
+        el.currentTime -
+          (e.seekOffset ?? (el instanceof HTMLAudioElement ? 15 : 10)),
+      ),
+    );
     if (hasNext) bind("nexttrack", () => advance.current?.());
     if (hasPrevious) bind("previoustrack", () => back.current?.());
     if (hasPip)
@@ -353,7 +363,7 @@ export function prepareSelection(id: string, settled = false) {
     .catch(() => {});
 }
 // A detached element never starts playback or contributes to watch history.
-function prepareShort(id: string) {
+function prepareAdjacent(id: string, regular = false) {
   let active = true;
   let release: (() => void) | undefined;
   function dispose() {
@@ -376,7 +386,12 @@ function prepareShort(id: string) {
       el.muted = true;
       el.playsInline = true;
       el.preload = "auto";
-      const slot: WarmVideo = { video: el, stream, deadline, kind: "short" };
+      const slot: WarmVideo = {
+        video: el,
+        stream,
+        deadline,
+        kind: regular ? "preview" : "short",
+      };
       if (supportsMedia(el)) {
         el.src = stream.url;
         // Safari decides whether to fetch frames for a detached video.
@@ -388,6 +403,10 @@ function prepareShort(id: string) {
           { once: true },
         );
       } else {
+        if (regular) {
+          connectCDN(stream.url);
+          return;
+        }
         const { default: Hls } = await import("hls.js");
         if (!valid() || hasOffer(id) || !Hls.isSupported()) return;
         const hls = (slot.hls = new Hls({
@@ -458,7 +477,7 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
             !document.querySelector(".feedPlayback")
           ) {
             selected = tile;
-            release = prepareShort(tile.dataset.shortId);
+            release = prepareAdjacent(tile.dataset.shortId);
           } else if (!inline) {
             const id = likelyPreview(direction())?.dataset.preview;
             if (id) prepareSelection(id, true);
@@ -503,11 +522,17 @@ function allowMedia() {
     qualityPreference() !== "save"
   );
 }
-// An anonymous metadata lookup near the end is enough for queued regular videos.
+// Resolve the next stream early. Only a healthy playing native stream may warm a decoder.
 export function useNextLookup(media: MediaRef, id?: string) {
   useEffect(() => {
     const el = media.current;
     if (!el || !id) return;
+    let attempted = false;
+    let dispose: (() => void) | undefined;
+    function clear() {
+      dispose?.();
+      dispose = undefined;
+    }
     function check() {
       if (
         !el ||
@@ -522,12 +547,35 @@ export function useNextLookup(media: MediaRef, id?: string) {
         el.currentTime < el.duration * 0.7
       )
         return;
-      prepareSelection(id!);
-      el.removeEventListener("timeupdate", check);
+      const left =
+        (el.duration - el.currentTime) / Math.max(0.25, el.playbackRate || 1);
+      if (
+        !dispose &&
+        left < 5 &&
+        el instanceof HTMLVideoElement &&
+        el.readyState >= 3 &&
+        supportsMedia(el)
+      )
+        dispose = prepareAdjacent(id!, true);
+      else if (!dispose && !attempted) {
+        attempted = true;
+        prepareSelection(id!);
+      }
     }
     el.addEventListener("timeupdate", check);
     check();
-    return () => el.removeEventListener("timeupdate", check);
+    const abort = new AbortController();
+    const opts = { signal: abort.signal };
+    document.addEventListener("visibilitychange", clear, opts);
+    window.addEventListener("offline", clear, opts);
+    connection?.addEventListener("change", clear, opts);
+    el.addEventListener("seeking", clear, opts);
+    el.addEventListener("waiting", clear, opts);
+    return () => {
+      abort.abort();
+      clear();
+      el.removeEventListener("timeupdate", check);
+    };
   }, [media, id]);
 }
 // Record committed steps only. A feed tap or a long pause resets momentum.
@@ -561,7 +609,7 @@ export function usePreload(
       if (!canPrepare() || current.paused) return;
       const image = new Image();
       image.src = thumbnails(id, true)[0];
-      releases.set(id, prepareShort(id));
+      releases.set(id, prepareAdjacent(id));
     }
     function schedule() {
       stop();

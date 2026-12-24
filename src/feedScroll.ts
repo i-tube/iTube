@@ -27,10 +27,11 @@ export function viewport() {
     (
       document.querySelector(".chips") || document.querySelector("main .top")
     )?.getBoundingClientRect().bottom || 0;
-  const bottom = Math.min(
-    innerHeight,
-    document.querySelector("nav")?.getBoundingClientRect().top ?? innerHeight,
-  );
+  const nav = document.querySelector("nav")?.getBoundingClientRect();
+  const bottom =
+    nav && nav.width > nav.height
+      ? Math.min(innerHeight, nav.top)
+      : innerHeight;
   return { top, bottom };
 }
 export function score(

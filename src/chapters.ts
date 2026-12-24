@@ -65,3 +65,28 @@ export function chapters(
     (a, b) => a.time - b.time,
   );
 }
+
+export type Heat = { time: number; value: number };
+export function heatmap(data: any) {
+  const points: Heat[] = [];
+  function visit(v: any) {
+    if (!v || typeof v !== "object" || points.length >= 500) return;
+    const node = v.heatMarkerRenderer ?? v.heatMarker ?? v;
+    const value =
+      node.heatMarkerIntensityScoreNormalized ?? node.intensityScoreNormalized;
+    const time = Number(node.timeRangeStartMillis ?? node.startMillis) / 1000;
+    if (
+      Number.isFinite(time) &&
+      time >= 0 &&
+      Number.isFinite(value) &&
+      value >= 0 &&
+      value <= 1
+    ) {
+      points.push({ time, value });
+      return;
+    }
+    for (const child of Object.values(v)) visit(child);
+  }
+  visit(data);
+  return points.sort((a, b) => a.time - b.time);
+}

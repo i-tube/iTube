@@ -29,11 +29,17 @@ export type Segment = {
   end: number;
   category: Category;
   auto: boolean;
+  uuid?: string;
 };
-export type Marks = { parts: Segment[]; highlight?: number };
+export type Marks = { raw?: Segment[]; parts: Segment[]; highlight?: number };
 type Match = {
   videoID: string;
-  segments: { category: string; actionType: string; segment: number[] }[];
+  segments: {
+    UUID?: string;
+    category: string;
+    actionType: string;
+    segment: number[];
+  }[];
 };
 export async function prefix(id: string) {
   const digest = new Uint8Array(
@@ -98,6 +104,7 @@ export async function sponsors(
     if (rules[category] !== "Off")
       parts.push({
         category,
+        uuid: p.UUID,
         start,
         end,
         auto: mode === "Auto" && rules[category] === "Auto",
@@ -110,9 +117,10 @@ export async function sponsors(
       (m) => m.category === p.category && m.end >= p.start,
     );
     if (prior) prior.end = Math.max(p.end, prior.end);
-    else merged.push(p);
+    else merged.push({ ...p });
   }
   return {
+    raw: parts,
     parts: merged.sort(
       (a, b) => Number(b.auto) - Number(a.auto) || a.start - b.start,
     ),

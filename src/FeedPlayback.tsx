@@ -61,9 +61,13 @@ export function usePreviewTarget(
       );
     }
     const direction = approach();
+    let hovered: HTMLElement | undefined;
     function choose(prepareOnly = false) {
       if (!allowed()) return stop();
-      const candidate = likelyPreview(direction());
+      const candidate =
+        hovered?.isConnected && Number.isFinite(score(hovered, viewport()))
+          ? hovered
+          : likelyPreview(direction());
       if (prepareOnly) {
         if (candidate?.dataset.preview)
           prepareSelection(candidate.dataset.preview, true);
@@ -93,6 +97,20 @@ export function usePreviewTarget(
       lookup = window.setTimeout(() => choose(true), 150);
       timer = window.setTimeout(() => choose(), 540);
     }
+    document.addEventListener(
+      "pointerover",
+      (e) => {
+        if (e.pointerType !== "mouse" || innerWidth < 768) return;
+        const tile =
+          (e.target as Element).closest<HTMLElement>(
+            "main .grid [data-preview]",
+          ) ?? undefined;
+        if (tile === hovered) return;
+        hovered = tile;
+        schedule();
+      },
+      opts,
+    );
     const resize = new ResizeObserver(schedule);
     observeFeedSize(resize);
     // Card comments are opened locally, outside the top-level sheet state.

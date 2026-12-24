@@ -1,3 +1,4 @@
+import { signal } from "./DiscoveryLab";
 import { ChevronLeft } from "lucide-react";
 import { isGuest } from "./guest";
 import { profileKey } from "./profileStorage";
@@ -116,8 +117,10 @@ export function Card({
   video: v,
   preview,
   compact = false,
+  reason,
 }: {
   compact?: boolean;
+  reason?: string;
   video: Video;
   preview?: boolean;
 }) {
@@ -145,6 +148,7 @@ export function Card({
     wait(true);
     try {
       await rateVideo(user, v.id, liked ? "INDIFFERENT" : "LIKE");
+      signal(v, liked ? "clear" : "like");
       notify(liked ? "Like removed" : "Liked on YouTube");
     } catch {
       reportError("action");
@@ -229,6 +233,12 @@ export function Card({
           <strong>{alt.title || v.title}</strong>
         </div>
       </button>
+      {reason && (
+        <details className="why">
+          <summary>Why this video?</summary>
+          {reason}
+        </details>
+      )}
       {scheduled && (
         <button className="calendar" onClick={() => calendar(v)}>
           Add reminder · {new Date(v.upcoming!).toLocaleString()}
