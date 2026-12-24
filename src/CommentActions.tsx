@@ -126,20 +126,25 @@ export function CommentActions({
     useCommentState(user, id + "/" + row.id);
   async function send(action: Action) {
     if (busy || !row.id) return;
-    patch({ busy: true, error: false });
+    const voting = action !== "reply";
+    patch({
+      busy: true,
+      error: false,
+      ...(voting ? { rating: action.startsWith("un") ? "" : action } : {}),
+    });
     try {
       const problem = await perform(user, id, row, action, draft?.trim() || "");
       if (problem) {
         reportError(problem);
-        patch({ error: problem });
+        patch({ error: problem, ...(voting ? { rating } : {}) });
         return;
       }
       if (action === "reply") {
         patch({ draft: undefined, sent: draft?.trim() });
-      } else patch({ rating: action.startsWith("un") ? "" : action });
+      }
     } catch {
       reportError("comment_lookup");
-      patch({ error: "comment_lookup" });
+      patch({ error: "comment_lookup", ...(voting ? { rating } : {}) });
     } finally {
       patch({ busy: false });
     }

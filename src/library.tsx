@@ -138,14 +138,14 @@ export function Card({
     notify,
   } = useContext(Context);
 
-  const rating = useRating(user, v.id),
-    liked = rating === "LIKE",
-    [busy, wait] = useState(false),
-    [discussion, discuss] = useState(false);
+  const { rating, pending: busy } = useRating(user, v.id),
+    liked = rating === "LIKE";
+
+  const [discussion, discuss] = useState(false);
   const scheduled = !!v.upcoming && v.upcoming > Date.now();
   const marked = saved.some((x) => x.id === v.id);
   async function rate() {
-    wait(true);
+    if (busy) return;
     try {
       await rateVideo(user, v.id, liked ? "INDIFFERENT" : "LIKE");
       signal(v, liked ? "clear" : "like");
@@ -153,8 +153,6 @@ export function Card({
     } catch {
       reportError("action");
       notify("Couldn’t update your rating.");
-    } finally {
-      wait(false);
     }
   }
   const pct = progress(v);
