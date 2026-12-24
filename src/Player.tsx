@@ -1,3 +1,5 @@
+import { useClipTime, ClipActions, ClipSettings } from "./ClipTools";
+import { useSections } from "./Sections";
 import { AudioSettings, Listening, listens, useDeck } from "./PlayerDesk";
 import { Frame } from "./Seek";
 import { useMemo } from "react";
@@ -105,7 +107,7 @@ import {
 import { sponsors, categories, type Marks, type Segment } from "./sponsor";
 import { useBranding } from "./branding";
 import { clock } from "./chapters";
-import { LiveTimeline, LiveChat } from "./Live";
+import { ReplayChat, LiveTimeline, LiveChat } from "./Live";
 import { progress } from "./library";
 import { SeekZones, Timeline } from "./Seek";
 
@@ -358,6 +360,7 @@ export function Player({
       } catch {}
     };
   }, [wantsPlayback, listening]);
+  const [conflict, resolvePosition] = useState<number>();
   const [sync, historyStatus] = useState("Waiting for 10 seconds of playback");
   const [stats, report] = useState({
     buffer: 0,
@@ -445,12 +448,15 @@ export function Player({
       navigator.mediaSession.metadata = null;
     };
   }, [id, v.title, v.by, poster]);
+  const breakMessage = useClipTime(v, media, pauseIntentionally);
+  const sections = useSections(media, item, details?.chapters, speed, show);
   const tools = usePlaybackTools(
     media,
     v.by,
     !!(source?.live || item.live),
-    details?.chapters || [],
+    sections.chapters,
     retry,
+    id,
   );
   const marked = saved.some((x) => x.id === id);
   useLayoutEffect(() => {
@@ -760,6 +766,13 @@ export function Player({
               : 1500;
           return recover(false, delay);
         }
+        if (
+          (activeStream?.live || item.live) &&
+          navigator.onLine &&
+          mediaRefreshes.current < 2 &&
+          (code === "hls" || code === "timeout" || video.error?.code === 2)
+        )
+          return recover(false, ++mediaRefreshes.current * 1200);
         const transient =
           !!companion ||
           code === "timeout" ||
@@ -823,7 +836,18 @@ export function Player({
         return;
       }
       const pos = read<Position | null>("pos:" + id, null);
-      const t = pos?.time ?? (item.progress * video.duration) / 100;
+      const remote = (item.progress * video.duration) / 100;
+      const t = pos?.time ?? remote;
+      if (
+        !guest &&
+        !item.short &&
+        !item.live &&
+        pos &&
+        remote >= 10 &&
+        remote < video.duration - 10 &&
+        Math.abs(remote - t) > 30
+      )
+        resolvePosition(remote);
       if (
         !(activeStream?.live || item.live) &&
         !item.short &&
@@ -1256,7 +1280,10 @@ export function Player({
       ) {
         return recover();
       }
-      if (failed || video.error) return recover(!video.error);
+      if (failed || video.error) {
+        if (video.error) discardPrepared(id);
+        return recover(!video.error);
+      }
       // A waiting player can spend the entire watchdog interval on expired
       // URLs. Preserve healthy playback, including already buffered frames.
       if (
@@ -2214,6 +2241,11 @@ export function Player({
                 aria-label={paused ? "Play Short" : "Pause Short"}
                 onClick={(e) => (e.detail === 0 ? toggle() : tapShort())}
               />
+              {breakMessage && (
+                <div className="clipPause" role="status">
+                  {breakMessage}
+                </div>
+              )}
               {heart && (
                 <div className="shortHeart" aria-hidden="true">
                   <Heart fill="currentColor" size={88} />
@@ -2516,7 +2548,7 @@ export function Player({
               short={!!item.short}
               board={source?.board}
               media={media}
-              chapters={details?.chapters || []}
+              chapters={sections.chapters}
               marks={marks}
               open={() => show("Chapters")}
             />
@@ -2611,6 +2643,21 @@ export function Player({
       {!mini && !item.short && (
         <>
           <section className="details">
+            {conflict !== undefined && (
+              <div className="labRow">
+                <button
+                  onClick={() => {
+                    media.current!.currentTime = conflict;
+                    resolvePosition(undefined);
+                  }}
+                >
+                  Use YouTube position · {clock(conflict)}
+                </button>
+                <button onClick={() => resolvePosition(undefined)}>
+                  Keep local
+                </button>
+              </div>
+            )}
             {!wide &&
               (listening ? (
                 <Listening
@@ -2701,6 +2748,9 @@ export function Player({
               </div>
             )}
           </section>
+          {details?.replay && !source?.live && !item.live && (
+            <ReplayChat token={details.replay} user={user} media={media} />
+          )}
           {(source?.live || item.live) && (
             <LiveChat key={item.id} id={item.id} user={user} />
           )}
@@ -2780,6 +2830,11 @@ export function Player({
             />
           ) : sheet === "Transcript" ? (
             <Transcript
+              range={(a, b) => {
+                tools.range(a, b);
+                show("");
+              }}
+              suggest={sections.suggest}
               video={v}
               id={id}
               media={media}
@@ -2788,7 +2843,7 @@ export function Player({
             />
           ) : sheet === "Chapters" ? (
             <div className="list chapters">
-              {details?.chapters.map((c) => (
+              {sections.chapters.map((c) => (
                 <button
                   key={c.time}
                   onClick={() => {
@@ -3067,6 +3122,12 @@ export function Player({
                 </label>
               )}
               {item.short && (
+                <>
+                  <ClipActions video={v} related={details?.related || []} />
+                  <ClipSettings />
+                </>
+              )}
+              {item.short && (
                 <label className="row">
                   Auto-advance Shorts
                   <input
@@ -3095,6 +3156,7 @@ export function Player({
               {!item.short && !(source?.live || item.live) && (
                 <>
                   <AudioSettings key={creator} v={{ ...v, channel: creator }} />
+                  {sections.controls}
                   {deck.controls}
                 </>
               )}

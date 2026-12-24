@@ -336,9 +336,7 @@ export function Timeline({
           ) : (
             board && <Frame board={board} time={display} length={length} />
           )}
-          {!preview.fine && board && !short && (
-            <small>Pull up for precise seeking</small>
-          )}
+          {!preview.fine && board && <small>Pull up for precise seeking</small>}
           <strong>
             {clock(display)}
             {preview.fine && "." + (Math.round(display * 10) % 10)}

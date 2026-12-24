@@ -19,3 +19,6 @@ resources:
     memory: 64Mi
   limits:
     memory: 256Mi
+
+# Optional HTTPS origin for encrypted manual backups. No path or trailing slash.
+webdavOrigin: ""

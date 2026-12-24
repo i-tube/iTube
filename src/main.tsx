@@ -9,6 +9,7 @@ import type { App } from "./App";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./expansion.css";
+import "./immersive.css";
 
 import {
   clearSnapshots,

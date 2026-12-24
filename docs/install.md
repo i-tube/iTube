@@ -9,7 +9,7 @@ iTube serves a web app and its relay from one container. It needs no database, p
 ```sh
 docker run -d --name itube --restart unless-stopped \
   --read-only --cap-drop ALL \
-  -p 127.0.0.1:8080:8080 ghcr.io/i-tube/itube:1.30.0
+  -p 127.0.0.1:8080:8080 ghcr.io/i-tube/itube:1.31.0
 curl -I http://127.0.0.1:8080/
 ```
 
@@ -53,7 +53,7 @@ Use Helm 3.8 or newer and a configured Kubernetes context. The default Service i
 
 ```sh
 helm upgrade --install itube oci://ghcr.io/i-tube/charts/itube \
-  --version 1.30.0 --namespace itube --create-namespace --wait
+  --version 1.31.0 --namespace itube --create-namespace --wait
 kubectl -n itube port-forward service/itube 8080:8080
 ```
 
@@ -77,11 +77,11 @@ Each [release](https://github.com/i-tube/iTube/releases) includes a multi-platfo
 
 ```sh
 sha256sum -c SHA256SUMS
-skopeo copy oci-archive:itube-1.30.0.oci.tar:1.30.0 docker-daemon:itube:1.30.0
-docker run --rm -p 127.0.0.1:8080:8080 itube:1.30.0
+skopeo copy oci-archive:itube-1.31.0.oci.tar:1.31.0 docker-daemon:itube:1.31.0
+docker run --rm -p 127.0.0.1:8080:8080 itube:1.31.0
 ```
 
-To use a local chart and a registry you control, copy the image with `skopeo copy --all oci-archive:itube-1.30.0.oci.tar:1.30.0 docker://registry.example.org/itube:1.30.0`. Then run `helm upgrade --install itube ./itube-1.30.0.tgz --set image.repository=registry.example.org/itube`.
+To use a local chart and a registry you control, copy the image with `skopeo copy --all oci-archive:itube-1.31.0.oci.tar:1.31.0 docker://registry.example.org/itube:1.31.0`. Then run `helm upgrade --install itube ./itube-1.31.0.tgz --set image.repository=registry.example.org/itube`.
 
 ## HTTPS and iPhone
 
@@ -92,3 +92,9 @@ To use a local chart and a registry you control, copy the image with `skopeo cop
 ## Build from source
 
 Use Node.js 24. Run `npm ci` and `npm run dev` for localhost. To build your own container run `docker build -t itube:local .` from the repository root.
+
+## Optional WebDAV backups
+
+Manual encrypted backup sync is off by default. Local encrypted file import and export work without a WebDAV service. To enable remote copies, set the container environment variable `ITUBE_WEBDAV_ORIGIN` to one trusted HTTPS origin such as `https://files.example.org`. In Helm use `--set-string webdavOrigin=https://files.example.org`. Exclude paths, credentials and trailing slashes. Restart the container and reload the client. This origin becomes public in the content security policy and at `/webdav-origin`.
+
+Configure a private file on that origin with GET, PUT, OPTIONS, conditional writes and strong ETags. Allow CORS from the exact iTube origin, including Authorization, Content-Type, If-Match and If-None-Match headers. Expose ETag on reads. Avoid redirects and use a dedicated app password with access limited to the intended folder. The browser sends the encrypted file and WebDAV authorization directly to this server. iTube never proxies these requests. A server without readable strong ETags can accept new files but the client will not overwrite existing copies.

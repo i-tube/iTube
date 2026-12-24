@@ -1,3 +1,5 @@
+import { ClipLibrary } from "./ClipTools";
+import { TranscriptLibrary } from "./Sections";
 import { Studio } from "./Studio";
 import { useState, useEffect, useContext } from "react";
 import {
@@ -132,7 +134,7 @@ export function FilterOptions({
   );
 }
 
-type Moment = { video: Video; time: number; note: string };
+type Moment = { video: Video; time: number; collection?: string; note: string };
 const moments = () => read<Moment[]>("moments", []);
 export function SaveMoment({
   video,
@@ -147,6 +149,11 @@ export function SaveMoment({
 }) {
   const { notify } = useContext(Context);
   const [at] = useState(() => Math.max(0, Math.floor(time || 0)));
+  const [collection, group] = useState(
+    () =>
+      moments().find((m) => m.video.id === video.id && m.time === at)
+        ?.collection || "",
+  );
   const [note, set] = useState(
     () =>
       moments().find((m) => m.video.id === video.id && m.time === at)?.note ??
@@ -161,7 +168,10 @@ export function SaveMoment({
         const rows = moments().filter(
           (m) => m.video.id !== video.id || m.time !== at,
         );
-        store("moments", [{ video, time: at, note: note.trim() }, ...rows]);
+        store("moments", [
+          { video, time: at, collection: collection.trim(), note: note.trim() },
+          ...rows,
+        ]);
         if (
           !moments().some(
             (m) =>
@@ -178,6 +188,12 @@ export function SaveMoment({
       <strong>
         {video.title} · {clock(at)}
       </strong>
+      <input
+        placeholder="Collection (optional)"
+        maxLength={70}
+        value={collection}
+        onChange={(e) => group(e.target.value)}
+      />
       <textarea
         aria-label="Moment note"
         maxLength={300}
@@ -192,6 +208,7 @@ export function SaveMoment({
 function Moments() {
   const { play } = useContext(Context);
   const [rows, set] = useState(moments);
+  const [group, select] = useState("");
   return (
     <>
       {!rows.length && (
@@ -199,31 +216,47 @@ function Moments() {
           Open playback settings and tap Save moment to bookmark a timestamp.
         </p>
       )}
-      {rows.map((m) => (
-        <div className="moment" key={m.video.id + ":" + m.time}>
-          <button onClick={() => play(m.video, undefined, m.time)}>
-            <div className="thumb">
-              <Thumbnail id={m.video.id} />
-            </div>
-            <span>
-              {m.video.title}
-              <small>
-                {clock(m.time)} · {m.note || m.video.by}
-              </small>
-            </span>
-          </button>
-          <button
-            aria-label={"Delete moment at " + clock(m.time)}
-            onClick={() => {
-              const rest = rows.filter((x) => x !== m);
-              store("moments", rest);
-              set(rest);
-            }}
-          >
-            <Trash2 size={18} />
-          </button>
-        </div>
-      ))}
+      {rows.some((m) => m.collection) && (
+        <select
+          aria-label="Moment collection"
+          value={group}
+          onChange={(e) => select(e.target.value)}
+        >
+          <option value="">All collections</option>
+          {[...new Set(rows.map((m) => m.collection).filter(Boolean))].map(
+            (c) => (
+              <option key={c}>{c}</option>
+            ),
+          )}
+        </select>
+      )}
+      {rows
+        .filter((m) => !group || m.collection === group)
+        .map((m) => (
+          <div className="moment" key={m.video.id + ":" + m.time}>
+            <button onClick={() => play(m.video, undefined, m.time)}>
+              <div className="thumb">
+                <Thumbnail id={m.video.id} />
+              </div>
+              <span>
+                {m.video.title}
+                <small>
+                  {clock(m.time)} · {m.note || m.video.by}
+                </small>
+              </span>
+            </button>
+            <button
+              aria-label={"Delete moment at " + clock(m.time)}
+              onClick={() => {
+                const rest = rows.filter((x) => x !== m);
+                store("moments", rest);
+                set(rest);
+              }}
+            >
+              <Trash2 size={18} />
+            </button>
+          </div>
+        ))}
     </>
   );
 }
@@ -476,6 +509,8 @@ export function PersonalLibrary({
         [
           ["Collections", ListVideo],
           ["Moments", Bookmark],
+          ["Transcripts", ListVideo],
+          ["Shorts library", ListVideo],
           ["Smart playlists", ListVideo],
           ["Viewing statistics", ChartColumn],
         ] as const
@@ -489,7 +524,11 @@ export function PersonalLibrary({
       {page && (
         <Sheet title={page} close={() => show("")}>
           <div className="personal">
-            {page === "Collections" ? (
+            {page === "Shorts library" ? (
+              <ClipLibrary />
+            ) : page === "Transcripts" ? (
+              <TranscriptLibrary />
+            ) : page === "Collections" ? (
               <Studio
                 items={saved}
                 history={history}

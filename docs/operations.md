@@ -36,3 +36,9 @@ MIT covers original iTube code. This project is independent of YouTube and Googl
 Import [the Grafana dashboard](../examples/playback.json) with a Loki data source using UID **loki**. Collect JSON stdout from all replicas with the label **app="itube"** or adjust the selector. Restrict dashboard access to operators. If your ingress logs URLs, omit query strings on the root path to keep incoming shares private.
 
 Filtering on **itube.performance** gives opt-in summaries grouped by client version. Percentiles use available timings. The recovery ratio divides successful recoveries by retry attempts, including multiple attempts in one session. A missing ratio means there were no measured retries. Empty graphs can mean nobody opted in. Results are sampled, self-reported and subject to browser visibility and delivery limits. They cannot establish unique viewer counts or service availability.
+
+## Release checks
+
+Playback by release compares cold and prepared starts against the previous recorded release with data for each category. Different videos, devices, networks and small samples can distort this comparison.
+
+The browser tests include repeated playback, synthetic clock progression, mini-player visibility and luminance comparisons at three viewport sizes. To refresh snapshots after reviewing an intentional design change, run `ITUBE_VISUAL_BASELINES=write npm test -- -g "visual regression of settings"` in the matching browser environment. Review the full-size screenshots in the test output before committing the small grayscale references in `tests/layout`. Browser tests do not establish native iPhone power use or lock-screen behavior.

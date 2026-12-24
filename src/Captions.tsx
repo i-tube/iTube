@@ -1,3 +1,4 @@
+import { Passage } from "./Sections";
 import {
   useEffect,
   useState,
@@ -254,6 +255,8 @@ function lines(data: any) {
   return result.sort((a, b) => a.start - b.start);
 }
 export function Transcript({
+  range,
+  suggest,
   video,
   media,
   track,
@@ -264,6 +267,8 @@ export function Transcript({
   video: Video;
   track?: TextTrack;
   id: string;
+  range: (a: number, b: number) => void;
+  suggest?: (c: import("./chapters").Chapter[]) => void;
   params?: string;
 }) {
   const { user } = useContext(Context);
@@ -386,6 +391,17 @@ export function Transcript({
         </div>
       )}
       {excerpt && <button onClick={() => edit(undefined)}>Cancel</button>}
+
+      {source.length > 0 && (
+        <Passage
+          lines={source}
+          time={() => media.current!.currentTime}
+          video={video}
+          save={edit}
+          range={range}
+          suggest={suggest}
+        />
+      )}
       <div className="transcript list">
         <input
           aria-label="Search transcript"

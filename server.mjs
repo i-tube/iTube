@@ -1,3 +1,4 @@
+const davOrigin = allowedDav();
 import { historyPlayer } from "./history-player.mjs";
 const prepareHistory = historyPlayer();
 import { validReport } from "./reports.mjs";
@@ -115,6 +116,7 @@ const allowed = new Map([
   ["/youtubei/v1/search", "POST"],
   ["/youtubei/v1/next", "POST"],
   ["/youtubei/v1/live_chat/get_live_chat", "POST"],
+  ["/youtubei/v1/live_chat/get_live_chat_replay", "POST"],
 
   ["/youtubei/v1/get_transcript", "POST"],
   ["/api/stats/playback", "GET"],
@@ -377,10 +379,16 @@ createServer(async (req, res) => {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; connect-src 'self' https://i.ytimg.com https://sponsor.ajay.app https://*.googlevideo.com; worker-src 'self' blob:; img-src 'self' https://dearrow-thumb.ajay.app https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; media-src blob: https://*.googlevideo.com; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+    "default-src 'self'; connect-src 'self' " +
+      davOrigin +
+      " https://i.ytimg.com https://sponsor.ajay.app https://*.googlevideo.com; worker-src 'self' blob:; img-src 'self' https://dearrow-thumb.ajay.app https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; media-src blob: https://*.googlevideo.com; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
   );
   try {
     const path = req.url.split("?", 1)[0];
+    if (req.url === "/webdav-origin" && req.method === "GET")
+      return res
+        .writeHead(200, { "Content-Type": "text/plain" })
+        .end(davOrigin);
     if (req.url === "/diagnostics") return await diagnostics(req, res);
     if (path === "/relay" && req.url === path) return await relay(req, res);
     if (path === "/") res.setHeader("X-iTube-Version", version);
@@ -394,3 +402,12 @@ createServer(async (req, res) => {
     res.writeHead(502).end();
   }
 }).listen(Number(process.env.PORT || 8080), process.env.HOST || "127.0.0.1");
+
+function allowedDav() {
+  const url = process.env.ITUBE_WEBDAV_ORIGIN;
+  if (!url) return "";
+  const dest = new URL(url);
+  if (dest.protocol !== "https:" || dest.origin !== url)
+    throw Error("Set ITUBE_WEBDAV_ORIGIN to an HTTPS origin");
+  return dest.origin;
+}
