@@ -5196,8 +5196,12 @@ test.describe("playback resilience", () => {
     test("queued error reports · " + mode, async ({ page }) => {
       const key = "itube:pendingError:runtime";
       const reports: any[] = [];
-      await page.route("**/diagnostics", (r) => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      await page.route("**/diagnostics", async (r) => {
         reports.push(r.request().postDataJSON());
+        if (reports.length === 1 && (mode === "expire" || mode === "online"))
+          await gate;
         return r.fulfill({ status: reports.length === 1 ? 522 : 204 });
       });
       await fixture(page, "Off", false, "", false);
@@ -5227,6 +5231,7 @@ test.describe("playback resilience", () => {
         );
       if (mode === "restart") await page.reload();
       else await page.evaluate(() => dispatchEvent(new Event("online")));
+      release();
       await expect.poll(pending).toBeNull();
       if (mode === "disable" || mode === "expire")
         expect(reports).toHaveLength(1);
