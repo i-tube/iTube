@@ -4375,3 +4375,73 @@ nav:has(button:nth-child(4):last-child) {
 .speedControls small {display:block; text-align:left; color:var(--dim);line-height:1.35;}
 .personalChips.libraryScopes {flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none;}
 .libraryScopes button {flex:none;}
+
+/* Keep transcript controls stable while cues follow playback. */
+.transcriptTools,
+.threadTools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+}
+.commentList:not(.scrollingDown):has(.commentSort) .threadTools {
+  top: 50px;
+}
+.threadTools {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 1;
+  flex-wrap: wrap;
+}
+.transcriptTools button,
+.threadTools button,
+.undoQueue {
+  border-radius: 20px;
+  min-height: 44px;
+  background: var(--soft);
+  padding: 6px 12px;
+  font-size: 14px;
+}
+.transcriptTools [aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+}
+.transcript .cueList {
+  overflow: auto;
+  max-height: 43dvh;
+  overscroll-behavior: contain;
+}
+.transcript .cueList button {
+  display: flex;
+  gap: 14px;
+  width: 100%;
+  min-height: 44px;
+}
+.feedChoices summary {
+  padding-block: 14px;
+  cursor: pointer;
+}
+.comment {
+  scroll-margin-top: 54px;
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  dialog .sheet {
+    padding-inline: max(8px, env(safe-area-inset-left))
+      max(8px, env(safe-area-inset-right));
+  }
+  .transcript .cueList {
+    max-height: 32dvh;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .navAnchor nav button svg {
+    transition: transform 0.14s ease;
+  }
+  .navAnchor nav button:active svg {
+    transform: scale(0.88);
+  }
+  .transcript .cueList button {
+    transition: background-color 0.15s ease;
+  }
+}

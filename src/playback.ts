@@ -1,3 +1,4 @@
+import { resolveStream, type Prepared } from "./preparedStream";
 import { supportsMedia } from "./directMedia";
 import {
   feedScroller,
@@ -219,7 +220,7 @@ export function limitedPreload() {
     : limit === "true";
 }
 type Stream = Awaited<ReturnType<typeof direct>> & { apiMs: number };
-type Entry = { expires: number; stream: Promise<Stream> };
+type Entry = Prepared<Stream>;
 const prepared = new Map<string, Entry>();
 export function canLoadAhead() {
   return (
@@ -310,16 +311,10 @@ function request(id: string, fresh = false) {
   return entry;
 }
 export async function streamFor(id: string, fresh = false) {
-  const hit = !fresh && cached(id);
-  if (hit) {
-    try {
-      const stream = await hit.stream;
-      if (hit.expires > Date.now()) return { ...stream, prepared: true };
-    } catch {
-      /* retry failed speculation on demand */
-    }
-  }
-  return { ...(await request(id, fresh).stream), prepared: false };
+  return resolveStream(
+    () => (fresh ? undefined : cached(id)),
+    () => request(id, fresh),
+  );
 }
 let nextFeedRequest = 0;
 function connectCDN(url: string) {
@@ -365,13 +360,14 @@ function prepareShort(id: string) {
     active = false;
     release?.();
   }
+  if (hasOffer(id)) return dispose;
   void streamFor(id)
     .then(async (stream) => {
       const deadline = streamDeadline(stream.url);
       const valid = () => active && allowMedia() && deadline > Date.now();
       // A file preload can fetch an entire adjacent Short. Keep just its
       // resolved URLs so it cannot starve the playing video and audio.
-      if (!valid()) return;
+      if (!valid() || hasOffer(id)) return;
       if (stream.file) {
         connectCDN(stream.url);
         return;
@@ -393,7 +389,7 @@ function prepareShort(id: string) {
         );
       } else {
         const { default: Hls } = await import("hls.js");
-        if (!valid() || !Hls.isSupported()) return;
+        if (!valid() || hasOffer(id) || !Hls.isSupported()) return;
         const hls = (slot.hls = new Hls({
           maxBufferLength: 3,
           maxMaxBufferLength: 6,

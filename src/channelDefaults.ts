@@ -5,6 +5,7 @@ export type CaptionPreferences = {
   visible?: boolean;
   size: string;
   background: string;
+  position?: "" | "top" | "raised";
 };
 type Defaults = {
   audio?: string;

@@ -24,6 +24,13 @@ const person = z.object({ id: text, name: text });
 const speed = z.number().min(0.5).max(2);
 const mode = z.enum(["Auto", "Ask", "Off"]);
 const quality = z.string().regex(/^(auto|high|save|\d{2,4})$/);
+const captions = z.object({
+  language: text,
+  visible: flag.optional(),
+  size: z.enum(["", "14px", "18px", "24px"]),
+  background: z.enum(["", "#000", "#0009", "transparent"]),
+  position: z.enum(["", "top", "raised"]).optional(),
+});
 const settings = z
   .strictObject({
     saved: z.array(video),
@@ -40,6 +47,10 @@ const settings = z
       .max(30),
     localFilters: z.object({
       watched: flag,
+      mixes: flag.optional(),
+      shorts: flag.optional(),
+      live: flag.optional(),
+      repeats: flag.optional(),
       words: z.array(text),
       muted: z.array(person),
     }),
@@ -53,19 +64,13 @@ const settings = z
       }),
     ),
     following: z.array(person.extend({ id: channel })),
+    captions,
     channelSpeeds: z.record(channel, speed),
     channelDefaults: z.record(
       channel,
       z.object({
         audio: text.optional(),
-        captions: z
-          .object({
-            language: text,
-            visible: flag.optional(),
-            size: text,
-            background: text,
-          })
-          .optional(),
+        captions: captions.optional(),
         quality: z
           .partialRecord(z.enum(["Wi-Fi", "Cellular", "Default"]), quality)
           .optional(),

@@ -2695,6 +2695,7 @@ export function Player({
             />
           ) : sheet === "Transcript" ? (
             <Transcript
+              video={v}
               id={id}
               media={media}
               track={cc}
