@@ -3562,6 +3562,7 @@ test("rating and replying use the selected comment commands", async ({
     "aria-pressed",
     "true",
   );
+  await expect(row.getByLabel("Like comment", { exact: true })).toBeEnabled();
   expect(writes[0].actions).toEqual(["testLike"]);
   expect(writes[0].context.client.clientName).toBe("TVHTML5");
   await row.getByLabel("Reply", { exact: true }).click();
@@ -6064,6 +6065,9 @@ test("Shorts double tap likes once and optional advancement changes the clip", a
     page.getByRole("button", { name: "Like", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await page.locator(".shortSurface").dblclick();
+  await expect(
+    page.getByRole("button", { name: "Like", exact: true }),
+  ).toBeEnabled();
   expect(writes.length).toBe(1);
   await page.getByLabel("Playback settings").click();
   await page.getByLabel("Auto-advance Shorts").check();
@@ -8548,6 +8552,7 @@ test.describe("comment rating confirmation", () => {
           return;
         }
         await expect(like).toHaveAttribute("aria-pressed", "true");
+        await expect(like).toBeEnabled();
         await expect(like).toContainText("5");
         if (mode === "already") {
           expect(writes).toEqual([]);
@@ -8556,6 +8561,7 @@ test.describe("comment rating confirmation", () => {
         expect(writes).toEqual([["like-target"]]);
         await like.click();
         await expect(like).toHaveAttribute("aria-pressed", "false");
+        await expect(like).toBeEnabled();
         expect(writes).toEqual([["like-target"], ["undo-target"]]);
         expect(reads).toBe(mode === "success" ? 2 : 4);
       },
@@ -9664,5 +9670,69 @@ test.describe("release 132", () => {
     await expect(page.locator(".watch .title h1")).toHaveText(
       "Another Blue video",
     );
+  });
+});
+
+test.describe("instant ratings", () => {
+  test("player and feed share the pending icon and roll back together", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let writes = 0;
+    await page.route("**/relay", async (r) => {
+      if (!r.request().postDataJSON().url.includes("/like/"))
+        return r.fallback();
+      if (++writes === 1) return r.fulfill({ json: { actions: [{}] } });
+      await hold;
+      return r.fulfill({ json: { status: "STATUS_FAILED" } });
+    });
+    const like = page.getByLabel("Like", { exact: true });
+    await expect(like).toHaveAttribute("aria-pressed", "true");
+    await like.click();
+    await expect(like).toBeEnabled();
+    await like.click();
+    await expect(like).toHaveAttribute("aria-pressed", "true");
+    await expect(like.locator("svg")).not.toHaveCSS("fill", "none");
+    await page.getByLabel("Minimize").click();
+    const feed = page.getByLabel("Like video").first();
+    await expect(feed).toBeDisabled();
+    await expect(feed).toHaveAttribute("aria-pressed", "true");
+    release();
+    await expect(feed).toBeEnabled();
+    await expect(feed).toHaveAttribute("aria-pressed", "false");
+    expect(writes).toBe(2);
+  });
+  test("comment count and thumb update before confirmation and revert on rejection", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/relay", async (r) => {
+      if (
+        !r
+          .request()
+          .postDataJSON()
+          .url.includes("/comment/perform_comment_action")
+      )
+        return r.fallback();
+      await hold;
+      return r.fulfill({ json: { error: { code: 403 } } });
+    });
+    await page.locator(".commentCard .preview").click();
+    const like = page.getByLabel("Like comment", { exact: true }).first();
+    await like.click();
+    await expect(like).toHaveAttribute("aria-pressed", "true");
+    await expect(like).toContainText("26");
+    release();
+    await expect(like).toBeEnabled();
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+    await expect(like).toContainText("25");
   });
 });

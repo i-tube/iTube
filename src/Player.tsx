@@ -23,7 +23,7 @@ import { Transcript, useCaptions } from "./Captions";
 import { useSpeed } from "./speed";
 import { watchHistory } from "./watchHistory";
 import { flushSync } from "react-dom";
-import { rateVideo, recordRating, useRating } from "./ratings";
+import { rateVideo, beginRatingRead, useRating } from "./ratings";
 import { Ambient } from "./Ambient";
 import { openingPoster, useOpening, pageShort } from "./motion";
 import { PlaybackMetrics } from "./performance";
@@ -301,7 +301,7 @@ export function Player({
   const [intensity, setIntensity] = useState(() => read("ambientLevel", 35));
   const [ambient, glow] = useState(() => read("ambient", true));
   const [details, set] = useState<Details>();
-  const rating = useRating(user, item.id);
+  const { rating, pending: ratingPending } = useRating(user, item.id);
   const [feedLogo] = useState(() => cachedLogo(item));
   const [sheet, show] = useState("");
   const closeDrawer = useCallback(() => {
@@ -1659,13 +1659,14 @@ export function Player({
   useEffect(() => {
     let active = true;
     const requested = performance.now();
+    const applyRating = beginRatingRead(user, id);
     void watch(user, id)
       .then((data) => {
         if (active) {
           metrics.detailsMs = Math.round(performance.now() - requested);
           if (item.short && data.title)
             rememberTitle(id, data.title, data.channel, data.by);
-          if (data.rating) recordRating(user, id, data.rating);
+          if (data.rating) applyRating(data.rating);
           set(data);
         }
       })
@@ -1829,11 +1830,12 @@ export function Player({
         return;
       }
       if (rating === "LIKE") pulse(true);
-      else if (details && !busy)
+      else if (details && !busy && !ratingPending) {
+        pulse(true);
         void interact("LIKE").then((ok) => {
-          if (ok) pulse(true);
+          if (!ok) pulse(false);
         });
-      else notify("Like unavailable while loading");
+      } else notify("Like unavailable while loading");
       return;
     }
     // A paused video needs the tap itself to satisfy WebKit's play policy.
@@ -2035,7 +2037,7 @@ export function Player({
     attempt(!!item.short);
   }
   async function interact(action: "LIKE" | "DISLIKE" | "subscribe") {
-    if (!details || busy) return;
+    if (!details || busy || (action !== "subscribe" && ratingPending)) return;
     wait(true);
     try {
       if (action === "subscribe") {
@@ -2114,7 +2116,7 @@ export function Player({
       {!guest && details && (
         <>
           <button
-            disabled={busy}
+            disabled={busy || ratingPending}
             aria-label="Like"
             aria-pressed={rating === "LIKE"}
             onClick={() => interact("LIKE")}
@@ -2122,7 +2124,7 @@ export function Player({
             <ThumbsUp />
           </button>
           <button
-            disabled={busy}
+            disabled={busy || ratingPending}
             aria-label="Dislike"
             aria-pressed={rating === "DISLIKE"}
             onClick={() => interact("DISLIKE")}
@@ -2338,7 +2340,7 @@ export function Player({
                 {!guest && details && (
                   <button
                     aria-label="Like"
-                    disabled={busy}
+                    disabled={busy || ratingPending}
                     aria-pressed={rating === "LIKE"}
                     onClick={() => interact("LIKE")}
                   >
