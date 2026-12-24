@@ -16,6 +16,10 @@ import { sourceId, shuffled } from "./Collections";
 
 type Filters = {
   watched: boolean;
+  mixes?: boolean;
+  shorts?: boolean;
+  live?: boolean;
+  repeats?: boolean;
   words: string[];
   muted: { id: string; name: string }[];
 };
@@ -58,6 +62,31 @@ export function FilterOptions({
           Hide videos at least 90% watched. Filter titles by phrase or mute a
           channel from a video’s menu. Only on this device.
         </small>
+        <details className="feedChoices">
+          <summary>Home recommendations</summary>
+          {(
+            [
+              ["mixes", "Hide mixes"],
+              ["shorts", "Hide Shorts"],
+              ["live", "Hide live streams"],
+              ["repeats", "Hide videos from the previous refresh"],
+            ] as const
+          ).map(([key, title]) => (
+            <label key={key} className="row">
+              {title}
+              <input
+                type="checkbox"
+                role="switch"
+                checked={!!f[key]}
+                onChange={(e) => change({ ...f, [key]: e.target.checked })}
+              />
+            </label>
+          ))}
+          <small>
+            Only applies to All on Home. If every video repeats, keep the full
+            selection.
+          </small>
+        </details>
         <form
           className="phrase"
           onSubmit={(e) => {
@@ -107,17 +136,20 @@ const moments = () => read<Moment[]>("moments", []);
 export function SaveMoment({
   video,
   time,
+  excerpt,
   done,
 }: {
   video: Video;
   time: number;
+  excerpt?: string;
   done: () => void;
 }) {
   const { notify } = useContext(Context);
   const [at] = useState(() => Math.max(0, Math.floor(time || 0)));
   const [note, set] = useState(
     () =>
-      moments().find((m) => m.video.id === video.id && m.time === at)?.note ||
+      moments().find((m) => m.video.id === video.id && m.time === at)?.note ??
+      excerpt?.slice(0, 300) ??
       "",
   );
   return (

@@ -409,7 +409,9 @@ function Feed({
   const remote = !local && !searching && tab !== "You";
   const [pendingHome, stage] = useState<Page>();
   const home = tab === "Home" && !route.selection;
+  const [previousHome, rememberHome] = useState(new Set<string>());
   function commitHome(next: Page) {
+    rememberHome(new Set(page?.items.map((v) => v.id)));
     stage(undefined);
     renew((n) => n + 1);
     pause(false);
@@ -788,10 +790,21 @@ function Feed({
       : subs?.filtered ||
         page?.items ||
         (tab === "Home" ? snapshot("home") : []);
-  const raw =
+  const filteredRows =
     tab === "Home" || tab === "Subscriptions"
       ? sourceRows.filter((v) => allowed(v, rulesLocal))
       : sourceRows;
+  const applyHomeChoices = home && filter === "All";
+  const eligible = applyHomeChoices
+    ? filteredRows.filter(
+        (v) => !((rulesLocal.shorts && v.short) || (rulesLocal.live && v.live)),
+      )
+    : filteredRows;
+  const freshRows =
+    applyHomeChoices && rulesLocal.repeats
+      ? eligible.filter((v) => !previousHome.has(v.id))
+      : eligible;
+  const raw = freshRows.length ? freshRows : eligible;
   const explore =
     guest && home && !page?.layout?.length && !busy && !error && !!page;
   const items =
@@ -1142,6 +1155,7 @@ function Feed({
           <Shorts home={page} embedded={list} expanded visible={visible} />
         ) : structured && page ? (
           <HomeRows
+            hideMixes={applyHomeChoices && rulesLocal.mixes}
             mobile={home && mobile}
             page={page}
             items={items}

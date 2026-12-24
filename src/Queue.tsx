@@ -15,6 +15,9 @@ function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
     const timer = setInterval(() => tick(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
+  const presets = read("speedPresets", { regular: 1, long: 1, short: 1 });
+  const channels = read<Record<string, number>>("channelSpeeds", {});
+  const rates = new Set<number>();
   let seconds = 0,
     missing = 0;
   for (const v of items) {
@@ -31,8 +34,15 @@ function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
     const position = saved?.time ?? (v.progress * length) / 100;
     const start =
       v.queueStart ?? (position >= 10 && position < length - 10 ? position : 0);
-    seconds += Math.max(0, length - start);
+    const speed =
+      channels[v.channel] ??
+      presets[v.short ? "short" : length >= 1800 ? "long" : "regular"];
+    const rate =
+      Number.isFinite(speed) && speed >= 0.5 && speed <= 2 ? speed : 1;
+    rates.add(rate);
+    seconds += Math.max(0, length - start) / rate;
   }
+  const pace = rates.size > 1 ? "saved speeds" : [...rates][0] + "×";
   return (
     <div className="queueTime">
       <strong>
@@ -43,13 +53,14 @@ function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
         {missing
           ? missing + " without a known duration"
           : repeat
-            ? "Per loop at 1×"
+            ? "Per loop at " + pace
             : "Finish around " +
               new Date(now + seconds * 1000).toLocaleTimeString(undefined, {
                 hour: "2-digit",
                 minute: "2-digit",
               }) +
-              " if started now at 1×"}
+              " if started now at " +
+              pace}
       </small>
     </div>
   );
@@ -71,6 +82,15 @@ export function Queue({
 }) {
   const { user } = useContext(Context);
   const [drag, dragTo] = useState<{ from: number; to: number }>();
+  const [undo, remember] = useState<{
+    before: Video[];
+    after: Video[];
+    repeat: boolean;
+  }>();
+  function remove(after: Video[]) {
+    remember({ before: items, after, repeat });
+    update(after);
+  }
   function move(i: number, d: number) {
     const next = items.slice();
     next.splice(i + d, 0, ...next.splice(i, 1));
@@ -79,6 +99,18 @@ export function Queue({
   return (
     <Sheet title="Queue" close={close}>
       <div className="upNext">
+        {undo?.after === items && (
+          <button
+            className="undoQueue"
+            onClick={() => {
+              update(undo.before);
+              if (!items.length) cycle(undo.repeat);
+              remember(undefined);
+            }}
+          >
+            Undo removal
+          </button>
+        )}
         {items.length ? (
           <>
             <QueueTime items={items} repeat={repeat} />
@@ -92,7 +124,7 @@ export function Queue({
               ))}
             {items.some((v) => progress(v) >= 98) && (
               <button
-                onClick={() => update(items.filter((v) => progress(v) < 98))}
+                onClick={() => remove(items.filter((v) => progress(v) < 98))}
               >
                 Remove finished videos
               </button>
@@ -115,7 +147,7 @@ export function Queue({
               >
                 <Repeat size={19} />
               </button>
-              <button onClick={() => update([])}>Clear queue</button>
+              <button onClick={() => remove([])}>Clear queue</button>
             </div>
             {items.map((v, i) => (
               <div
@@ -172,7 +204,7 @@ export function Queue({
                 </button>
                 <button
                   aria-label={"Remove " + v.title}
-                  onClick={() => update(items.filter((x) => x.id !== v.id))}
+                  onClick={() => remove(items.filter((x) => x.id !== v.id))}
                 >
                   <X size={18} />
                 </button>

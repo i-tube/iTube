@@ -81,6 +81,7 @@ export async function savedGrant(
     data.key,
     data.encrypted,
   );
+  if (stopped || localStorage.getItem(generation) !== started) return;
   localKey = data.key;
   const grant = decode(new TextDecoder().decode(bytes));
   // Restore the small Home window independently of the much larger page
@@ -96,6 +97,7 @@ export async function savedGrant(
   )
     preview?.();
   await rest;
+  if (stopped || localStorage.getItem(generation) !== started) return;
   return grant;
 }
 export async function remember(yt: Client) {
@@ -261,6 +263,7 @@ async function recover(data: RecordData, selected: Slot[]) {
         const { at, items } = JSON.parse(new TextDecoder().decode(bytes));
         if (
           !stopped &&
+          localStorage.getItem(generation) === started &&
           Array.isArray(items) &&
           (slot === "queue" || slot === "resume" || Date.now() - at < 86400000)
         )

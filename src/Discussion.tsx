@@ -106,6 +106,7 @@ function Comment({
   props: Props;
   nested: boolean;
 }) {
+  const root = useRef<HTMLDivElement>(null);
   const [expanded, toggle] = useState(false);
   const [full, read] = useState(false);
   const [menu, open] = useState(false);
@@ -116,7 +117,7 @@ function Comment({
     encodeURIComponent(row.id);
   const replies = !!(row.replyCount && row.replyToken && !nested);
   return (
-    <div className={"comment" + (replies ? " threaded" : "")}>
+    <div ref={root} className={"comment" + (replies ? " threaded" : "")}>
       <div className="face">
         {row.avatar ? (
           <img loading="lazy" src={row.avatar} alt="" />
@@ -161,6 +162,7 @@ function Comment({
         <small>
           <span className={row.creator ? "creator" : undefined}>
             {row.author}
+            {row.creator && nested && " · Creator"}
           </span>{" "}
           · {row.age}
         </small>
@@ -187,7 +189,21 @@ function Comment({
           <button
             className="replies"
             aria-expanded={expanded}
-            onClick={() => toggle(!expanded)}
+            onClick={() => {
+              if (expanded && root.current) {
+                const list = root.current.closest(".commentList");
+                if (
+                  list &&
+                  root.current.getBoundingClientRect().top <
+                    list.getBoundingClientRect().top
+                )
+                  list.scrollTop +=
+                    root.current.getBoundingClientRect().top -
+                    list.getBoundingClientRect().top -
+                    50;
+              }
+              toggle(!expanded);
+            }}
           >
             {expanded
               ? "Hide replies"
@@ -251,6 +267,20 @@ function Thread({
   }, [loading, next, props.user, parent]);
   return (
     <>
+      {parent && !preview && rows.length > 1 && (
+        <div className="threadTools">
+          <button
+            onClick={(e) =>
+              e.currentTarget
+                .closest(".comment")
+                ?.scrollIntoView({ block: "start" })
+            }
+          >
+            Parent comment
+          </button>
+          <button onClick={() => limit(true)}>Collapse replies</button>
+        </div>
+      )}
       {(preview ? rows.slice(0, 1) : rows).map((r, i) => (
         <Comment
           key={r.id || i}
@@ -375,12 +405,13 @@ type Hit = { row: Row; reply: boolean };
 function CommentSearch({ hits, props }: { hits: Hit[]; props: Props }) {
   const [query, type] = useState("");
   const [filter, pick] = useState("All");
+  const words = query.toLowerCase().trim().split(/\s+/);
   const found = hits.filter(
     ({ row: r, reply }) =>
       (filter !== "Creator replies" || (reply && r.creator)) &&
-      (r.author + " " + r.body)
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+      words.every((word) =>
+        (r.author + " " + r.body).toLowerCase().includes(word),
+      ),
   );
   const stamps =
     filter === "Timestamps"

@@ -106,7 +106,7 @@ export function useSheetGesture(
           )
         )
           return;
-        const scroll = target.closest(".commentList") ?? dialog;
+        const scroll = target.closest(".commentList,.cueList") ?? dialog;
         fromHeader = !!target.closest(".sheet > header,.discussionHead");
         if (!fromHeader && scroll.scrollTop > 0) return;
         start = e.touches[0];

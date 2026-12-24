@@ -5,6 +5,9 @@ import {
   useMemo,
   type RefObject,
 } from "react";
+import { useRef } from "react";
+import { SaveMoment } from "./Personal";
+import type { Video } from "./browser";
 import { Context, read, store } from "./library";
 import { field, label } from "./browser";
 import { clock } from "./chapters";
@@ -166,6 +169,19 @@ export function useCaptions(
           <option value="transparent">None</option>
         </select>
       </label>
+      <label className="row">
+        Caption position
+        <select
+          value={pref.position || ""}
+          onChange={(e) =>
+            change({ position: e.target.value as Preferences["position"] })
+          }
+        >
+          <option value="">Automatic</option>
+          <option value="raised">Above controls</option>
+          <option value="top">Top</option>
+        </select>
+      </label>
       <small>
         Available tracks and styling depend on the stream and system player.
       </small>
@@ -178,6 +194,42 @@ export function useCaptions(
     el.toggleAttribute("data-cc-size", !!pref.size);
     el.toggleAttribute("data-cc-bg", !!pref.background);
   }, [media, pref]);
+  useEffect(() => {
+    if (!cc || !subtitles || !pref.position) return;
+    const originals = new Map<VTTCue, [boolean, VTTCue["line"]]>();
+    function position() {
+      for (const item of Array.from(cc?.activeCues || [])) {
+        const cue = item as VTTCue;
+        if (!("snapToLines" in cue) || originals.has(cue) || cue.vertical)
+          continue;
+        originals.set(cue, [cue.snapToLines, cue.line]);
+        try {
+          cue.snapToLines = false;
+          cue.line = pref.position === "top" ? 8 : 68;
+        } catch {
+          /* Native HLS cues may be read-only */
+        }
+      }
+      for (const [cue, [snap, line]] of originals) {
+        if (Array.from(cc?.activeCues || []).includes(cue)) continue;
+        originals.delete(cue);
+        try {
+          cue.snapToLines = snap;
+          cue.line = line;
+        } catch {}
+      }
+    }
+    cc.addEventListener("cuechange", position);
+    position();
+    return () => {
+      cc.removeEventListener("cuechange", position);
+      for (const [cue, [snap, line]] of originals)
+        try {
+          cue.snapToLines = snap;
+          cue.line = line;
+        } catch {}
+    };
+  }, [cc, subtitles, pref.position]);
   return {
     cc,
     subtitles,
@@ -202,12 +254,14 @@ function lines(data: any) {
   return result.sort((a, b) => a.start - b.start);
 }
 export function Transcript({
+  video,
   media,
   track,
   id,
   params,
 }: {
   media: Media;
+  video: Video;
   track?: TextTrack;
   id: string;
   params?: string;
@@ -226,7 +280,19 @@ export function Transcript({
       ),
     [source, query],
   );
+  const [follow, setFollow] = useState(true);
+  const [excerpt, edit] = useState<Line>();
+  const current = useRef<HTMLButtonElement>(null);
   const [activeLine, highlight] = useState<Line>();
+  useEffect(() => {
+    const row = current.current;
+    if (!row || !follow || query || excerpt) return;
+    const parent = row.parentElement!;
+    const offset =
+      row.getBoundingClientRect().top - parent.getBoundingClientRect().top;
+    if (offset < 0 || offset + row.offsetHeight > parent.clientHeight * 0.8)
+      parent.scrollTop += offset - parent.clientHeight * 0.35;
+  }, [activeLine, follow, query, excerpt]);
   useEffect(() => {
     const el = media.current!;
     function update() {
@@ -260,6 +326,10 @@ export function Transcript({
     };
   }, [track, media]);
   useEffect(() => {
+    if (track?.language && track.cues?.length) {
+      wait(false);
+      return;
+    }
     let active = true;
     async function fetchLines() {
       let token = params;
@@ -288,39 +358,73 @@ export function Transcript({
     return () => {
       active = false;
     };
-  }, [user, id, params]);
+  }, [user, id, params, track]);
 
   return (
-    <div className="transcript list">
-      <input
-        aria-label="Search transcript"
-        type="search"
-        placeholder="Search transcript"
-        value={query}
-        onChange={(e) => search(e.target.value)}
-      />
-      {!hits.length && (
-        <p role="status">
-          {source.length
-            ? "No matching lines"
-            : busy
-              ? "Loading transcript…"
-              : "No readable transcript available for this video."}
-        </p>
+    <>
+      {excerpt ? (
+        <SaveMoment
+          video={video}
+          time={excerpt.start}
+          excerpt={excerpt.text}
+          done={() => edit(undefined)}
+        />
+      ) : (
+        <div className="transcriptTools">
+          <button
+            aria-pressed={follow && !query}
+            onClick={() => {
+              setFollow(!follow || !!query);
+              search("");
+            }}
+          >
+            Follow playback
+          </button>
+          <button disabled={!activeLine} onClick={() => edit(activeLine)}>
+            Save current line
+          </button>
+        </div>
       )}
-      {hits.map((line, i) => (
-        <button
-          key={line.start + ":" + i}
-          aria-current={activeLine === line ? "true" : undefined}
-          onClick={() => {
-            media.current!.currentTime = line.start;
-            highlight(line);
-          }}
+      {excerpt && <button onClick={() => edit(undefined)}>Cancel</button>}
+      <div className="transcript list">
+        <input
+          aria-label="Search transcript"
+          type="search"
+          placeholder="Search transcript"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        {!hits.length && (
+          <p role="status">
+            {source.length
+              ? "No matching lines"
+              : busy
+                ? "Loading transcript…"
+                : "No readable transcript available for this video."}
+          </p>
+        )}
+        <div
+          className="cueList"
+          onTouchMove={() => setFollow(false)}
+          onWheel={() => setFollow(false)}
+          onKeyDown={() => setFollow(false)}
         >
-          <time>{clock(line.start)}</time>
-          {line.text}
-        </button>
-      ))}
-    </div>
+          {hits.map((line, i) => (
+            <button
+              ref={activeLine === line ? current : undefined}
+              key={line.start + ":" + i}
+              aria-current={activeLine === line ? "true" : undefined}
+              onClick={() => {
+                media.current!.currentTime = line.start;
+                highlight(line);
+              }}
+            >
+              <time>{clock(line.start)}</time>
+              {line.text}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }

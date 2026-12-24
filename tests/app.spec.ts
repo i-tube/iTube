@@ -1544,6 +1544,12 @@ test("discussion stays below the player with pinned controls, reply previews, so
   await expect(panel.getByText("Pinned by creator")).toHaveCount(1);
   await panel.getByText("More replies").click();
   await expect(panel.getByText("Second reply")).toBeVisible();
+  await expect(panel.getByText("@viewer · Creator")).toBeVisible();
+  await panel.getByText("Collapse replies").click();
+  await expect(panel.getByText("Second reply")).toHaveCount(0);
+  await panel.getByText("More replies").click();
+  await panel.getByText("Parent comment").click();
+  await expect(panel.getByText("Pinned by creator")).toBeInViewport();
   const header = panel.locator("header"),
     footer = panel.locator("footer");
   const before = [await header.boundingBox(), await footer.boundingBox()];
@@ -4245,6 +4251,18 @@ test("mobile Home balances shelves and creators and loads ahead without shifting
   await page.evaluate(() => scrollTo(0, 0));
   await page.getByLabel("Settings", { exact: true }).click();
   await page.getByText("Feed and previews", { exact: true }).click();
+  await page.getByText("Home recommendations", { exact: true }).click();
+  for (const [name, selector] of [
+    ["Hide mixes", ".mixStrip"],
+    ["Hide Shorts", ".shortShelf"],
+    ["Hide live streams", ".liveStrip"],
+  ]) {
+    const control = page.getByRole("switch", { name, exact: true });
+    await control.check();
+    await expect(page.locator(selector)).toHaveCount(0);
+    await control.uncheck();
+    await expect(page.locator(selector).first()).toBeAttached();
+  }
   await page.getByRole("switch", { name: "Mobile Home layout" }).uncheck();
   await expect(page.locator(".liveStrip")).toHaveCount(0);
   await expect(titles.nth(4)).toHaveText("A2");
@@ -4591,6 +4609,18 @@ test("mixed Home refresh promotes unseen uploads and keeps completed videos acce
     "abcdefghijk",
     "finished000",
   ]);
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Feed and previews", { exact: true }).click();
+  await page.getByText("Home recommendations", { exact: true }).click();
+  const hide = page.getByLabel("Hide videos from the previous refresh");
+  await hide.check();
+  await expect(page.locator("article .caption")).toHaveText([
+    "new00000000",
+    "new00000001",
+    "finished000",
+  ]);
+  await hide.uncheck();
+  await expect(page.locator("article .caption")).toHaveCount(4);
 });
 test("decoded preview moves with the stage without a still overlay", async ({
   page,
@@ -7721,6 +7751,27 @@ test.describe("clipboard links", () => {
     ]);
     await expect(page.locator(".queueTime")).toContainText("3:10");
     await expect(page.locator(".queueTime")).toContainText("Finish around");
+    await page.evaluate(() =>
+      localStorage.setItem(
+        "itube:profile:00000000-0000-4000-8000-000000000001:speedPresets",
+        JSON.stringify({ regular: 2, short: 2, long: 2 }),
+      ),
+    );
+    await page.getByLabel("Remove River", { exact: true }).tap();
+    await expect(page.locator(".queueItem strong")).toHaveText([
+      "Ocean sunset",
+    ]);
+    await page.getByText("Undo removal").tap();
+    await expect(page.locator(".queueItem strong")).toHaveText([
+      "River",
+      "Ocean sunset",
+    ]);
+    await expect(page.locator(".queueTime")).toContainText("1:35");
+    await expect(page.locator(".queueTime")).toContainText("2×");
+    await page.getByText("Clear queue", { exact: true }).tap();
+    await expect(page.locator(".queueItem")).toHaveCount(0);
+    await page.getByText("Undo removal").tap();
+    await expect(page.locator(".queueItem")).toHaveCount(2);
     await page.getByText("Save queue as playlist").tap();
     await page.getByLabel("Playlist name").fill("Road trip");
     expect(writes).toEqual([]);
@@ -7938,7 +7989,7 @@ test.describe("personal tools", () => {
     await expect(page.getByText("First reply")).toBeVisible();
     await button(page, "Find comments").click();
     const box = page.getByLabel("Search loaded comments");
-    await box.fill("second");
+    await box.fill("second viewer");
     await expect(page.getByText("Second reply")).toBeVisible();
     await box.fill("");
     await button(page, "Creator replies").click();
@@ -8493,4 +8544,54 @@ test.describe("comment rating confirmation", () => {
       },
     );
   }
+});
+
+test("1.29 · follow transcript, pause on manual scroll and save a private excerpt", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  const media = page.locator(".watch video");
+  await media.evaluate((v: HTMLVideoElement) => {
+    const track = v.addTextTrack("captions", "English", "en");
+    track.mode = "showing";
+    for (let i = 0; i < 80; i++)
+      track.addCue(new VTTCue(i, i + 1, "Example sentence " + i));
+    v.dispatchEvent(new Event("loadedmetadata"));
+  });
+  await page.getByLabel("Playback settings").click();
+  await page.getByText("Caption preferences").click();
+  await page.getByLabel("Caption position").selectOption("top");
+  await page.getByText("Show transcript", { exact: true }).click();
+  const list = page.locator(".cueList");
+  await expect(list.locator("button")).toHaveCount(80);
+  const seek = (at: number) =>
+    media.evaluate((v: HTMLVideoElement, at) => {
+      v.currentTime = at;
+      v.dispatchEvent(new Event("timeupdate"));
+    }, at);
+  await seek(58);
+  await expect(list.locator("[aria-current]")).toBeInViewport();
+  await list.dispatchEvent("wheel");
+  await seek(4);
+  await expect(list.locator("[aria-current]")).not.toBeInViewport();
+  await page.getByText("Follow playback").click();
+  await expect(list.locator("[aria-current]")).toBeInViewport();
+  await page.getByText("Save current line").click();
+  await expect(page.getByLabel("Moment note")).toHaveValue(
+    "Example sentence 4",
+  );
+  await seek(8);
+  await page.getByText("Save moment", { exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(
+            localStorage.getItem(
+              "itube:profile:00000000-0000-4000-8000-000000000001:moments",
+            ) || "[]",
+          )[0],
+      ),
+    )
+    .toMatchObject({ time: 4, note: "Example sentence 4" });
 });

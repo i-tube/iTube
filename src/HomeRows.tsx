@@ -70,6 +70,7 @@ function Post({ row }: { row: Extract<HomeRow, { kind: "post" }> }) {
 }
 
 export function HomeRows({
+  hideMixes,
   mobile,
   page,
   items,
@@ -78,6 +79,7 @@ export function HomeRows({
   open,
 }: {
   page: Page;
+  hideMixes?: boolean;
   mobile: boolean;
   items: Video[];
   preview?: string;
@@ -104,6 +106,7 @@ export function HomeRows({
   type Collection = Extract<HomeRow, { kind: "mix" | "playlist" }>;
   const rows: (FeedRow | Collection[])[] = [];
   for (const row of layout) {
+    if (hideMixes && row.kind === "mix") continue;
     const last = rows.at(-1);
     if (row.kind !== "mix") rows.push(row);
     else if (Array.isArray(last)) last.push(row);
