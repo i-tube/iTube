@@ -2,6 +2,7 @@ import { profileKey } from "./profileStorage";
 
 export type CaptionPreferences = {
   language: string;
+  second?: string;
   visible?: boolean;
   size: string;
   background: string;

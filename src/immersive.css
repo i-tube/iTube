@@ -233,3 +233,111 @@ html.solidUI :is(.navAnchor nav, .top, .sheet, .chips) {
     animation-iteration-count: 1 !important;
   }
 }
+.inboxRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(78px, 32%);
+  gap: 8px;
+  align-items: center;
+  margin-block: 6px;
+}
+.inboxRow button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: start;
+  min-height: 44px;
+}
+.reading details {
+  max-height: 46dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.reading p {
+  white-space: pre-wrap;
+}
+.stage .secondSubtitle {
+  position: absolute;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 84%;
+  font-size: clamp(15px, 2.7vh, 26px);
+  color: white;
+  background: #000b;
+  padding: 0.14em 0.42em;
+  border-radius: 5px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 4;
+}
+.drawerTitle input {
+  min-width: 0;
+  width: 38%;
+  margin-inline: auto;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 18px;
+  font: inherit;
+  font-size: 16px;
+  background: #ffffff20;
+  color: inherit;
+}
+.ending {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px;
+  background: #000d;
+  color: white;
+  z-index: 15;
+}
+.ending button {
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 44%;
+  font-size: 14px;
+}
+.ending button:last-child {
+  font-size: 26px;
+}
+.ending span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-align: left;
+}
+.ending img {
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.moreCopy summary {
+  white-space: pre-line;
+}
+.moreCopy[open] summary {
+  font-size: 0;
+}
+.moreCopy[open] summary b {
+  display: none;
+}
+.moreCopy[open] summary::after {
+  content: "Show less";
+  font-size: 15px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ending,
+  .secondSubtitle {
+    animation: appear132 0.18s ease-out;
+  }
+  @keyframes appear132 {
+    from {
+      opacity: 0;
+      translate: 0 4px;
+    }
+  }
+}

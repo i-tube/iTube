@@ -1,5 +1,37 @@
 # Using iTube
 
+## What's new in 1.32
+
+### Find your next video
+
+- **Home → For you** now gives recurring interests more weight and moves completed videos and repeated impressions down. Open a recommendation explanation to see which signals applied. **Settings → Feed and previews → Local recommendations** remains opt-in. The Discovery slider adjusts how much space unfamiliar creators get. **All** retains your usual layout.
+- **Subscriptions → Upload inbox** shows unread counts and individual read controls. Use the channel strip and **Mark … read** to clear one channel, or select a group in the upload filter. **Since last visit** shows the newest uploads before a previously loaded entry. The first visit establishes a baseline. Only loaded results count. If no previous entry appears, all loaded results are candidates. **Episode series** appears when titles from one creator contain matching prefixes and consecutive episode numbers. It orders those episodes from oldest to newest.
+- Search YouTube, combine filters such as **This week** and **Subtitles**, then tap **Save search**. Open **Saved searches & discoveries** on the empty search screen to rerun a query with fresh results or revisit videos and channels. Up to 30 searches and 15 recent result cards stay in the current profile.
+- Tap **Search library** on results to include the current YouTube results alongside history, subscriptions, loaded playlists, collections, moments and indexed transcript lines. A transcript match opens at its timestamp. Editing this local query does not submit it to YouTube. Use **Search channel** on a channel page to narrow loaded uploads.
+
+### Watch and read in two languages
+
+Open **Playback settings → Caption preferences**, choose the primary language and set **Second caption language**. Choose **Remember captions for this channel** for a channel override. A second readable subtitle track appears above the picture's midpoint. Use **Show transcript → Transcript language** to follow or search another version when YouTube offers a language menu. No text goes to an external translation service.
+
+Original audio selection recognizes more localized track labels. An explicit track choice still takes precedence. iTube prefers explicit original titles where supplied. A localized title alone cannot identify the original. Some iPhone streams expose only one track, or offer captions only in the system player. The app overlay stays inside iTube.
+
+### Watch in landscape
+
+Swipe left across the middle of the landscape player for the next queued video or recommendation. Swipe right for the previous video. If there is no target, the recommendations drawer opens. When zoomed, dragging still pans the picture. Swipe up to open **More videos** and filter by title or channel. When autoplay is off and the queue is empty, the end screen offers replay and related videos. Tap the video title to expand a long description, follow mentions or jump to timestamps and chapters.
+
+### Prepare for a lost connection
+
+1. While online, tap the video title and **Save for offline reading**. This saves the title, channel, up to 10,000 characters of description, available chapters and a small thumbnail when accessible.
+2. Open **Show transcript** and tap **Save transcript offline** to add the displayed language. Saving another language replaces that transcript.
+3. Launch the installed app offline and open **Offline library**. Browse local collections, read saved text and queue regular videos for the next connection. The app merges these additions into this profile's local queue without duplicating videos. It never schedules a change to your YouTube account.
+4. Open **Settings → Privacy and storage → Offline library** to remove individual copies and check usage. The 1.2 million character cap is separate from the browser's site-wide estimate. Reading copies belong to this browser profile and are outside backup exports. Clearing local data removes them.
+
+Video and audio still stream directly and need a connection. iTube checkpoints playback when connectivity drops. On iPhone, open the installed app online before taking it offline. [WebKit storage](https://webkit.org/blog/14403/updates-to-storage-policy/) can be evicted. Queue reconciliation runs on the next connected launch, including an offline screen that reconnects while open. [Background Sync](https://developer.mozilla.org/en-US/docs/Web/API/Background_Synchronization_API) is not required.
+
+### Check startup performance
+
+**Settings → Diagnostics → Playback by release** separates stream lookup, media metadata and first frame where the browser reports all three in order. A [video frame callback](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback) measures submission to the compositor. The playing event remains a separate fallback. Slow starts can bring next-video preparation forward within the existing connection, power and preload limits. [iPhone playback policies](https://webkit.org/blog/6784/new-video-policies-for-ios/) still apply.
+
 ## What's new in 1.31
 
 ### Send playback to another device
@@ -34,7 +66,7 @@ Hold a card for its preview and menu. Swipe a feed or history card left for opti
 
 ## Personalize Home
 
-Turn on **Settings → Feed and previews → Local recommendations** to get four extra views of the regular videos YouTube sends. **All** keeps your existing Home layout. **For you** uses recent watch time, quick exits, ratings and dismissals. Try **Something new** for unseen videos outside recent creators, **Quick watch** for up to ten minutes or **Long-form** for at least twenty. Move **Discovery** toward new creators or familiar channels. Expand the explanation below a card to see what influenced its position.
+Turn on **Settings → Feed and previews → Local recommendations** to get five extra views of the regular videos YouTube sends. **All** keeps your existing Home layout. **For you** uses recent watch time, quick exits, ratings and dismissals. Try **Something new** for unseen videos outside recent creators, **Quick watch** for up to ten minutes or **Long-form** for at least twenty. Move **Discovery** toward new creators or familiar channels. Expand the explanation below a card to see what influenced its position.
 
 Ranking happens separately for each page so loading more videos keeps earlier cards in place. The profile stores up to 250 recent activity records and 400 impressions locally. Turning learning off retains them. **Reset local recommendations** deletes them and turns learning off. These records are excluded from settings backups.
 

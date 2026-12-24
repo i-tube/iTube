@@ -311,3 +311,59 @@ test("release 128 · guest shelves and search stay isolated from the signed-in l
   await expect(sheet).not.toContainText("Never show this");
   await expect(sheet).not.toContainText("Include recent YouTube library");
 });
+
+test("installed offline reader merges guest queue once without exposing another profile", async ({
+  page,
+  context,
+}) => {
+  await page.route("https://**/*", (r) => r.abort());
+  await page.route("**/relay", (r) => {
+    const { url } = r.request().postDataJSON();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    return r.fulfill({ json: { contents: [card(clip.id, clip.title, id)] } });
+  });
+  await page.goto("/");
+  await page.evaluate(
+    async ({ prefix, guest, clip }) => {
+      await navigator.serviceWorker.ready;
+      localStorage.setItem(
+        prefix + "reading",
+        JSON.stringify([{ v: { ...clip, title: "Private entry" } }]),
+      );
+      localStorage.setItem(
+        guest + "reading",
+        JSON.stringify([{ v: clip, description: "Guest science notes" }]),
+      );
+    },
+    { prefix, guest, clip },
+  );
+  await context.setOffline(true);
+  await page.reload();
+  await page.getByText(/^Offline library/).click();
+  await page
+    .locator(".reading details summary")
+    .filter({ hasText: clip.title })
+    .click();
+  await expect(page.getByText("Guest science notes")).toBeVisible();
+  await expect(page.getByText("Private entry")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add to queue on reconnect" }).click();
+  await expect(page.getByText("Cancel queued addition")).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByLabel("Search", { exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate((k) => localStorage.getItem(k + "offlineQueue"), guest),
+    )
+    .toBe("[]");
+  await page.reload();
+  await expect(page.getByLabel("Search", { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k + "guestQueue")!),
+      guest,
+    ),
+  ).toEqual([clip]);
+});

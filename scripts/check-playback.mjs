@@ -106,15 +106,28 @@ try {
   phase = "public search";
   await page
     .getByLabel("Search YouTube")
-    .fill("Big Buck Bunny Blender Foundation");
+    .fill("Me at the zoo jawed");
   await page.getByLabel("Submit search").click();
-  const clip = page.locator('article .card[data-prepare="aqz-KE-bpKQ"]');
+  const clip = page.locator('article .card[data-prepare="jNQXAC9IVRw"]');
   await clip.first().waitFor();
   await page.evaluate(() => {
     document.addEventListener(
       "click",
       () => {
         const start = performance.now();
+        function attach() {
+          const v = document.querySelector(".watch video");
+          if (!v) {
+            if (performance.now() - start < 20000)
+              requestAnimationFrame(attach);
+            return;
+          }
+          window.mountMs = Math.round(performance.now() - start);
+          v.requestVideoFrameCallback?.(() => {
+            window.firstFrameMs = Math.round(performance.now() - start);
+          });
+        }
+        requestAnimationFrame(attach);
         document.addEventListener(
           "playing",
           function started(event) {
@@ -144,6 +157,20 @@ try {
     "Click to playing (ms)",
     await page.evaluate(() => window.startMs),
   );
+  phase = "first frame budget";
+  const timing = await page.evaluate(() => ({
+    frame: window.firstFrameMs,
+    mount: window.mountMs,
+    callback: "requestVideoFrameCallback" in HTMLVideoElement.prototype,
+  }));
+  console.log("Player mount and compositor frame (ms)", timing);
+  if (!Number.isFinite(timing.mount) || timing.mount > 3000) throw Error();
+  if (
+    timing.callback &&
+    (!Number.isFinite(timing.frame) ||
+      timing.frame > (name === "webkit" ? 15000 : 6000))
+  )
+    throw Error();
   phase = "direct connection";
   if (!media || !lookups || relayed) throw Error();
   console.log(name, "played directly");

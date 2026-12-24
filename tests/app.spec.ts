@@ -2594,7 +2594,17 @@ for (const share of [false, true])
 test("stale prepared streams expire before selection", async ({ page }) => {
   const ids = lookups(page);
   await page.clock.install();
-  // Exercise the prepared stream TTL independently of a playing preview.
+  // Keep the TTL check independent of browser-estimated network congestion
+  // and a playing preview. Data saving and slow connections have separate tests.
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "connection", {
+      value: Object.assign(new EventTarget(), {
+        effectiveType: "4g",
+        downlink: 10,
+        rtt: 40,
+      }),
+    }),
+  );
   await page.addInitScript(() =>
     localStorage.setItem(
       "itube:profile:00000000-0000-4000-8000-000000000001:previews",
@@ -9432,4 +9442,220 @@ test("release 131 · WebDAV encrypts before upload, restricts origins and reject
   page.once("dialog", (d) => d.accept());
   await page.getByText("Update remote copy").click();
   await expect(page.getByText(/Remote copy exists or changed/)).toBeVisible();
+});
+
+test.describe("release 132", () => {
+  const p = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  const btn = (page: Page, name: string) =>
+    page.getByRole("button", { name, exact: true });
+  test("catch up, order episodes and mark one upload read", async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (p) =>
+        localStorage.setItem(
+          p + "visitUploads",
+          JSON.stringify(["00000000000"]),
+        ),
+      p,
+    );
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("/browse")
+        ? r.fulfill({
+            json: {
+              contents: [2, 1, 0].map((n) => ({
+                videoRenderer: {
+                  title: { simpleText: "Ocean · Episode " + n },
+                  videoId: String(n).repeat(11),
+                  ownerText: { simpleText: "Blue" },
+                },
+              })),
+            },
+          })
+        : r.fallback(),
+    );
+    await btn(page, "Subscriptions").click();
+    await page.getByLabel("Upload filter").selectOption("catchup");
+    await expect(page.locator("article")).toHaveCount(2);
+    await page.getByText(/^Upload inbox/).click();
+    await page.getByLabel("Episode series").selectOption({ index: 1 });
+    await expect(page.locator(".inboxRow").first()).toContainText("Episode 1");
+    await btn(page, "Mark read").first().click();
+    await page.getByLabel("Upload filter").selectOption("read");
+    await expect(page.locator("article")).toContainText("Episode 1");
+  });
+  test("ending, completion signals and offline checkpoint", async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (p) => localStorage.setItem(p + "localRank", "true"),
+      p,
+    );
+    const { tick } = await fixture(page, "Off");
+    await tick(115);
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    expect(
+      await page.evaluate(
+        (p) => JSON.parse(localStorage.getItem(p + "pos:abcdefghijk")!).time,
+        p,
+      ),
+    ).toEqual(115);
+    await page.locator(".watch video").dispatchEvent("ended");
+    await expect(btn(page, "Replay")).toBeVisible();
+    expect(
+      await page.evaluate(
+        (p) =>
+          JSON.parse(localStorage.getItem(p + "discoveryModel")!).events[0]
+            .finished,
+        p,
+      ),
+    ).toBe(true);
+    await btn(page, "Close suggestions").click();
+    await expect(page.locator(".ending")).toHaveCount(0);
+  });
+  test("paired captions keep the second track hidden from native rendering", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    const v = page.locator(".watch video");
+    await v.evaluate((e: HTMLVideoElement) => {
+      e.addTextTrack("subtitles", "English", "en");
+      e.addTextTrack("captions", "Deutsch", "de");
+      e.dispatchEvent(new Event("loadedmetadata"));
+    });
+    await btn(page, "Playback settings").click();
+    await page.getByText("Caption preferences").click();
+    await page.getByLabel("Preferred language").selectOption("en");
+    await page.getByLabel("Second caption language").selectOption("de");
+    await expect
+      .poll(() =>
+        v.evaluate((e: HTMLVideoElement) =>
+          Array.from(e.textTracks).map((t) => t.mode),
+        ),
+      )
+      .toEqual(["showing", "hidden"]);
+  });
+  test("offered transcript translation can be searched and stored with chapters", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    await page.route("**/relay", (r) => {
+      const { url, body } = r.request().postDataJSON();
+      if (url.includes("/next"))
+        return r.fulfill({
+          json: {
+            engagementPanels: [{ getTranscriptEndpoint: { params: "en" } }],
+          },
+        });
+      if (!url.includes("/get_transcript")) return r.fallback();
+      return r.fulfill({
+        json: {
+          languageMenu: {
+            sortFilterSubMenuRenderer: {
+              subMenuItems: [
+                {
+                  title: "Deutsch",
+                  continuation: {
+                    reloadContinuationData: { continuation: "de" },
+                  },
+                },
+              ],
+            },
+          },
+          transcriptSegmentRenderer: {
+            startMs: "12000",
+            endMs: "20000",
+            snippet: {
+              simpleText:
+                JSON.parse(body).params === "de"
+                  ? "Blaues Wasser"
+                  : "Blue water",
+            },
+          },
+        },
+      });
+    });
+    await page.locator(".watch .title").first().click();
+    await btn(page, "Save for offline reading").click();
+    await expect(
+      page.getByText(/Saved without thumbnail|Saved for offline reading/),
+    ).toBeVisible();
+    await btn(page, "Show transcript").click();
+    await page.getByLabel("Transcript language").selectOption("de");
+    await page.getByLabel("Search transcript").fill("Blaues");
+    await expect(page.locator(".transcript")).toContainText("Blaues Wasser");
+    await btn(page, "Save transcript offline").click();
+    await expect
+      .poll(() => page.evaluate((p) => localStorage.getItem(p + "reading"), p))
+      .toContain("Blaues Wasser");
+    const data = await page.evaluate(
+      (p) => localStorage.getItem(p + "reading"),
+      p,
+    );
+    expect(data).toContain("Waves");
+    expect(data).not.toContain("googlevideo.com");
+  });
+  test("search pins retain compound filters and expose indexed matches", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      (p) =>
+        localStorage.setItem(
+          p + "transcriptIndex",
+          JSON.stringify([
+            {
+              video: { id: "abcdefghijk", title: "Ocean" },
+              lines: [{ start: 12, text: "unusual demo" }],
+            },
+          ]),
+        ),
+      p,
+    );
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("/search")
+        ? r.fulfill({
+            json: {
+              contents: [
+                {
+                  videoRenderer: {
+                    title: { simpleText: "demo video" },
+                    videoId: "zyxwvutsrqp",
+                  },
+                },
+              ],
+            },
+          })
+        : r.fallback(),
+    );
+    await btn(page, "Search").click();
+    await page.getByLabel("Search YouTube").fill("demo");
+    await btn(page, "Submit search").click();
+    await btn(page, "This week").click();
+    await btn(page, "Subtitles").click();
+    await btn(page, "Save search").click();
+    expect(
+      await page.evaluate(
+        (p) => JSON.parse(localStorage.getItem(p + "searchPins")!)[0],
+        p,
+      ),
+    ).toEqual({ term: "demo", selection: "This week|Subtitles" });
+    await btn(page, "Search library").click();
+    await btn(page, "Transcripts").click();
+    await expect(page.locator(".smartEntry")).toContainText("unusual demo");
+  });
+  test("landscape swipe skips without leaving cinema", async ({ page }) => {
+    await fixture(page, "Off");
+    await page.setViewportSize({ width: 852, height: 393 });
+    await expect(page.locator(".cinema")).toBeVisible();
+    await page.mouse.move(600, 265);
+    await page.mouse.down();
+    await page.mouse.move(225, 264, { steps: 10 });
+    await page.mouse.up();
+    await expect(page.locator(".cinema")).toBeVisible();
+    await expect(page.locator(".watch .title h1")).toHaveText(
+      "Another Blue video",
+    );
+  });
 });

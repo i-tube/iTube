@@ -13,7 +13,12 @@ export type AudioMenu = {
 };
 
 function originalIndex(tracks: Track[], language?: string) {
-  const explicit = tracks.findIndex((t) => /\boriginal\b/i.test(t.name));
+  const explicit = tracks.findIndex(
+    (t) =>
+      /\b(original|originalton|originalfassung|originale|origineel|oryginał)\b/i.test(
+        t.name,
+      ) && !/dubbed|descriptive|description|commentary/i.test(t.name),
+  );
   if (explicit >= 0 || !language) return explicit;
   const candidates = tracks
     .map((t, i) => ({ ...t, i }))

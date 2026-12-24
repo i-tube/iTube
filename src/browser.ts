@@ -144,6 +144,9 @@ export function accepted(r: { success: boolean; data: any }) {
   );
 }
 // TV feeds contain several renderer shapes. Extract plain text only.
+function sourceTitle(t: unknown) {
+  return (typeof t === "string" ? t : label(t)).trim();
+}
 export function label(x: any): string {
   return String(
     x?.simpleText ||
@@ -317,6 +320,8 @@ export function videos(data: unknown, layout?: HomeRow[]) {
       field(v, "reelWatchEndpoint")
     );
     const title =
+      sourceTitle(v.originalTitle) ||
+      sourceTitle(meta.originalTitle) ||
       (typeof meta.title === "string" ? meta.title : label(meta.title)) ||
       label(v.headline) ||
       label(v.title) ||
@@ -734,7 +739,7 @@ export async function watch(yt: Client, id: string) {
         field(data, "reelPlayerOverlayRenderer")?.soundButton
           ?.reelSoundButtonRenderer?.title,
       ),
-    title: label(v?.title),
+    title: sourceTitle(v?.originalTitle) || label(v?.title),
     subscribers: label(owner?.subscriberCountText),
     subscribed: sub?.subscribed as boolean | undefined,
     rating: String(likes?.likeStatus || ""),

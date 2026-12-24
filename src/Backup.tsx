@@ -27,6 +27,7 @@ const mode = z.enum(["Auto", "Ask", "Off"]);
 const quality = z.string().regex(/^(auto|high|save|\d{2,4})$/);
 const captions = z.object({
   language: text,
+  second: text.optional(),
   visible: flag.optional(),
   size: z.enum(["", "14px", "18px", "24px"]),
   background: z.enum(["", "#000", "#0009", "transparent"]),

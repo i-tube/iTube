@@ -19,10 +19,13 @@ export function Recommendations({
   close: () => void;
 }) {
   const { user } = useContext(Context);
+  const matches = (v: Video) =>
+    (v.title + " " + v.by).toLowerCase().includes(term.trim().toLowerCase());
   const panel = useRef<HTMLElement>(null);
   const rail = useRef<HTMLDivElement>(null);
   useVideoDrawer(panel, landscape && open, close);
   const bar = useRef<HTMLDivElement>(null);
+  const [term, search] = useState("");
   const [selected, select] = useState("all");
   const [results, setResults] = useState<Record<string, Video[]>>({});
   const [error, fail] = useState(false);
@@ -140,6 +143,13 @@ export function Recommendations({
       {landscape && (
         <div className="drawerTitle">
           <span>More videos</span>
+          <input
+            type="search"
+            aria-label="Filter more videos"
+            placeholder="Title or channel"
+            value={term}
+            onChange={(e) => search(e.target.value)}
+          />
           <button aria-label="Close" onClick={close}>
             <X size={21} />
           </button>
@@ -181,7 +191,13 @@ export function Recommendations({
         ) : !items ? (
           <Skeletons count={2} />
         ) : items.length ? (
-          items.map((c) => <Card compact key={c.id} video={c} />)
+          landscape && term.trim() && !items.some(matches) ? (
+            <p>No matching videos</p>
+          ) : (
+            items
+              .filter((v) => !landscape || matches(v))
+              .map((c) => <Card compact key={c.id} video={c} />)
+          )
         ) : (
           <p>No other videos available.</p>
         )}

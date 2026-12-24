@@ -559,13 +559,14 @@ function allowMedia(metadataOnly = false) {
   );
 }
 // Resolve the next stream early. Only a healthy playing native stream may warm a decoder.
-export function useNextLookup(media: MediaRef, id?: string) {
+export function useNextLookup(media: MediaRef, id?: string, startup = 0) {
   useEffect(() => {
     const el = media.current;
     if (!el || !id) return;
     let attempted = false;
     let dispose: (() => void) | undefined;
     function clear() {
+      attempted = false;
       dispose?.();
       dispose = undefined;
     }
@@ -579,7 +580,7 @@ export function useNextLookup(media: MediaRef, id?: string) {
         el.duration <= 0 ||
         (el.readyState > 0 && el.readyState < 3) ||
         (el.duration - el.currentTime) / Math.max(0.25, el.playbackRate || 1) >
-          20 ||
+          Math.min(35, 20 + startup / 500) ||
         el.currentTime < el.duration * 0.7
       )
         return;
@@ -587,8 +588,8 @@ export function useNextLookup(media: MediaRef, id?: string) {
         (el.duration - el.currentTime) / Math.max(0.25, el.playbackRate || 1);
       if (
         !dispose &&
-        left < 5 &&
-        !constrained() &&
+        left < Math.min(9, 5 + startup / 1000) &&
+        allowMedia() &&
         el instanceof HTMLVideoElement &&
         el.readyState >= 3 &&
         supportsMedia(el)
@@ -620,7 +621,7 @@ export function useNextLookup(media: MediaRef, id?: string) {
       clear();
       el.removeEventListener("timeupdate", check);
     };
-  }, [media, id]);
+  }, [media, id, startup]);
 }
 // Record committed steps only. A feed tap or a long pause resets momentum.
 let stepAt = -Infinity,

@@ -26,6 +26,7 @@ export class PlaybackMetrics {
   stalls = 0;
   played = 0;
   firstFrame?: number;
+  metadataMs?: number;
   firstPlay?: number;
   apiMs?: number;
   streamReadyMs?: number;
@@ -200,6 +201,9 @@ function empty() {
     measured: 0,
     streamMs: 0,
     renderMs: 0,
+    metadata: 0,
+    decode: 0,
+    splitFrames: 0,
     shortFrames: 0,
     shortFrameMs: 0,
     start: 0,
@@ -238,6 +242,9 @@ export function releases(): ReturnType<typeof empty>[] {
         measured: 0,
         streamMs: 0,
         renderMs: 0,
+        metadata: 0,
+        decode: 0,
+        splitFrames: 0,
         shortFrames: 0,
         shortFrameMs: 0,
         ...r,
@@ -275,6 +282,15 @@ function record(m: PlaybackMetrics, base: typeof imageStats) {
     // Keep actual compositor callbacks separate from playing-event estimates.
     if (m.firstFrame !== undefined) {
       if (m.streamReadyMs !== undefined) {
+        if (
+          m.metadataMs !== undefined &&
+          m.metadataMs >= m.streamReadyMs &&
+          m.metadataMs <= m.firstFrame
+        ) {
+          row.splitFrames++;
+          row.metadata += m.metadataMs - m.streamReadyMs;
+          row.decode += m.firstFrame - m.metadataMs;
+        }
         row.measured++;
         row.streamMs += m.streamReadyMs;
         row.renderMs += Math.max(0, m.firstFrame - m.streamReadyMs);

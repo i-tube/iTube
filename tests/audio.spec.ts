@@ -61,3 +61,14 @@ test("quality resets caps and uses the selected HLS resolution", () => {
   expect(hls.autoLevelCapping).toBe(-1);
   expect(hls.nextLevel).toBe(-1);
 });
+test("release 132 selects Originalton ahead of a default dub", () => {
+  const hls = {
+    audioTrack: 0,
+    audioTracks: [
+      { name: "English dubbed", lang: "en" },
+      { name: "Deutsch (Originalton)", lang: "de" },
+    ],
+  };
+  audioController({ current: null }, () => {}).hls(hls as unknown as Hls);
+  expect(hls.audioTrack).toBe(1);
+});

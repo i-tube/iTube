@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useContext } from "react";
 import { sourceId } from "./Collections";
 import type { Video } from "./browser";
-import { progress, read, store } from "./library";
+import { Context, progress, read, store } from "./library";
 
 type Choice = {
   name: string;
@@ -17,6 +17,21 @@ export function markRead(ids: string[]) {
   );
 }
 export function useSubscriptions(items: Video[] | undefined, source: string) {
+  const { play } = useContext(Context);
+  const [expanded, expand] = useState(false);
+  const previous = useRef(read<string[]>("visitUploads", []));
+  const [series, choose] = useState("");
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    if (!items?.length) return;
+    store(
+      "visitUploads",
+      [...new Set([...items.map((v) => v.id), ...previous.current])].slice(
+        0,
+        2000,
+      ),
+    );
+  }, [items]);
   const [choices, set] = useState(() => read<Choices>("subscriptions", {}));
   const [filter, select] = useState("");
   const [alerts, show] = useState<Video[]>([]);
@@ -64,10 +79,19 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
     set(next);
     store("subscriptions", next);
   }
+  const known = new Set(previous.current);
+  const boundary = items.findIndex((v) => known.has(v.id));
+  const fresh = new Set(
+    known.size
+      ? items.slice(0, boundary < 0 ? items.length : boundary).map((v) => v.id)
+      : [],
+  );
   const filtered = items.filter((v) => {
     const c = choices[sourceId(v)];
     return (
       !filter ||
+      (filter === "catchup" && fresh.has(v.id)) ||
+      (filter === "read" && (seen.has(v.id) || !!progress(v))) ||
       (filter === "favorites"
         ? c?.favorite
         : filter === "unread"
@@ -78,6 +102,31 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
   const visible = source
     ? filtered.filter((v) => sourceId(v) === source)
     : filtered;
+  const runs = new Map<string, { v: Video; n: number }[]>();
+  for (const v of visible) {
+    const m =
+      /^(.+?)\s*[-–·:|]*\s*(?:episode|ep\.?|part|teil|folge|#|s\d+e)\s*(\d+)\b/i.exec(
+        v.title,
+      );
+    if (!m || !sourceId(v)) continue;
+    const key = sourceId(v) + " · " + m[1].trim().toLowerCase();
+    runs.set(key, [...(runs.get(key) || []), { v, n: Number(m[2]) }]);
+  }
+  const sequences = [...runs].filter(([, rows]) =>
+    rows
+      .sort((a, b) => a.n - b.n)
+      .some((r, i) => i > 0 && r.n === rows[i - 1].n + 1),
+  );
+  const unread = visible.filter((v) => !seen.has(v.id) && !progress(v));
+  function update(v: Video) {
+    if (seen.has(v.id))
+      store(
+        "seenUploads",
+        [...seen].filter((id) => id !== v.id),
+      );
+    else markRead([v.id]);
+    refresh((n) => n + 1);
+  }
   return {
     filtered,
     controls: (
@@ -96,6 +145,8 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
             <option value="">All uploads</option>
             <option value="favorites">Favorites</option>
             <option value="unread">Unread</option>
+            <option value="read">Read or watched</option>
+            <option value="catchup">Since last visit · {fresh.size}</option>
             {groups.map((g) => (
               <option key={g} value={"group:" + g}>
                 {g}
@@ -111,6 +162,43 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
             Mark {visible.length} read
           </button>
         </div>
+        <details onToggle={(e) => expand(e.currentTarget.open)}>
+          <summary>Upload inbox · {unread.length} unread</summary>
+          {expanded && (
+            <div className="lab">
+              <small>
+                Based on loaded uploads. First visit sets the catch-up point.
+                Select a channel above the feed to mark its uploads together.
+              </small>
+              {sequences.length > 0 && (
+                <select
+                  aria-label="Episode series"
+                  value={series}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  <option value="">All uploads</option>
+                  {sequences.map(([key, rows]) => (
+                    <option key={key} value={key}>
+                      {rows[0].v.by} · {key.split(" · ").slice(1).join(" · ")}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {(runs.get(series)?.map((r) => r.v) || visible).map((v) => (
+                <div className="inboxRow" key={v.id}>
+                  <button onClick={() => play(v)}>{v.title}</button>
+                  {progress(v) ? (
+                    <small>Watched</small>
+                  ) : (
+                    <button onClick={() => update(v)}>
+                      {seen.has(v.id) ? "Mark unread" : "Mark read"}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </details>
         <details>
           <summary>Organize channels</summary>
           <select
