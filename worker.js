@@ -82,6 +82,7 @@ self.addEventListener("fetch", (event) => {
 // signed media, or opaque responses (which can include error pages).
 const images = "itube-public-images";
 let writes = Promise.resolve();
+const imagesInFlight = new Map();
 async function thumbnail(request) {
   const cache = await caches.open(images).catch(() => null);
   const old = await cache?.match(request).catch(() => null);
@@ -125,7 +126,14 @@ async function thumbnail(request) {
     }
     return response;
   } catch {
-    return old || fetch(request);
+    return (
+      old ||
+      fetch(request.url, {
+        mode: "no-cors",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      })
+    );
   }
 }
 self.addEventListener("fetch", (event) => {
@@ -138,7 +146,14 @@ self.addEventListener("fetch", (event) => {
     )
   )
     return;
-  const result = thumbnail(r);
+  // Only public, credential-free CDN fetches. Keep the original body
+  // untouched until all concurrent image elements have their own stream.
+  let pending = imagesInFlight.get(r.url);
+  if (!pending) {
+    pending = thumbnail(r).finally(() => imagesInFlight.delete(r.url));
+    imagesInFlight.set(r.url, pending);
+  }
+  const result = pending.then((response) => response.clone());
   event.respondWith(result);
   event.waitUntil(
     result.then(

@@ -1,3 +1,4 @@
+import { Transfer } from "./Transfer";
 import { GripVertical, Repeat, Shuffle } from "lucide-react";
 import { NewPlaylist } from "./Playlists";
 import { isGuest } from "./guest";
@@ -66,6 +67,8 @@ function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
   );
 }
 export function Queue({
+  current,
+  receive,
   items,
   listen,
   repeat,
@@ -74,6 +77,8 @@ export function Queue({
   update,
   close,
 }: {
+  current?: Video;
+  receive: (v: Video[]) => void;
   items: Video[];
   listen: () => void;
   repeat: boolean;
@@ -101,6 +106,7 @@ export function Queue({
   return (
     <Sheet title="Queue" close={close}>
       <div className="upNext">
+        <Transfer current={current} items={items} receive={receive} />
         {undo?.after === items && (
           <button
             className="undoQueue"

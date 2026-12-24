@@ -1,6 +1,10 @@
+import { useRowMotion } from "./rowMotion";
+import { LiveGuide, useDestinations } from "./Live";
+import { Review, incomingQueue } from "./Transfer";
 import { Album, SubscriptionStudio } from "./Studio";
 import {
   DiscoverySettings,
+  Topics,
   lenses,
   signal,
   useDiscovery,
@@ -424,6 +428,10 @@ function Feed({
   const remote = !local && !searching && tab !== "You";
   const [pendingHome, stage] = useState<Page>();
   const home = tab === "Home" && !route.selection;
+  const destination = useDestinations(
+    user,
+    home && !guest && visible && (filter === "Live" || filter === "Rediscover"),
+  );
   const { rank, why } = useDiscovery(
     page,
     visible && !settings,
@@ -813,13 +821,22 @@ function Feed({
     );
   }
   if (tab === "You") return <Profile open={open} start={startList} />;
-  const sourceRows = localHistory
-    ? read<Video[]>("history", [])
-    : local
-      ? saved
-      : subs?.filtered ||
-        page?.items ||
-        (tab === "Home" ? snapshot("home") : []);
+  const sourceRows =
+    ranked && filter === "Rediscover"
+      ? guest
+        ? (page?.items || []).filter((v) =>
+            read<{ id: string }[]>("following", []).some(
+              (c) => c.id === v.channel,
+            ),
+          )
+        : destination.rows
+      : localHistory
+        ? read<Video[]>("history", [])
+        : local
+          ? saved
+          : subs?.filtered ||
+            page?.items ||
+            (tab === "Home" ? snapshot("home") : []);
   const filteredRows =
     tab === "Home" || tab === "Subscriptions"
       ? sourceRows.filter((v) => allowed(v, rulesLocal))
@@ -872,14 +889,29 @@ function Feed({
           (section === "Shorts" && v.short),
       )
     : items;
-  const list = (shelf ? items.filter((v) => !v.short) : channelItems).filter(
+  const liveRows =
+    home && filter === "Live"
+      ? [
+          ...new Map(
+            [...destination.rows, ...items]
+              .filter(
+                (v) =>
+                  !hidden.has(v.id) &&
+                  !hidden.has(v.channel) &&
+                  allowed(v, rulesLocal),
+              )
+              .map((v) => [v.id, v]),
+          ).values(),
+        ]
+      : channelItems;
+  const list = (shelf ? items.filter((v) => !v.short) : liveRows).filter(
     (v) =>
       ranked ||
       filter === "All" ||
       (filter === "Shorts"
         ? v.short
         : filter === "Live"
-          ? v.live
+          ? v.live || !!v.upcoming
           : filter === "Unwatched"
             ? !progress(v)
             : progress(v) > 0 && progress(v) < 98),
@@ -1060,6 +1092,22 @@ function Feed({
             </button>
           ))}
         </div>
+      )}
+      {ranked && filter === "For you" && (
+        <Topics key={generation} items={list} />
+      )}
+      {ranked && filter === "Rediscover" && (
+        <p className="empty">
+          {destination.loading ||
+            "Uploads from channels outside your recent viewing on this device."}
+        </p>
+      )}
+      {filter === "Live" && (
+        <LiveGuide
+          list={list}
+          subscriptions={tab === "Subscriptions" ? items : destination.rows}
+          loading={home ? destination.loading : ""}
+        />
       )}
       {home && filter === "All" && page && sectionsHome.length > 0 && (
         <HomeShelves
@@ -1304,13 +1352,21 @@ export function App({
   const [sending, send] = useState(false);
   const [route, go] = useState<Route>(begin);
   const appearance = useAppearance();
+  useRowMotion();
+  const [transfer, take] = useState(() => incomingQueue());
   const [shared, receive] = useState(incoming);
   useLayoutEffect(() => {
-    if (shared) history.replaceState(history.state, "", "/");
+    if (shared || transfer) history.replaceState(history.state, "", "/");
     return attachHistory();
   }, []);
   useLayoutEffect(() => {
     function handle() {
+      const list = incomingQueue();
+      if (list) {
+        take(list);
+        history.replaceState(history.state, "", "/");
+        return;
+      }
       const link = incoming();
       if (link) {
         history.replaceState(history.state, "", "/");
@@ -1500,6 +1556,26 @@ export function App({
   }
   const [queueOpen, showQueue] = useState(false);
   const releaseStats = settings ? releases() : [];
+  function comparison(kind: "cold" | "prepared") {
+    const rows = releaseStats.filter(
+      (r) => r[kind === "cold" ? "coldStarts" : "preparedStarts"] > 0,
+    );
+    if (rows.length < 2) return null;
+    const average = (r: (typeof rows)[number]) =>
+      kind === "cold"
+        ? r.coldMs / r.coldStarts
+        : r.preparedMs / r.preparedStarts;
+    const change = Math.round(average(rows[0]) - average(rows[1]));
+    return (
+      <p>
+        {kind === "cold" ? "Cold" : "Prepared"} · v{rows[0].version} vs v
+        {rows[1].version} ·{" "}
+        {change === 0
+          ? "unchanged"
+          : Math.abs(change) + " ms " + (change > 0 ? "slower" : "faster")}
+      </p>
+    );
+  }
   const replayRevision = useRef(0);
   const paste = usePasteVideo(
     (v, time) => {
@@ -1746,7 +1822,7 @@ export function App({
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", saveVisits);
     const back = (e: PopStateEvent) => {
-      if (location.hash.startsWith("#share=")) return;
+      if (/^#(share|queue)=/.test(location.hash)) return;
       if (e.state?.profile !== profilePrefix()) {
         const route = pop(null);
         history.replaceState({ profile: profilePrefix(), route, depth: 1 }, "");
@@ -1839,7 +1915,7 @@ export function App({
                         openChannel={(id) => open("Channel", id, "Channel")}
                       />
                     )}
-                    {upNext.length > 0 && (
+                    {(upNext.length > 0 || tab === "You") && (
                       <button
                         aria-label="Queue"
                         onClick={() => showQueue(true)}
@@ -1993,7 +2069,11 @@ export function App({
             <button
               onClick={() => {
                 receive(undefined);
-                play(shared.video, undefined, shared.time);
+                play(
+                  shared.video,
+                  undefined,
+                  shared.time ?? (shared.video.sectionEnd ? 0 : undefined),
+                );
               }}
             >
               Play shared {shared.video.short ? "Short" : "video"}
@@ -2011,8 +2091,34 @@ export function App({
           </div>
         </Sheet>
       )}
+      {transfer && (
+        <Sheet title="Receive queue" close={() => take(undefined)}>
+          <Review
+            items={transfer}
+            accept={(list, start) => {
+              take(undefined);
+              if (start) {
+                updateQueue(list.slice(1));
+                play(list[0], undefined, list[0].queueStart);
+              } else {
+                const ids = new Set(upNext.map((v) => v.id));
+                updateQueue([
+                  ...upNext,
+                  ...list.filter((v) => !ids.has(v.id) && ids.add(v.id)),
+                ]);
+                showQueue(true);
+              }
+            }}
+          />
+        </Sheet>
+      )}
       {queueOpen && (
         <Queue
+          current={video || undefined}
+          receive={(list) => {
+            showQueue(false);
+            take(list);
+          }}
           items={upNext}
           listen={() => {
             showQueue(false);
@@ -2053,6 +2159,10 @@ export function App({
       )}
       {menu && (
         <Sheet title="Video options" close={close}>
+          <div className="contextPreview">
+            <Thumbnail id={menu.id} short={menu.short} />
+            <strong>{menu.by || menu.duration || "Video"}</strong>
+          </div>
           <div className="list">
             {sourceId(menu) &&
               !rulesLocal.muted.some((c) => c.id === sourceId(menu)) && (
@@ -2366,7 +2476,10 @@ export function App({
                       defaultChecked={read("freshShorts", true)}
                       onChange={(e) => {
                         store("freshShorts", e.target.checked);
-                        if (!e.target.checked) store("recentShorts", []);
+                        if (!e.target.checked) {
+                          store("recentShorts", []);
+                          store("clipHistory", []);
+                        }
                       }}
                     />
                   </label>
@@ -2699,6 +2812,8 @@ export function App({
                         Open a video and return to the feed to see measurements.
                       </p>
                     )}
+                    {comparison("cold")}
+                    {comparison("prepared")}
                     {releaseStats.map((r) => (
                       <section key={r.version}>
                         <strong>

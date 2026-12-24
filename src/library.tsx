@@ -237,6 +237,22 @@ export function Card({
         <details className="why">
           <summary>Why this video?</summary>
           {reason}
+          <div className="labRow">
+            {(["More like this", "Less like this"] as const).map((label, i) => (
+              <button
+                key={label}
+                onClick={() => {
+                  signal(v, i ? "dismiss" : "like");
+                  notify(
+                    (i ? "Lower" : "Higher") +
+                      " priority for this creator on your next refresh",
+                  );
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </details>
       )}
       {scheduled && (
@@ -321,7 +337,37 @@ export function Sheet({
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
-    return () => dialog.close();
+    const viewport = window.visualViewport;
+    function fit() {
+      const focused =
+        dialog.contains(document.activeElement) &&
+        document.activeElement?.matches(
+          "textarea,input:not([type=range],[type=checkbox])",
+        );
+      if (
+        focused &&
+        viewport &&
+        viewport.scale === 1 &&
+        innerHeight - viewport.height > 110
+      ) {
+        dialog.style.maxHeight = Math.max(120, viewport.height - 16) + "px";
+        dialog.style.bottom =
+          Math.max(0, innerHeight - viewport.height - viewport.offsetTop) +
+          "px";
+      } else {
+        dialog.style.removeProperty("max-height");
+        dialog.style.removeProperty("bottom");
+      }
+    }
+    viewport?.addEventListener("resize", fit);
+    dialog.addEventListener("focusin", fit);
+    dialog.addEventListener("focusout", fit);
+    return () => {
+      viewport?.removeEventListener("resize", fit);
+      dialog.removeEventListener("focusin", fit);
+      dialog.removeEventListener("focusout", fit);
+      dialog.close();
+    };
   }, []);
   return (
     <dialog

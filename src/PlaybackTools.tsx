@@ -9,6 +9,7 @@ export function usePlaybackTools(
   live: boolean,
   chapters: Chapter[],
   retry: number,
+  videoId: string,
 ) {
   const [loop, set] = useState<Range>();
   const channel = useRef(by);
@@ -120,6 +121,10 @@ export function usePlaybackTools(
     skipped,
     undo,
     repeatEnd,
+    range: (a: number, b: number) => {
+      set({ a, b });
+      current().currentTime = a;
+    },
     controls: (
       <div className="loopRange">
         {loop && (
@@ -155,6 +160,31 @@ export function usePlaybackTools(
                 Set end B
               </button>
             )
+          )}
+          {loop?.b && (
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(
+                    location.origin +
+                      "/#share=" +
+                      encodeURIComponent(
+                        "https://youtu.be/" +
+                          videoId +
+                          "?t=" +
+                          Math.floor(loop.a) +
+                          "&end=" +
+                          Math.ceil(loop.b!),
+                      ),
+                  );
+                  warn("Section link copied");
+                } catch {
+                  warn("Clipboard unavailable");
+                }
+              }}
+            >
+              Copy section link
+            </button>
           )}
           {!!chapters.length && (
             <button onClick={repeatChapter}>Repeat chapter</button>

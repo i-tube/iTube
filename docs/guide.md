@@ -1,5 +1,37 @@
 # Using iTube
 
+## What's new in 1.31
+
+### Send playback to another device
+
+1. Open **Playback settings → Queue → Transfer between devices**. Choose the current position or the entire queue, which includes the playing video first.
+2. Scan the QR with a camera, or copy the link. To open it inside an installed iTube app, go to **You → Queue → Transfer between devices** and paste the link or choose a QR photo. A system camera may open a browser tab. Photos are decoded on the device.
+3. Review the incoming queue. Play and replace, or append missing entries. For the first video you can choose a conflicting local position. When a regular video's YouTube progress differs from local progress by over 30 seconds, look below the player to switch to YouTube's position.
+
+Both devices must use the same site. The URL fragment includes video IDs, clip types and start times. Treat the link and image as private. No account or media URL is transferred. Use the link for long queues. Browsers and messaging apps may limit very long URLs. Incoming items without cached metadata show IDs until playback resolves them.
+
+### Protect a backup
+
+Open **Settings → Privacy and storage → Encrypted backup & WebDAV**. Choose a unique passphrase of at least 12 characters. Export the encrypted file and keep the passphrase separately. Open it on the target profile to review the same groups as a plain backup. Confirming replaces included groups. The separate **Export backup** button still produces readable JSON. Sign-in, learned interests, transcripts, playback positions and recent Shorts are excluded.
+
+[Optional WebDAV](install.md#optional-webdav-backups) exchanges encrypted snapshots on demand. Download and review before replacing an existing remote file. Concurrent changes stop an upload if the server supports conditional requests. There is no background job or automatic merging.
+
+### Discover and organize
+
+- **For you** can group recommendations under recurring words from titles you watch or like. Expand **Why this video?** to raise or lower the creator's priority locally. Under **Learned interests & repetition**, forget a topic or creator, adjust the creator target per six cards and hide ignored videos after repeated appearances. These controls affect ranked views. **Rediscover** checks recent subscription uploads outside the learned creators. Guests see followed channels from the loaded feed.
+- **You → Shorts library** separates favorites and the last 100 played clips. Turning off **Prefer new Shorts** clears and disables local clip history. During a Short, open the gear to favorite it, find related regular videos when available, or choose a break reminder and daily limit. The limit pauses playback locally and can be changed at any time. Counts are approximate and use the device's calendar day.
+- Tap **Live** on Home to include the first page of subscription uploads and see upcoming broadcasts. Tap a countdown to export a calendar reminder. Open the time behind the live edge for 30-second, one-minute or five-minute jumps within the DVR window. The displayed distance is relative to the latest playable point in the stream. **Chat replay** follows the video clock when YouTube provides replay data. Live and replay chat are read-only.
+
+### Navigate a long video
+
+Open **Show transcript → Passages & transcript library**. Index selected transcripts locally for **You → Transcripts** search. Up to 12 videos and 2,500 available lines per video fit within a shared storage limit. Choose a start, tap another line, then save or loop the passage. Moments can be grouped by collection name. When there are no chapters, suggestions use pauses and time intervals with opening words as labels. They last for this player session.
+
+In playback settings, set A and B to repeat a range and copy a section link. The recipient's playback pauses once at the end. Use **Chapter preferences** for chapter-specific speeds or to skip to the next chapter. Skipping the final chapter is unavailable.
+
+### Touch and accessibility
+
+Hold a card for its preview and menu. Swipe a feed or history card left for options or right for save controls. Swipe a queue row left to remove or right to move up. In the editable playlist order view, swipe left to move down or right to move up. These playlist changes affect YouTube. Buttons remain available. **Appearance and gestures → Reduce transparency** makes navigation and sheets opaque. Reduced motion follows the device preference.
+
 ## Personalize Home
 
 Turn on **Settings → Feed and previews → Local recommendations** to get four extra views of the regular videos YouTube sends. **All** keeps your existing Home layout. **For you** uses recent watch time, quick exits, ratings and dismissals. Try **Something new** for unseen videos outside recent creators, **Quick watch** for up to ten minutes or **Long-form** for at least twenty. Move **Discovery** toward new creators or familiar channels. Expand the explanation below a card to see what influenced its position.

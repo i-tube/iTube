@@ -34,6 +34,9 @@ export function fromSharedText(input: string | null) {
           Number(match[2] || 0) * 60 +
           Number(match[3] || 0)
         : 0;
+      const end = Number(params.get("end"));
+      if (Number.isFinite(end) && end > time && end <= 604800)
+        video.sectionEnd = end;
       return { video, time: time > 0 && time <= 604800 ? time : undefined };
     }
   }
@@ -41,17 +44,19 @@ export function fromSharedText(input: string | null) {
 const defaults = {
   theme: "light dark",
   compact: false,
+  solid: false,
   historyFirst: false,
   hold: 2,
 };
 export function useAppearance() {
   const [prefs, set] = useState(() => read("appearance", defaults));
   useLayoutEffect(() => {
+    document.documentElement.classList.toggle("solidUI", !!prefs.solid);
     document.documentElement.style.colorScheme = prefs.theme;
     document.documentElement.classList.toggle("denseFeed", prefs.compact);
     return () => {
       document.documentElement.style.colorScheme = "";
-      document.documentElement.classList.remove("denseFeed");
+      document.documentElement.classList.remove("denseFeed", "solidUI");
     };
   }, [prefs]);
   function change(p: Partial<typeof defaults>) {
@@ -83,6 +88,15 @@ export function useAppearance() {
               role="switch"
               checked={prefs.compact}
               onChange={(e) => change({ compact: e.target.checked })}
+            />
+          </label>
+          <label className="row">
+            Reduce transparency
+            <input
+              type="checkbox"
+              role="switch"
+              checked={!!prefs.solid}
+              onChange={(e) => change({ solid: e.target.checked })}
             />
           </label>
           <label className="row">

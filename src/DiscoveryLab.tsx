@@ -1,16 +1,28 @@
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import type { Video, Page } from "./browser";
-import { read, store } from "./library";
+import { read, store, Context } from "./library";
 
-export const lenses = ["For you", "Something new", "Long-form", "Quick watch"];
+export const lenses = [
+  "For you",
+  "Rediscover",
+  "Something new",
+  "Long-form",
+  "Quick watch",
+];
 type History = {
   id: string;
   channel: string;
+  name?: string;
+  topics?: string[];
   seconds: number;
   vote: number;
   skip: boolean;
 };
-type Model = { events: History[]; seen: string[] };
+type Model = {
+  ignored?: Record<string, number>;
+  events: History[];
+  seen: string[];
+};
 const model = () => read<Model>("discoveryModel", { events: [], seen: [] });
 const channel = (v: Video) => v.channel || v.by.trim().toLowerCase();
 export const lengthOf = (v: Video) =>
@@ -36,6 +48,8 @@ export function signal(
     item.skip = false;
   } else if (action === "skip") item.skip = true;
   else item.vote = action === "like" ? 1 : action === "clear" ? 0 : -1;
+  item.name = v.by;
+  item.topics = topics(v);
   if (channel(v)) item.channel = channel(v);
   data.events = [item, ...data.events.filter((x) => x.id !== v.id)].slice(
     0,
@@ -99,21 +113,30 @@ export function useDiscovery(
           : "Lower priority after skips or dismissals.";
     return reason + (seen.has(v.id) ? " Shown before." : "");
   }
+  const counted = useMemo(() => new Set<string>(), [generation, active]);
   const rank = (items: Video[]) => {
     if (!enabled) return items;
 
+    const ignored = read<number>("ignoreCount", 3),
+      limit = read<number>("creatorLimit", 2);
+    const watched = new Set(data.events.map((x) => x.id));
     const candidates = items.filter(
       (v) =>
         !v.short &&
         !v.live &&
         !v.upcoming &&
-        (lens === "Something new"
-          ? !weights.has(channel(v)) && !seen.has(v.id)
-          : lens === "Long-form"
-            ? lengthOf(v) >= 1200
-            : lens === "Quick watch"
-              ? lengthOf(v) > 0 && lengthOf(v) <= 600
-              : true),
+        (!ignored ||
+          watched.has(v.id) ||
+          (data.ignored?.[v.id] || 0) < ignored) &&
+        (lens === "Rediscover"
+          ? !weights.has(channel(v)) && !v.progress
+          : lens === "Something new"
+            ? !weights.has(channel(v)) && !seen.has(v.id)
+            : lens === "Long-form"
+              ? lengthOf(v) >= 1200
+              : lens === "Quick watch"
+                ? lengthOf(v) > 0 && lengthOf(v) <= 600
+                : true),
     );
     const batch = new Map<string, number>();
     if (page?.recommendationBreaks) {
@@ -124,7 +147,7 @@ export function useDiscovery(
         batch.set(v.id, group);
       });
     }
-    return candidates
+    const sorted = candidates
       .map((v, i) => {
         const score = weights.get(channel(v));
         const affinity =
@@ -139,6 +162,29 @@ export function useDiscovery(
       })
       .sort((a, b) => a.group - b.group || b.value - a.value)
       .map((x) => x.v);
+    if (!limit) return sorted;
+    const result: Video[] = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const creator = channel(sorted[i]);
+      if (
+        creator &&
+        result.slice(-5).filter((c) => channel(c) === creator).length >= limit
+      ) {
+        const j = sorted
+          .slice(i + 1, i + 9)
+          .findIndex(
+            (c) =>
+              batch.get(c.id) === batch.get(sorted[i].id) &&
+              result.slice(-5).filter((p) => channel(c) === channel(p)).length <
+                limit,
+          );
+        if (j >= 0) {
+          result.push(sorted.splice(i + 1 + j, 1)[0]);
+          i--;
+        } else result.push(sorted[i]);
+      } else result.push(sorted[i]);
+    }
+    return result;
   };
   useEffect(() => {
     if (!enabled || !visible || !page) return;
@@ -148,11 +194,20 @@ export function useDiscovery(
         for (const e of entries)
           if (e.intersectionRatio >= 0.5) {
             const id = (e.target as HTMLElement).dataset.preview;
-            if (id) seen.add(id);
+            if (id && !counted.has(id)) {
+              seen.add(id);
+              counted.add(id);
+            }
           }
         if (seen.size && read("localRank", false)) {
           const latest = model();
           latest.seen = [...new Set([...seen, ...latest.seen])].slice(0, 400);
+          latest.ignored = Object.fromEntries(
+            latest.seen.map((id) => [
+              id,
+              Math.min(10, (latest.ignored?.[id] || 0) + Number(seen.has(id))),
+            ]),
+          );
           store("discoveryModel", latest);
           seen.clear();
         }
@@ -198,6 +253,7 @@ export function DiscoverySettings({
       </small>
       {enabled && (
         <>
+          <Interests />
           <label className="discoveryScale">
             Discovery · {balance}%
             <input
@@ -230,5 +286,116 @@ export function DiscoverySettings({
         Reset local recommendations
       </button>
     </section>
+  );
+}
+const common = new Set(
+  "about after before that this these where video shorts youtube from your with what have into when their they could would should über oder eine einer sich sind wird nicht einem durch meine".split(
+    " ",
+  ),
+);
+function topics(v: Video) {
+  return [...new Set(v.title.toLowerCase().match(/[\p{L}]{4,}/gu))]
+    .filter((t) => !common.has(t))
+    .slice(0, 8);
+}
+function interests(data: Model) {
+  const counts = new Map<string, number>();
+  for (const e of data.events)
+    if ((e.seconds >= 30 || e.vote > 0) && e.vote >= 0)
+      for (const t of e.topics || []) counts.set(t, (counts.get(t) || 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]);
+}
+function Interests() {
+  const [data, set] = useState(model);
+  function reset(key: string, topic = false) {
+    const next = model();
+    next.events = topic
+      ? next.events.map((e) => ({
+          ...e,
+          topics: e.topics?.filter((t) => t !== key),
+        }))
+      : next.events.filter((e) => e.channel !== key);
+    store("discoveryModel", next);
+    set(next);
+  }
+  return (
+    <details className="lab">
+      <summary>Learned interests & repetition</summary>
+      <label>
+        Creator target per six cards
+        <select
+          defaultValue={read("creatorLimit", 2)}
+          onChange={(e) => store("creatorLimit", +e.target.value)}
+        >
+          {[0, 1, 2, 3].map((n) => (
+            <option key={n} value={n}>
+              {n || "Unlimited"}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Hide ignored videos after
+        <select
+          defaultValue={read("ignoreCount", 3)}
+          onChange={(e) => store("ignoreCount", +e.target.value)}
+        >
+          {[0, 2, 3, 5].map((n) => (
+            <option key={n} value={n}>
+              {n ? n + " appearances" : "Never"}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p>
+        Changes apply on the next Home refresh. Reset individual topics or
+        creators below.
+      </p>
+      {interests(data).map(([t, n]) => (
+        <button key={t} onClick={() => reset(t, true)}>
+          Forget topic · {t} ({n})
+        </button>
+      ))}
+      {[...scores(data).keys()].map((c) => (
+        <button key={c} onClick={() => reset(c)}>
+          Forget creator · {data.events.find((e) => e.channel === c)?.name || c}
+        </button>
+      ))}
+    </details>
+  );
+}
+export function Topics({ items }: { items: Video[] }) {
+  const { play } = useContext(Context);
+  const [interested] = useState(() => interests(model()));
+  const shelves = new Map<string, Video[]>();
+  for (const video of items)
+    for (const word of topics(video)) {
+      if (!shelves.has(word)) shelves.set(word, []);
+      shelves.get(word)!.push(video);
+    }
+  const sets = interested
+    .filter(([word]) => (shelves.get(word)?.length ?? 0) >= 2)
+    .slice(0, 3)
+    .map(([t]) => ({ t, items: shelves.get(t)! }));
+  return (
+    <>
+      {sets.map(({ t, items }) => (
+        <section className="topicShelf" key={t}>
+          <h3>More about {t}</h3>
+          <div>
+            {items.slice(0, 8).map((v) => (
+              <button key={v.id} onClick={() => play(v)}>
+                <img
+                  alt=""
+                  loading="lazy"
+                  src={"https://i.ytimg.com/vi/" + v.id + "/mqdefault.jpg"}
+                />
+                {v.title}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+    </>
   );
 }

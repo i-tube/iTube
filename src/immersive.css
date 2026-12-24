@@ -1,0 +1,235 @@
+.lab,
+.topicShelf {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px;
+  background: var(--soft);
+  border-radius: 20px;
+  margin-block: 10px;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--fg, inherit);
+}
+details.lab:not([open]) {
+  display: block;
+}
+details.lab[open] > summary {
+  margin-bottom: 10px;
+}
+.lab summary,
+.topicShelf h3 {
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 650;
+}
+.lab :is(h2, h3, p),
+.topicShelf h3 {
+  margin: 0;
+}
+.lab :is(p, small) {
+  font-size: 14px;
+  color: var(--dim);
+}
+.lab fieldset,
+.lab form {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.lab :is(input:not([type="checkbox"]), select, button),
+.labRow button {
+  max-width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 14px;
+  min-height: 44px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-size: 16px;
+  color: inherit;
+  line-height: 1.3;
+}
+.lab input:not([type="checkbox"]) {
+  width: 100%;
+  display: block;
+}
+.lab label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 6px;
+}
+.lab button[aria-pressed="true"] {
+  background: var(--red);
+  color: white;
+}
+.lab canvas {
+  width: min(100%, 360px);
+  margin: auto;
+  height: auto;
+  display: block;
+}
+.labRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.lab .miniRow,
+.contextPreview {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  width: 100%;
+  font-size: 15px;
+  font-weight: 550;
+  overflow: hidden;
+}
+:is(.miniRow, .contextPreview) img {
+  width: 92px;
+  height: 60px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.contextPreview {
+  padding: 10px 16px;
+}
+.contextPreview strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.topicShelf {
+  grid-column: 1/-1;
+}
+.topicShelf > div {
+  display: flex;
+  overflow-x: auto;
+  gap: 12px;
+  scroll-snap-type: x proximity;
+}
+.topicShelf button {
+  scroll-snap-align: start;
+  flex: 0 0 min(48vw, 216px);
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 600;
+  text-align: left;
+}
+.topicShelf img {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+  aspect-ratio: 16/9;
+  margin-bottom: 8px;
+}
+.clipPause {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  top: 30%;
+  left: 10%;
+  width: 80%;
+  background: #151519dd;
+  color: white;
+  border-radius: 22px;
+  text-align: center;
+  padding: 16px;
+  font-weight: 600;
+}
+.liveTimeline .dvrOffsets summary {
+  cursor: pointer;
+  white-space: nowrap;
+  list-style: none;
+  padding-block: 10px;
+}
+.dvrOffsets > div {
+  position: absolute;
+  left: 8px;
+  bottom: 100%;
+  padding: 5px 10px;
+  border-radius: 18px;
+  background: #121214ee;
+  display: flex;
+  gap: 12px;
+}
+.dvrOffsets button {
+  min-height: 44px;
+}
+.watch.reel .scrub {
+  max-width: min(42vw, 170px);
+}
+.sheet:has(.transcript) > .lab {
+  max-height: 34dvh;
+  overflow: auto;
+  margin: 0 0 8px;
+  flex: none;
+}
+.sheet :is(input, textarea, select) {
+  scroll-margin-block: 55px;
+}
+.sheet:focus-within {
+  scroll-padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+@media (max-width: 767px) {
+  .sheet :is(input:not([type="checkbox"]), textarea, select) {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lab[open] > :not(summary),
+  .topicShelf,
+  .contextPreview,
+  .lab .miniRow {
+    animation: labReveal 0.2s ease-out;
+  }
+  @keyframes labReveal {
+    from {
+      opacity: 0.35;
+      transform: translateY(6px);
+    }
+  }
+  :is(.queueItem, .moveItem, article):not([data-swiping]) {
+    transition: translate 0.18s ease-out;
+  }
+}
+[data-swiping] {
+  opacity: 0.85;
+}
+:is(.card, .clipOpen) img {
+  -webkit-touch-callout: none;
+}
+:focus-visible {
+  outline-offset: 2px;
+}
+html.solidUI :is(.navAnchor nav, .top, .sheet, .chips) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: light-dark(#fafafa, #101012) !important;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :is(.navAnchor nav, .top, .sheet, .chips) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: light-dark(#fafafa, #101012) !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0s !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

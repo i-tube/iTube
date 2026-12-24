@@ -18,6 +18,7 @@ export type Video = {
   live?: boolean;
   upcoming?: number;
   short?: boolean;
+  sectionEnd?: number;
   queueStart?: number;
 };
 export type Client = Innertube;
@@ -74,7 +75,7 @@ export async function connect(guest = false) {
         guest &&
         (headers.authorization ||
           (/\/youtubei\/v1\//.test(url.pathname) &&
-            !/^\/youtubei\/v1\/(browse|search|player|next|get_transcript|reel\/reel_watch_sequence|live_chat\/get_live_chat)$/.test(
+            !/^\/youtubei\/v1\/(browse|search|player|next|get_transcript|reel\/reel_watch_sequence|live_chat\/get_live_chat(?:_replay)?)$/.test(
               url.pathname,
             )) ||
           url.pathname.startsWith("/api/stats/") ||
@@ -743,6 +744,8 @@ export async function watch(yt: Client, id: string) {
       .join(" · "),
     description,
     chapters: chapters(data, id, description),
+    replay: field(data, "liveChatRenderer")?.continuations?.[0]
+      ?.liveChatReplayContinuationData?.continuation as string | undefined,
     heat: heatmap(data),
     comment: label(entry?.contentText),
     commentAvatar: avatar(entry?.authorThumbnail),

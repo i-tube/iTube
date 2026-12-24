@@ -1,3 +1,4 @@
+import { Vault } from "./Vault";
 import { useRef, useState } from "react";
 import { z } from "zod";
 import { defaults } from "./sponsor";
@@ -34,6 +35,11 @@ const captions = z.object({
 const settings = z
   .strictObject({
     saved: z.array(video),
+    clipFavorites: z.array(video),
+    creatorLimit: z.literal([0, 1, 2, 3]),
+    ignoreCount: z.literal([0, 2, 3, 5]),
+    clipLimit: n.max(90),
+    clipBreak: n.max(90),
     folders: z.array(
       z.object({ id: text, parent: text, name: text, items: z.array(video) }),
     ),
@@ -62,7 +68,13 @@ const settings = z
         mode,
       ),
     ),
-    moments: z.array(z.object({ video, time: n, note: text })),
+    chapterRules: z.record(
+      z.string().regex(/^[\w-]{11}:\d+(?:\.\d+)?$/),
+      z.literal([0, 0.75, 1, 1.25, 1.5, 1.75, 2]),
+    ),
+    moments: z.array(
+      z.object({ video, time: n, note: text, collection: text.optional() }),
+    ),
     viewing: z
       .array(
         z.object({
@@ -111,6 +123,7 @@ const settings = z
       theme: z.enum(["light dark", "dark", "light"]),
       compact: flag,
       historyFirst: flag,
+      solid: flag.optional(),
       hold: z.literal([0, 1.5, 2, 2.5]),
     }),
     skip: mode,
@@ -157,7 +170,7 @@ const max = 5 * 1024 * 1024;
 function raw(k: string) {
   return k.startsWith("quality:");
 }
-function download() {
+function snapshot() {
   const data: Record<string, unknown> = {};
   for (const k of Object.keys(settings.shape)) {
     const v = localStorage.getItem(profileKey(k));
@@ -169,6 +182,10 @@ function download() {
     { type: "application/json" },
   );
   if (blob.size > max) throw Error();
+  return blob;
+}
+function download() {
+  const blob = snapshot();
   const a = document.createElement("a");
   a.download = "itube-" + new Date().toISOString().slice(0, 10) + ".json";
   a.href = URL.createObjectURL(blob);
@@ -213,6 +230,7 @@ export default function Backup() {
   return (
     <>
       <h3>Local backup</h3>
+      <Vault snapshot={snapshot} receive={select} />
       <section>
         <p>
           Save this profile’s preferences, bookmarks, moments, filters and

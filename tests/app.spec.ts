@@ -8161,7 +8161,7 @@ test.describe("release 128", () => {
     expect(JSON.parse(raw).data.saved).toEqual([v]);
     await page.evaluate((p) => localStorage.removeItem(p + "moments"), p);
     const upload = (s: string) =>
-      page.locator("input[type=file]").setInputFiles({
+      page.getByLabel("Restore backup").setInputFiles({
         name: "backup.json",
         mimeType: "application/json",
         buffer: Buffer.from(s),
@@ -8981,4 +8981,455 @@ test.describe("release 130", () => {
       ).toBeLessThanOrEqual(width);
     });
   }
+});
+
+test.describe("release 131", () => {
+  const prefix = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  const btn = (p: Page, name: string) =>
+    p.getByRole("button", { name, exact: true });
+  const home = (page: Page) => fixture(page, "Off", false, "", false);
+  const close = (page: Page) => btn(page, "Close").click();
+  test("encrypted backup authenticates content before showing the restore preview", async ({
+    page,
+  }) => {
+    await home(page);
+    await btn(page, "Settings").click();
+    await page.getByText("Privacy and storage", { exact: true }).click();
+    await page.getByText("Encrypted backup & WebDAV").click();
+    const key = page.getByLabel("Backup passphrase");
+    await key.fill("sample test passphrase");
+    const file = page.waitForEvent("download");
+    await btn(page, "Export encrypted file").click();
+    const chunks: Buffer[] = [];
+    for await (const chunk of await (await file).createReadStream())
+      chunks.push(chunk);
+    const buffer = Buffer.concat(chunks);
+    expect(buffer.toString()).not.toContain("iTube-1");
+    const input = page.getByLabel("Open encrypted file");
+    const upload = () =>
+      input.setInputFiles({
+        name: "file.bin",
+        mimeType: "application/octet-stream",
+        buffer,
+      });
+    buffer[buffer.length - 1] ^= 1;
+    await upload();
+    await expect(page.getByText(/Couldn’t open or save/)).toBeVisible();
+    await expect(btn(page, "Replace and reload")).toHaveCount(0);
+    buffer[buffer.length - 1] ^= 1;
+    await upload();
+    await expect(btn(page, "Replace and reload")).toBeVisible();
+  });
+  test("QR photo round trips current position, detects conflict and rejects foreign links", async ({
+    page,
+  }) => {
+    const { tick } = await fixture(page, "Off");
+    await tick(64);
+    await btn(page, "Playback settings").click();
+    await btn(page, "Queue").click();
+    await page.getByText("Transfer between devices").click();
+    await btn(page, "Send current position").click();
+    const link = page.getByRole("dialog").locator("input[readonly]");
+    await expect(link).toHaveValue(/#queue=vabcdefghijk:64$/);
+    await page
+      .getByPlaceholder("Paste transfer link")
+      .fill("https://example.com/#queue=vabcdefghijk:69");
+    await btn(page, "Review transfer").click();
+    await expect(page.getByText(/Choose a queue/)).toBeVisible();
+    await page.evaluate(
+      (p) =>
+        localStorage.setItem(
+          p + "pos:abcdefghijk",
+          JSON.stringify({ time: 24, length: 200 }),
+        ),
+      prefix,
+    );
+    const canvas = page.locator("canvas[aria-label='Queue QR code']");
+    await expect(canvas).toHaveAttribute("width", "800");
+    const png = await canvas.evaluate(
+      (el: HTMLCanvasElement) => el.toDataURL().split(",")[1],
+    );
+    await page.getByLabel("Read QR photo").setInputFiles({
+      name: "qr.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(png, "base64"),
+    });
+    await expect(page.getByText(/Use this device’s position/)).toBeVisible();
+    await btn(page, "Play and replace queue").click();
+    await expect(page.locator(".watch video")).toHaveAttribute(
+      "data-stream",
+      /googlevideo/,
+    );
+    await page.locator(".watch video").dispatchEvent("loadedmetadata");
+    await expect(page.locator(".watch video")).toHaveJSProperty(
+      "currentTime",
+      64,
+    );
+  });
+  test("indexed transcript survives closing the player and seeks across videos", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    await page.locator(".watch video").evaluate((v: HTMLVideoElement) => {
+      const en = v.addTextTrack("captions", "English", "en");
+      en.mode = "showing";
+      en.addCue(new VTTCue(0, 20, "Beginning"));
+      en.addCue(new VTTCue(21, 40, "Cliff geology"));
+      v.dispatchEvent(new Event("loadedmetadata"));
+    });
+    await btn(page, "Playback settings").click();
+    await btn(page, "Show transcript").click();
+    await page.getByText("Passages & transcript library").click();
+    await btn(page, "Index transcript").click();
+    await expect(page.getByText(/Indexed on this device/)).toBeVisible();
+    await close(page);
+    await btn(page, "Minimize").click();
+    await btn(page, "Close player").click();
+    await btn(page, "You").click();
+    await btn(page, "Transcripts").click();
+    await page.getByPlaceholder("Search indexed transcripts").fill("geology");
+    await page.getByText(/Cliff geology/).click();
+    const media = page.locator(".watch video");
+    await expect(media).toHaveAttribute("data-stream", /googlevideo/);
+    await media.dispatchEvent("loadedmetadata");
+    await expect(media).toHaveJSProperty("currentTime", 21);
+  });
+  test("shared range stops once at the section end", async ({ page }) => {
+    await home(page);
+    await page.evaluate(() => {
+      location.hash =
+        "share=" +
+        encodeURIComponent("https://youtu.be/abcdefghijk?t=20&end=50");
+    });
+    await btn(page, "Play shared video").click();
+    const media = page.locator(".watch video");
+    await expect(media).toHaveAttribute("data-stream", /googlevideo/);
+    await media.evaluate((v: HTMLVideoElement) => {
+      v.dispatchEvent(new Event("loadedmetadata"));
+      v.pause = () => (v.dataset.stopped = String(v.currentTime));
+      v.currentTime = 50;
+      v.dispatchEvent(new Event("timeupdate"));
+      v.currentTime = 70;
+      v.dispatchEvent(new Event("timeupdate"));
+    });
+    await expect(media).toHaveAttribute("data-stopped", "50");
+  });
+  test("clip favorites and reminder settings persist separately from history", async ({
+    page,
+  }) => {
+    await home(page);
+    await page.route("**/relay", (route) =>
+      route.request().postDataJSON().url.includes("/reel_watch_sequence")
+        ? route.fulfill({
+            json: {
+              entries: ["abcdefghijk", "12345678901"].map((videoId) => ({
+                command: { reelWatchEndpoint: { videoId } },
+              })),
+            },
+          })
+        : route.fallback(),
+    );
+    await btn(page, "Watch Shorts").click();
+    await expect(page.locator(".reel video")).toHaveAttribute(
+      "data-stream",
+      /googlevideo/,
+    );
+    await btn(page, "Playback settings").click();
+    await page.getByText("Favorites & related videos").click();
+    await btn(page, "Favorite Short").click();
+    await page.getByLabel("Break reminder").selectOption("5");
+    await close(page);
+    await btn(page, "Back to feed").click();
+    await btn(page, "You").click();
+    await btn(page, "Shorts library").click();
+    await btn(page, "Favorites").click();
+    await expect(page.locator(".miniRow")).toHaveCount(1);
+    expect(
+      await page.evaluate((p) => localStorage.getItem(p + "clipBreak"), prefix),
+    ).toBe("5");
+  });
+  test("live destination fetches subscriptions only on demand and shows upcoming streams", async ({
+    page,
+  }) => {
+    await home(page);
+    await page.route("**/relay", (r) => {
+      const { url, body } = r.request().postDataJSON();
+      if (
+        url.includes("/browse") &&
+        JSON.parse(body).browseId === "FEsubscriptions"
+      )
+        return r.fulfill({
+          json: {
+            contents: [
+              {
+                videoRenderer: {
+                  title: { simpleText: "Countdown" },
+                  videoId: "12345678900",
+                  upcomingEventData: {
+                    startTime: String(Math.floor(Date.now() / 1000) + 3600),
+                  },
+                },
+              },
+            ],
+          },
+        });
+      return r.fallback();
+    });
+    await btn(page, "Live").click();
+    await expect(page.getByText("Starting soon")).toBeVisible();
+    await expect(page.getByText(/Countdown · .*Add to calendar/)).toBeVisible();
+  });
+  test("ignored recommendations stay hidden only in ranked views", async ({
+    page,
+  }) => {
+    await page.addInitScript((p) => {
+      localStorage.setItem(p + "localRank", "true");
+      localStorage.setItem(
+        p + "discoveryModel",
+        JSON.stringify({
+          events: [],
+          seen: ["abcdefghijk"],
+          ignored: { abcdefghijk: 3 },
+        }),
+      );
+    }, prefix);
+    await home(page);
+    await btn(page, "For you").click();
+    await expect(page.locator("article")).toHaveCount(1);
+    await expect(page.locator("article")).toContainText("Lake");
+    await btn(page, "All").click();
+    await expect(page.locator("article")).toHaveCount(2);
+  });
+  test("left sweep opens context preview without starting playback", async ({
+    page,
+  }) => {
+    await home(page);
+    await page
+      .locator(".card")
+      .first()
+      .evaluate((el) => {
+        for (const [type, clientX] of [
+          ["touchstart", 250],
+          ["touchmove", 105],
+          ["touchend", 100],
+        ] as const) {
+          const e = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(e, "touches", {
+            value: [{ clientX, clientY: 180 }],
+          });
+          el.dispatchEvent(e);
+        }
+      });
+    await expect(page.locator(".contextPreview")).toBeVisible();
+    await expect(page.locator(".watch")).toHaveCount(0);
+  });
+});
+
+test.describe("release 131 · reliability", () => {
+  test("replay only exposes messages up to the playback clock", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    let calls = 0;
+    await page.route("**/relay", (r) => {
+      const { url } = r.request().postDataJSON();
+      if (url.includes("/next"))
+        return r.fulfill({
+          json: {
+            liveChatRenderer: {
+              continuations: [
+                {
+                  liveChatReplayContinuationData: {
+                    continuation: "test-replay",
+                  },
+                },
+              ],
+            },
+          },
+        });
+      if (!url.includes("/get_live_chat_replay")) return r.fallback();
+      calls++;
+      return r.fulfill({
+        json: {
+          continuationContents: {
+            liveChatContinuation: {
+              actions: [0, 20].map((t) => ({
+                replayChatItemAction: {
+                  videoOffsetTimeMsec: String(t * 1000),
+                  actions: [
+                    {
+                      addChatItemAction: {
+                        item: {
+                          liveChatTextMessageRenderer: {
+                            id: "msg" + t,
+                            message: { runs: [{ text: "replay-" + t }] },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              })),
+            },
+          },
+        },
+      });
+    });
+    await page.getByText("Ocean sunset").click();
+    const chat = page.getByText("Chat replay", { exact: true });
+    await expect(chat).toBeVisible();
+    expect(calls).toBe(0);
+    await chat.click();
+    await expect(page.getByText(/replay-0/)).toBeVisible();
+    await expect(page.getByText(/replay-20/)).toHaveCount(0);
+    await page
+      .locator(".watch video")
+      .evaluate((v: HTMLVideoElement) => (v.currentTime = 21));
+    await expect(page.getByText(/replay-20/)).toBeVisible();
+  });
+  test("extended playback and minimization keep one active picture and bounded history", async ({
+    page,
+  }) => {
+    test.setTimeout(60000);
+    await fixture(page, "Off", false, "", false);
+    for (let i = 0; i < 14; i++) {
+      await page
+        .locator("article .card")
+        .nth(i % 2)
+        .dispatchEvent("click");
+      const media = page.locator(".watch video");
+      await expect(media).toHaveAttribute("data-stream", /googlevideo/);
+      await media.evaluate((el: HTMLVideoElement) => {
+        for (let i = 1; i <= 180; i++) {
+          el.currentTime = i;
+          el.dispatchEvent(new Event("timeupdate"));
+        }
+      });
+      await page.getByLabel("Minimize").dispatchEvent("click");
+      await expect(page.locator(".mini video")).toHaveCount(1);
+      await expect(page.locator(".mini .dock")).toBeInViewport();
+      await page.getByLabel("Close player").dispatchEvent("click");
+      await expect(
+        page.locator(".mini,.watch,video,audio,.swipePreview,.backPreview"),
+      ).toHaveCount(0);
+    }
+    expect(
+      await page.evaluate(
+        () =>
+          Object.keys(localStorage).filter((k) => k.includes(":pos:")).length,
+      ),
+    ).toBeLessThanOrEqual(2);
+  });
+  for (const [width, height] of [
+    [390, 844],
+    [820, 1180],
+    [1366, 850],
+  ]) {
+    test(
+      "visual regression of settings and navigation " + width,
+      async ({ page, browserName }) => {
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({
+          colorScheme: "dark",
+          reducedMotion: "reduce",
+        });
+        await fixture(page, "Off", false, "", false);
+        await page.getByLabel("Settings", { exact: true }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        expect(
+          await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        await expect(dialog.locator("[data-page]")).toHaveCount(7);
+        // Isolate the sheet and navigation from asynchronous thumbnail loads.
+        await page.addStyleTag({
+          content:
+            "main .grid{visibility:hidden} dialog::backdrop{transition:none!important}",
+        });
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+          await new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r)),
+          );
+        });
+        const screenshot = await page.screenshot({ animations: "disabled" });
+        // A low-resolution luminance baseline tolerates platform font hinting.
+        const sharp = (await import("sharp")).default;
+        const pixels = await sharp(screenshot)
+          .resize(20, 32, { fit: "fill" })
+          .grayscale()
+          .raw()
+          .toBuffer();
+        const fs = await import("node:fs"),
+          path = "tests/layout/" + browserName + "-" + width + ".png";
+        if (process.env.ITUBE_VISUAL_BASELINES === "write") {
+          await sharp(screenshot)
+            .resize(20, 32, { fit: "fill" })
+            .grayscale()
+            .png()
+            .toFile(path);
+          fs.writeFileSync(test.info().outputPath("screen.png"), screenshot);
+        }
+        const baseline = await sharp(path).grayscale().raw().toBuffer();
+        const error =
+          pixels.reduce((sum, n, i) => sum + Math.abs(n - baseline[i]), 0) /
+          pixels.length;
+        if (error >= 5 || process.env.ITUBE_LAYOUT_SCREENSHOTS)
+          await test.info().attach("layout-" + width, {
+            body: screenshot,
+            contentType: "image/png",
+          });
+        expect(error).toBeLessThan(5);
+      },
+    );
+  }
+});
+
+test("release 131 · WebDAV encrypts before upload, restricts origins and rejects concurrent replacements", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    let remote: Blob | undefined;
+    window.fetch = async (input, init) => {
+      const url = String(input);
+      if (url === "/webdav-origin")
+        return new Response("https://backup.example.org");
+      if (url !== "https://backup.example.org/user.bin")
+        return original(input, init);
+      const headers = new Headers(init?.headers);
+      if (init?.method === "PUT") {
+        if (remote && headers.get("If-Match") === '"first"')
+          return new Response("", { status: 412 });
+        if (
+          headers.get("If-None-Match") !== "*" ||
+          !(init.body instanceof Blob) ||
+          (await init.body.text()).includes("iTube-1")
+        )
+          throw Error();
+        remote = init.body;
+        return new Response("", { status: 201 });
+      }
+      return new Response(remote, { headers: { ETag: '"first"' } });
+    };
+  });
+  await fixture(page, "Off", false, "", false);
+  await page.getByLabel("Settings", { exact: true }).click();
+  await page.getByText("Privacy and storage", { exact: true }).click();
+  await page.getByText("Encrypted backup & WebDAV").click();
+  await page.getByLabel("Backup passphrase").fill("long test passphrase");
+  await page.getByText("Sync manually via WebDAV").click();
+  const url = page.getByLabel("WebDAV file"),
+    upload = page.getByText("Upload new copy");
+  await url.fill("https://unapproved.example.org/user.bin");
+  await upload.click();
+  await expect(page.getByText(/origin not enabled/)).toBeVisible();
+  await url.fill("https://backup.example.org/user.bin");
+  await upload.click();
+  await expect(page.getByText(/Uploaded encrypted backup/)).toBeVisible();
+  await page.getByText("Download for review").click();
+  await expect(page.getByText("Replace and reload")).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await page.getByText("Update remote copy").click();
+  await expect(page.getByText(/Remote copy exists or changed/)).toBeVisible();
 });

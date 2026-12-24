@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
-import { field, type Client } from "./browser";
-import { Sheet } from "./library";
+import { browse, type Video, field, type Client } from "./browser";
+import { calendar } from "./calendar";
+import { read, Sheet } from "./library";
 import { clock } from "./chapters";
 
 export function LiveTimeline({
@@ -42,7 +43,24 @@ export function LiveTimeline({
     <div className="liveTimeline">
       {end > start + 5 && (
         <>
-          <span>−{clock(Math.max(0, end - (drag ?? now)))}</span>
+          <details className="dvrOffsets">
+            <summary aria-label="Behind live edge">
+              −{clock(Math.max(0, end - (drag ?? now)))}
+            </summary>
+            <div>
+              {[30, 60, 300].map((s) => (
+                <button
+                  key={s}
+                  onClick={(e) => {
+                    jump(now - s);
+                    e.currentTarget.closest("details")!.open = false;
+                  }}
+                >
+                  −{clock(s)}
+                </button>
+              ))}
+            </div>
+          </details>
           <input
             aria-label="Live DVR"
             type="range"
@@ -136,7 +154,11 @@ export function LiveChat({ id, user }: { id: string; user: Client }) {
           Math.min(30000, Math.max(4000, Number(next.timeoutMs) || 5000)),
         );
       } catch {
-        if (!closed) notice("Chat unavailable here.");
+        if (!closed) {
+          notice("Chat unavailable here.");
+          token = "";
+          timer = window.setTimeout(poll, 15000);
+        }
       } finally {
         loading = false;
       }
@@ -175,6 +197,198 @@ export function LiveChat({ id, user }: { id: string; user: Client }) {
               <div key={i} dir="auto">
                 {l}
               </div>
+            ))}
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+export function useDestinations(user: Client, active: boolean) {
+  const [rows, set] = useState<Video[]>([]),
+    [loading, wait] = useState("");
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
+    wait("Checking subscriptions…");
+    browse(user, "Subscriptions", "").then(
+      (p) => {
+        if (alive) {
+          set(p.items);
+          wait("");
+        }
+      },
+      () => {
+        if (alive) wait("Subscriptions unavailable");
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [active, user]);
+  return { rows, loading };
+}
+export function LiveGuide({
+  list,
+  loading,
+  subscriptions,
+}: {
+  list: Video[];
+  loading: string;
+  subscriptions: Video[];
+}) {
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const upcoming = list
+    .filter((v) => v.upcoming && v.upcoming > now)
+    .sort((a, b) => a.upcoming! - b.upcoming!);
+  const followed = new Set(
+    [
+      ...subscriptions.map((v) => v.channel),
+      ...read<{ id: string }[]>("following", []).map((x) => x.id),
+    ].filter(Boolean),
+  );
+  return (
+    <section className="lab">
+      <h2>Live now · {list.filter((v) => v.live).length}</h2>
+      <small>
+        {loading ||
+          list.filter((v) => v.live && followed.has(v.channel)).length +
+            " from your channels"}
+      </small>
+      {!!upcoming.length && (
+        <>
+          <h3>Starting soon</h3>
+          {upcoming.map((v) => (
+            <button key={v.id} onClick={() => calendar(v)}>
+              {v.title} · {clock((v.upcoming! - now) / 1000)} · Add to calendar
+            </button>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+export function ReplayChat({
+  token,
+  user,
+  media,
+}: {
+  token: string;
+  user: Client;
+  media: RefObject<HTMLMediaElement | null>;
+}) {
+  const [open, toggle] = useState(false),
+    [lines, update] = useState<string[]>([]),
+    [status, tell] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let alive = true,
+      cursor = token,
+      timer = 0,
+      last = 0,
+      loaded = -1,
+      pending = false,
+      version = 0;
+    const rows = new Map<string, { time: number; text: string }>();
+    async function tick() {
+      const el = media.current;
+      if (!el || document.hidden || !alive) return;
+      const now = el.currentTime;
+      if (now < last - 2 || now - last > 45) {
+        version++;
+        cursor = token;
+        loaded = -1;
+        rows.clear();
+        update([]);
+      }
+      last = now;
+      const visible = [...rows.values()]
+        .filter((r) => r.time <= now && r.time >= now - 90)
+        .slice(-80)
+        .reverse()
+        .map((r) => r.text);
+      update(visible);
+      if (pending || !cursor || loaded > now + 5 || Date.now() < timer) return;
+      const generation = version;
+      pending = true;
+      try {
+        const res = await user.actions.execute(
+          "/live_chat/get_live_chat_replay",
+          {
+            client: "WEB",
+            continuation: cursor,
+            currentPlayerState: {
+              playerOffsetMs: String(Math.floor(now * 1000)),
+            },
+          },
+        );
+        if (!alive || generation !== version) return;
+        const chat = res.data?.continuationContents?.liveChatContinuation;
+        if (!chat) throw Error();
+        for (const a of chat.actions || []) {
+          const r = a.replayChatItemAction,
+            time = Number(r?.videoOffsetTimeMsec) / 1000;
+          if (!Number.isFinite(time)) continue;
+          loaded = Math.max(loaded, time);
+          for (const x of r.actions || []) {
+            const m = x.addChatItemAction?.item?.liveChatTextMessageRenderer;
+            if (m?.id)
+              rows.set(m.id, {
+                time,
+                text:
+                  clock(time) +
+                  " · " +
+                  (m.authorName?.simpleText || "") +
+                  " · " +
+                  (m.message?.runs || [])
+                    .map((w: any) => w.text || w.emoji?.shortcuts?.[0] || "")
+                    .join(""),
+              });
+            const del =
+              x.markChatItemAsDeletedAction?.targetItemId ||
+              x.removeChatItemAction?.targetItemId;
+            if (del) rows.delete(del);
+          }
+        }
+        while (rows.size > 500) rows.delete(rows.keys().next().value!);
+        const next =
+          chat.continuations?.[0]?.liveChatReplayContinuationData?.continuation;
+        cursor = next && next !== cursor ? next : "";
+        tell("");
+      } catch {
+        if (alive) {
+          cursor = "";
+          tell("Replay unavailable here.");
+        }
+      } finally {
+        pending = false;
+        timer = Date.now() + 2500;
+      }
+    }
+    update([]);
+    void tick();
+    const id = setInterval(tick, 500);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [open, user, token, media]);
+  return (
+    <>
+      <button className="chatButton" onClick={() => toggle(true)}>
+        Chat replay
+      </button>
+      {open && (
+        <Sheet title="Chat replay" close={() => toggle(false)}>
+          <div className="list">
+            {status || (!lines.length && "No messages at this point.")}
+            {lines.map((l, i) => (
+              <p key={i}>{l}</p>
             ))}
           </div>
         </Sheet>

@@ -204,7 +204,12 @@ export function useRemote(
   }, [media, remote, hasNext, hasPrevious, hasPip]);
 }
 
-type Link = EventTarget & { saveData?: boolean; effectiveType?: string };
+type Link = EventTarget & {
+  downlink?: number;
+  rtt?: number;
+  saveData?: boolean;
+  effectiveType?: string;
+};
 export const connection = (navigator as Navigator & { connection?: Link })
   .connection;
 type Battery = EventTarget & { charging: boolean; level: number };
@@ -350,7 +355,8 @@ export function prepareSelection(id: string, settled = false) {
     return;
   if (
     settled &&
-    (Date.now() < nextFeedRequest ||
+    (constrained() ||
+      Date.now() < nextFeedRequest ||
       connection?.effectiveType === "3g" ||
       qualityPreference() === "save")
   )
@@ -392,6 +398,22 @@ function prepareAdjacent(id: string, regular = false) {
         deadline,
         kind: regular ? "preview" : "short",
       };
+      const reject = () => {
+        if (slot.claimed || !active) return;
+        // Ignore an error from an older slot after another lookup won.
+        const entry = cached(id);
+        if (entry)
+          void entry.stream.then(
+            (latest) => {
+              if (latest.url === stream.url && prepared.get(id) === entry)
+                discardPrepared(id);
+            },
+            () => {},
+          );
+        dispose();
+      };
+      el.addEventListener("error", reject, { once: true });
+      slot.onTake = () => el.removeEventListener("error", reject);
       if (supportsMedia(el)) {
         el.src = stream.url;
         // Safari decides whether to fetch frames for a detached video.
@@ -416,11 +438,14 @@ function prepareAdjacent(id: string, regular = false) {
         }));
         const fail = (_: unknown, data: { fatal: boolean }) => {
           if (data.fatal && !slot.claimed && valid()) {
-            dispose();
+            reject();
           }
         };
         hls.on(Hls.Events.ERROR, fail);
-        slot.onTake = () => hls.off(Hls.Events.ERROR, fail);
+        slot.onTake = () => {
+          el.removeEventListener("error", reject);
+          hls.off(Hls.Events.ERROR, fail);
+        };
         hls.once(Hls.Events.MANIFEST_PARSED, () => {
           if (!slot.claimed && qualityPreference() === "save")
             qualityOptions(hls).select("save");
@@ -429,6 +454,7 @@ function prepareAdjacent(id: string, regular = false) {
         hls.loadSource(stream.url);
       }
       release = offer(id, slot);
+      if (!active) release();
     })
     .catch(() => {});
   return dispose;
@@ -513,10 +539,20 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
     };
   }, [enabled, inline]);
 }
-function allowMedia() {
+// Do not compete with foreground playback on a congested link.
+let reducedUntil = 0;
+function constrained() {
+  return (
+    (connection?.downlink ?? Infinity) < 1.5 ||
+    (connection?.rtt ?? 0) > 600 ||
+    Date.now() < reducedUntil
+  );
+}
+function allowMedia(metadataOnly = false) {
   return (
     canPrepare() &&
     !limitedPreload() &&
+    (metadataOnly || !constrained()) &&
     networkProfile() !== "Cellular" &&
     connection?.effectiveType !== "3g" &&
     qualityPreference() !== "save"
@@ -538,7 +574,7 @@ export function useNextLookup(media: MediaRef, id?: string) {
         !el ||
         el.paused ||
         el.seeking ||
-        !allowMedia() ||
+        !allowMedia(true) ||
         !Number.isFinite(el.duration) ||
         el.duration <= 0 ||
         (el.readyState > 0 && el.readyState < 3) ||
@@ -552,6 +588,7 @@ export function useNextLookup(media: MediaRef, id?: string) {
       if (
         !dispose &&
         left < 5 &&
+        !constrained() &&
         el instanceof HTMLVideoElement &&
         el.readyState >= 3 &&
         supportsMedia(el)
@@ -570,7 +607,14 @@ export function useNextLookup(media: MediaRef, id?: string) {
     window.addEventListener("offline", clear, opts);
     connection?.addEventListener("change", clear, opts);
     el.addEventListener("seeking", clear, opts);
-    el.addEventListener("waiting", clear, opts);
+    el.addEventListener(
+      "waiting",
+      () => {
+        if (el.currentTime > 0) reducedUntil = Date.now() + 15000;
+        clear();
+      },
+      opts,
+    );
     return () => {
       abort.abort();
       clear();
@@ -642,7 +686,14 @@ export function usePreload(
       options,
     );
     current.addEventListener("pause", stop, options);
-    current.addEventListener("waiting", stop, options);
+    current.addEventListener(
+      "waiting",
+      () => {
+        if (current.currentTime > 0) reducedUntil = Date.now() + 15000;
+        stop();
+      },
+      options,
+    );
     window.addEventListener("itube-power", schedule, options);
     window.addEventListener("pagehide", stop, options);
     window.addEventListener("pageshow", schedule, options);
