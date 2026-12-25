@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { Transfer } from "./Transfer";
 import { GripVertical, Repeat, Shuffle } from "lucide-react";
 import { NewPlaylist } from "./Playlists";
@@ -47,8 +48,11 @@ function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
   return (
     <div className="queueTime">
       <strong>
-        {items.length} queued ·{" "}
-        {seconds ? clock(seconds) + (missing ? "+" : "") : "Duration unknown"}
+        {items.length}
+        {tr(" queued ·")}{" "}
+        {seconds
+          ? clock(seconds) + (missing ? "+" : "")
+          : tr("Duration unknown")}
       </strong>
       <small>
         {missing
@@ -56,10 +60,13 @@ function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
           : repeat
             ? "Per loop at " + pace
             : "Finish around " +
-              new Date(now + seconds * 1000).toLocaleTimeString(undefined, {
-                hour: "2-digit",
-                minute: "2-digit",
-              }) +
+              new Date(now + seconds * 1000).toLocaleTimeString(
+                document.documentElement.lang,
+                {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                },
+              ) +
               " if started now at " +
               pace}
       </small>
@@ -121,7 +128,7 @@ export function Queue({
     update(next);
   }
   return (
-    <Sheet title="Queue" close={close}>
+    <Sheet title={tr("Queue")} close={close}>
       <div className="upNext">
         <Transfer current={current} items={items} receive={receive} />
         {episodes.length > 0 && (
@@ -129,7 +136,9 @@ export function Queue({
             className="channelMore"
             onClick={() => remove([...items, ...episodes])}
           >
-            Append {episodes.length} saved from listening channels
+            {tr("Append ")}
+            {episodes.length}
+            {tr(" saved from listening channels")}
           </button>
         )}
         {undo?.after === items && (
@@ -142,8 +151,8 @@ export function Queue({
             }}
           >
             {undo.before.length < items.length
-              ? "Undo addition"
-              : "Undo removal"}
+              ? tr("Undo addition")
+              : tr("Undo removal")}
           </button>
         )}
         {items.length ? (
@@ -151,7 +160,7 @@ export function Queue({
             <QueueTime items={items} repeat={repeat} />
             {!items[0].short && !items[0].live && (
               <button className="undoQueue" onClick={listen}>
-                Listen to queue
+                {tr("Listen to queue")}
               </button>
             )}
             {!isGuest(user) &&
@@ -159,35 +168,35 @@ export function Queue({
                 <NewPlaylist queue={items} done={close} />
               ) : (
                 <small>
-                  Save up to 100 queued videos as a private playlist.
+                  {tr("Save up to 100 queued videos as a private playlist.")}
                 </small>
               ))}
             {items.some((v) => progress(v) >= 98) && (
               <button
                 onClick={() => remove(items.filter((v) => progress(v) < 98))}
               >
-                Remove finished videos
+                {tr("Remove finished videos")}
               </button>
             )}
             <div className="row">
               <button onClick={() => play(items[0])}>
                 <Play size={18} />
-                Play next
+                {tr("Play next")}
               </button>
               <button
-                aria-label="Shuffle queue"
+                aria-label={tr("Shuffle queue")}
                 onClick={() => update(shuffled(items))}
               >
                 <Shuffle size={19} />
               </button>
               <button
-                aria-label="Repeat queue"
+                aria-label={tr("Repeat queue")}
                 aria-pressed={repeat}
                 onClick={() => cycle(!repeat)}
               >
                 <Repeat size={19} />
               </button>
-              <button onClick={() => remove([])}>Clear queue</button>
+              <button onClick={() => remove([])}>{tr("Clear queue")}</button>
             </div>
             {items.map((v, i) => (
               <div
@@ -252,7 +261,7 @@ export function Queue({
             ))}
           </>
         ) : (
-          <p>Open a video’s menu to add it to the queue.</p>
+          <p>{tr("Open a video’s menu to add it to the queue.")}</p>
         )}
       </div>
     </Sheet>

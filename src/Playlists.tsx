@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { usePending } from "./pending";
 import { reportError } from "./diagnostics";
 import { accepted } from "./browser";
@@ -46,7 +47,7 @@ export function NewPlaylist({
           if (!id || !accepted(r) || !/^PL[-\w]+$/.test(id)) throw Error();
           cache.delete("Playlists/");
           saveFeeds();
-          notify("Private playlist created");
+          notify(tr("Private playlist created"));
           create(false);
           done(id, title);
         } catch {
@@ -62,27 +63,27 @@ export function NewPlaylist({
         autoFocus
         maxLength={150}
         name="title"
-        placeholder="Playlist name"
-        aria-label="Playlist name"
+        placeholder={tr("Playlist name")}
+        aria-label={tr("Playlist name")}
       />
       <small>
-        Private on YouTube
+        {tr("Private on YouTube")}
         {queue
           ? " · " + queue.length + " queued · Videos only, without start times"
           : video
-            ? " · Adds this video"
+            ? tr(" · Adds this video")
             : ""}
       </small>
       {error && (
         <p role="alert">
-          Couldn’t confirm creation. Check YouTube before retrying.
+          {tr("Couldn’t confirm creation. Check YouTube before retrying.")}
         </p>
       )}
       <div>
         <button type="button" disabled={busy} onClick={() => create(false)}>
-          Cancel
+          {tr("Cancel")}
         </button>
-        <button disabled={busy}>Create playlist</button>
+        <button disabled={busy}>{tr("Create playlist")}</button>
       </div>
     </form>
   ) : (
@@ -94,7 +95,7 @@ export function NewPlaylist({
       }}
     >
       <Plus />
-      {queue ? "Save queue as playlist" : "New playlist"}
+      {queue ? tr("Save queue as playlist") : tr("New playlist")}
     </button>
   );
 }
@@ -184,11 +185,11 @@ export function EditPlaylist({
         }}
       >
         <ListVideo />
-        Edit playlist
+        {tr("Edit playlist")}
       </button>
       {editing && (
         <Sheet
-          title="Edit playlist"
+          title={tr("Edit playlist")}
           close={() => {
             if (!busy) edit(false);
           }}
@@ -206,27 +207,29 @@ export function EditPlaylist({
                     { action: "ACTION_SET_PLAYLIST_NAME", playlistName: name },
                     () => {
                       rename(name);
-                      notify("Playlist renamed");
+                      notify(tr("Playlist renamed"));
                     },
                   );
               }}
             >
               <input
-                aria-label="Playlist name"
+                aria-label={tr("Playlist name")}
                 name="name"
                 defaultValue={title}
                 required
                 maxLength={150}
               />
-              <button disabled={busy}>Rename playlist</button>
+              <button disabled={busy}>{tr("Rename playlist")}</button>
             </form>
             {error && (
               <p role="alert">
-                Couldn’t confirm this change. Check YouTube before retrying.
+                {tr(
+                  "Couldn’t confirm this change. Check YouTube before retrying.",
+                )}
               </p>
             )}
             {page.canReorder !== false && page.items.length > 1 && (
-              <h2>Video order</h2>
+              <h2>{tr("Video order")}</h2>
             )}
             {page.canReorder !== false &&
               page.items.length > 1 &&
@@ -261,7 +264,7 @@ export function EditPlaylist({
               ))}
             {page.items.some((v) => !playlistEntries.has(v)) && (
               <small>
-                YouTube didn’t provide reorder controls for some items.
+                {tr("YouTube didn’t provide reorder controls for some items.")}
               </small>
             )}
             {page.canDelete && (
@@ -276,13 +279,13 @@ export function EditPlaylist({
                   )
                     void change(null, () => {
                       cache.delete("Playlist/" + id);
-                      notify("Playlist deleted");
+                      notify(tr("Playlist deleted"));
                       deleted();
                     });
                 }}
               >
                 <Trash2 />
-                Delete playlist
+                {tr("Delete playlist")}
               </button>
             )}
           </div>

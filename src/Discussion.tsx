@@ -1,3 +1,5 @@
+import { tr } from "./locale";
+import { localStats } from "./locale";
 import { Frame } from "./Seek";
 import { isGuest } from "./guest";
 import { CommentActions } from "./CommentActions";
@@ -168,7 +170,7 @@ function Comment({
       <div>
         <button
           className="commentMenu"
-          aria-label="Comment options"
+          aria-label={tr("Comment options")}
           aria-expanded={menu}
           onClick={() => open(!menu)}
         >
@@ -186,10 +188,10 @@ function Comment({
                 open(false);
               }}
             >
-              Copy link
+              {tr("Copy link")}
             </button>
             <a href={url} target="_blank" rel="noreferrer">
-              View on YouTube
+              {tr("View on YouTube")}
             </a>
           </div>
         )}
@@ -204,9 +206,12 @@ function Comment({
             {row.author}
             {row.creator && " · Creator"}
           </span>{" "}
-          · {row.age}{" "}
+          · {localStats(row.age)}{" "}
           {row.heart && (
-            <span className="creatorHeart" aria-label="Hearted by creator">
+            <span
+              className="creatorHeart"
+              aria-label={tr("Hearted by creator")}
+            >
               ♥
             </span>
           )}
@@ -228,7 +233,7 @@ function Comment({
               read(!full);
             }}
           >
-            {full ? "Show less" : "Read more"}
+            {full ? tr("Show less") : tr("Read more")}
           </button>
         )}
         {!isGuest(props.user) && (
@@ -264,7 +269,7 @@ function Comment({
             }}
           >
             {expanded
-              ? "Hide replies"
+              ? tr("Hide replies")
               : row.replyCount + (row.replyCount === 1 ? " reply" : " replies")}
             <ChevronDown size={16} />
           </button>
@@ -351,9 +356,9 @@ function Thread({
                 ?.scrollIntoView({ block: "start" })
             }
           >
-            Parent comment
+            {tr("Parent comment")}
           </button>
-          <button onClick={() => limit(true)}>Collapse replies</button>
+          <button onClick={() => limit(true)}>{tr("Collapse replies")}</button>
         </div>
       )}
       {(preview ? rows.slice(0, 1) : rows).map((r, i) => (
@@ -366,7 +371,8 @@ function Thread({
       ))}
       {preview && rows.length > 1 ? (
         <button className="replies" onClick={() => limit(false)}>
-          More replies <ChevronDown size={16} />
+          {tr("More replies ")}
+          <ChevronDown size={16} />
         </button>
       ) : next ? (
         <button
@@ -379,17 +385,27 @@ function Thread({
           }}
         >
           {loading ? (
-            <span role="status" aria-label="Loading" className="activity" />
+            <span
+              role="status"
+              aria-label={tr("Loading")}
+              className="activity"
+            />
           ) : error ? (
-            "Try again"
+            tr("Try again")
           ) : parent ? (
-            "More replies"
+            tr("More replies")
           ) : (
-            "More comments"
+            tr("More comments")
           )}
         </button>
       ) : (
-        !rows.length && <p>No {parent ? "replies" : "comments"} available</p>
+        !rows.length && (
+          <p>
+            {tr("No ")}
+            {parent ? tr("replies") : tr("comments")}
+            {tr(" available")}
+          </p>
+        )
       )}
     </>
   );
@@ -437,22 +453,24 @@ function Composer({
     <footer>
       {draft.trim() && (
         <small>
-          Public comment {profile?.name ? "as " + profile.name : "on YouTube"}
+          {tr("Public comment ")}
+          {profile?.name ? "as " + profile.name : tr("on YouTube")}
         </small>
       )}
-      {message && <small role="status">{message}</small>}
+      {message && <small role="status">{tr(message)}</small>}
       {pending ? (
         <p className="sentNote" role="status">
-          Sending · {draft}
+          {tr("Sending · ")}
+          {draft}
         </p>
       ) : (
         sent && !error && <p className="sentNote">{sent}</p>
       )}
       <div>
         <textarea
-          aria-label="Comment"
+          aria-label={tr("Comment")}
           rows={1}
-          placeholder="Comment…"
+          placeholder={tr("Comment…")}
           maxLength={10000}
           disabled={pending}
           ref={input}
@@ -465,11 +483,11 @@ function Composer({
         />
         {draft.trim() ? (
           <button disabled={pending} onClick={post}>
-            {pending ? "Posting…" : "Post"}
+            {pending ? tr("Posting…") : tr("Post")}
           </button>
         ) : (
           <a
-            aria-label="Open on YouTube"
+            aria-label={tr("Open on YouTube")}
             href={"https://www.youtube.com/watch?v=" + id}
             target="_blank"
             rel="noreferrer"
@@ -516,9 +534,9 @@ function CommentSearch({ hits, props }: { hits: Hit[]; props: Props }) {
       <div className="findComments">
         <input
           autoFocus
-          aria-label="Search loaded comments"
+          aria-label={tr("Search loaded comments")}
           type="search"
-          placeholder="Search comments and replies"
+          placeholder={tr("Search comments and replies")}
           value={query}
           onChange={(e) => type(e.target.value)}
         />
@@ -529,12 +547,12 @@ function CommentSearch({ hits, props }: { hits: Hit[]; props: Props }) {
               aria-pressed={name === filter}
               onClick={() => pick(name)}
             >
-              {name}
+              {tr(name)}
             </button>
           ))}
         </div>
         <small>
-          Search includes loaded threads. Open replies to include them.
+          {tr("Search includes loaded threads. Open replies to include them.")}
         </small>
       </div>
       {filter === "Timestamps" ? (
@@ -567,14 +585,14 @@ function CommentSearch({ hits, props }: { hits: Hit[]; props: Props }) {
             </button>
           ))
         ) : (
-          <p>No timestamps found.</p>
+          <p>{tr("No timestamps found.")}</p>
         )
       ) : found.length ? (
         found.map(({ row }, i) => (
           <Comment key={row.id || i} row={row} nested props={props} />
         ))
       ) : (
-        <p>No matches in loaded comments.</p>
+        <p>{tr("No matches in loaded comments.")}</p>
       )}
     </>
   );
@@ -661,7 +679,7 @@ export function Discussion({
     <dialog
       ref={dialog}
       className="discussion"
-      aria-label="Comments"
+      aria-label={tr("Comments")}
       onCancel={close}
       onKeyDown={(e) => {
         if (e.key === "Escape") close();
@@ -673,11 +691,11 @@ export function Discussion({
       <div className="discussionHead">
         <header>
           <strong tabIndex={-1} autoFocus>
-            Comments
+            {tr("Comments")}
           </strong>
           {token && (
             <button
-              aria-label="Find comments"
+              aria-label={tr("Find comments")}
               aria-pressed={search}
               onClick={() => find(!search)}
             >
@@ -685,20 +703,21 @@ export function Discussion({
             </button>
           )}
           <button
-            aria-label="About comments"
+            aria-label={tr("About comments")}
             aria-expanded={info}
             onClick={() => explain(!info)}
           >
             <Info size={22} />
           </button>
-          <button aria-label="Close" onClick={close}>
+          <button aria-label={tr("Close")} onClick={close}>
             <X />
           </button>
         </header>
         {info && (
           <small>
-            YouTube supplies the comment order. Comments and replies are public.
-            Ratings are sent to YouTube.
+            {tr(
+              "YouTube supplies the comment order. Comments and replies are public. Ratings are sent to YouTube.",
+            )}
           </small>
         )}
       </div>
@@ -743,7 +762,7 @@ export function Discussion({
                   select(i);
                 }}
               >
-                {s.title}
+                {tr(s.title)}
               </button>
             ))}
           </div>
@@ -754,7 +773,11 @@ export function Discussion({
           <p>
             {data?.comment ||
               (!data && !error ? (
-                <span role="status" aria-label="Loading" className="activity" />
+                <span
+                  role="status"
+                  aria-label={tr("Loading")}
+                  className="activity"
+                />
               ) : (
                 "Comments unavailable."
               ))}

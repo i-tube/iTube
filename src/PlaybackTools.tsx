@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { clock, type Chapter } from "./chapters";
 import { recordViewing } from "./Personal";
@@ -112,7 +113,7 @@ export function usePlaybackTools(
     const a = chapter?.time ?? 0,
       b = chapters.find((c) => c.time > t)?.time ?? el.duration;
     if (!Number.isFinite(b) || b <= a)
-      return warn("Wait for the duration to load.");
+      return warn(tr("Wait for the duration to load."));
     warn("");
     set({ a, b });
     el.currentTime = a;
@@ -129,10 +130,11 @@ export function usePlaybackTools(
       <div className="loopRange">
         {loop && (
           <small>
-            From {clock(loop.a)}{" "}
+            {tr("From ")}
+            {clock(loop.a)}{" "}
             {loop.b !== undefined
               ? "to " + clock(loop.b)
-              : "· Seek ahead to set the end"}
+              : tr("· Seek ahead to set the end")}
           </small>
         )}
         <div className="personalChips">
@@ -143,7 +145,7 @@ export function usePlaybackTools(
                 set({ a: current().currentTime });
               }}
             >
-              Set start A
+              {tr("Set start A")}
             </button>
           ) : (
             !loop.b && (
@@ -151,13 +153,13 @@ export function usePlaybackTools(
                 onClick={() => {
                   const b = current().currentTime;
                   if (b - loop.a < 1)
-                    return warn("Choose an end at least one second later.");
+                    return warn(tr("Choose an end at least one second later."));
                   warn("");
                   set({ ...loop, b });
                   current().currentTime = loop.a;
                 }}
               >
-                Set end B
+                {tr("Set end B")}
               </button>
             )
           )}
@@ -177,17 +179,17 @@ export function usePlaybackTools(
                           Math.ceil(loop.b!),
                       ),
                   );
-                  warn("Section link copied");
+                  warn(tr("Section link copied"));
                 } catch {
-                  warn("Clipboard unavailable");
+                  warn(tr("Clipboard unavailable"));
                 }
               }}
             >
-              Copy section link
+              {tr("Copy section link")}
             </button>
           )}
           {!!chapters.length && (
-            <button onClick={repeatChapter}>Repeat chapter</button>
+            <button onClick={repeatChapter}>{tr("Repeat chapter")}</button>
           )}
           {loop && (
             <button
@@ -196,11 +198,11 @@ export function usePlaybackTools(
                 warn("");
               }}
             >
-              {loop.b ? "Stop loop" : "Cancel"}
+              {loop.b ? tr("Stop loop") : tr("Cancel")}
             </button>
           )}
         </div>
-        {error && <small role="alert">{error}</small>}
+        {error && <small role="alert">{tr(error)}</small>}
       </div>
     ),
   };

@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useQuiet } from "./quiet";
 import { read, store } from "./library";
@@ -75,7 +76,8 @@ export function useSpeed(
     controls: (
       <section className="speedControls">
         <label htmlFor="playSpeed" className="row">
-          Playback speed <strong>{value}×</strong>
+          {tr("Playback speed ")}
+          <strong>{value}×</strong>
         </label>
         <input
           id="playSpeed"
@@ -100,7 +102,7 @@ export function useSpeed(
         </div>
         {key && (
           <label className="row">
-            Remember for this channel
+            {tr("Remember for this channel")}
             <input
               type="checkbox"
               role="switch"
@@ -113,7 +115,7 @@ export function useSpeed(
           </label>
         )}
         <details className="presetOptions">
-          <summary>Automatic speeds</summary>
+          <summary>{tr("Automatic speeds")}</summary>
           {(["regular", "long", "short"] as const).map((k, i) => (
             <label className="row" key={k}>
               {["Videos under 30 min", "Videos 30 min or longer", "Shorts"][i]}
@@ -134,8 +136,9 @@ export function useSpeed(
             </label>
           ))}
           <small>
-            Manual and remembered channel speeds take priority. Live streams
-            ignore presets.
+            {tr(
+              "Manual and remembered channel speeds take priority. Live streams ignore presets.",
+            )}
           </small>
         </details>
         {quiet}

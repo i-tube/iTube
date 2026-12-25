@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronRight,
@@ -74,14 +75,14 @@ export function SettingsSheet({
         }}
       >
         <Icon className="settingIcon" style={{ backgroundColor: color }} />
-        {label}
+        {tr(label)}
         <ChevronRight aria-hidden="true" className="settingArrow" />
       </button>
     );
   }
   return (
     <Sheet
-      title={page ? sections[page][0] : "Settings"}
+      title={page ? tr(sections[page][0]) : tr("Settings")}
       close={close}
       back={page ? () => go(undefined) : undefined}
     >
@@ -92,14 +93,14 @@ export function SettingsSheet({
           </div>
         ) : (
           <>
-            <h3>Preferences</h3>
+            <h3>{tr("Preferences")}</h3>
             <section>
               {entry("appearance")}
               {entry("feed")}
               {entry("playback")}
               {entry("community")}
             </section>
-            <h3>Tools and support</h3>
+            <h3>{tr("Tools and support")}</h3>
             <section>
               {entry("links")}
               {entry("diagnostics")}
@@ -107,7 +108,7 @@ export function SettingsSheet({
                 aria-label={
                   updates.available
                     ? "Reload for iTube " + updates.available
-                    : "Check for updates"
+                    : tr("Check for updates")
                 }
                 disabled={updates.status === "Checking…"}
                 onClick={
@@ -122,12 +123,17 @@ export function SettingsSheet({
                 />
                 {updates.available
                   ? "Reload for iTube " + updates.available
-                  : "Check for updates"}
-                <span className="build">iTube {version}</span>
+                  : tr("Check for updates")}
+                <span className="build">
+                  {tr("iTube ")}
+                  {version}
+                </span>
               </button>
-              {updates.status && <small role="status">{updates.status}</small>}
+              {updates.status && (
+                <small role="status">{tr(updates.status)}</small>
+              )}
             </section>
-            <h3>Account</h3>
+            <h3>{tr("Account")}</h3>
             <section>
               {entry("privacy")}
               {imports}
@@ -138,8 +144,8 @@ export function SettingsSheet({
                   <LogOut className="settingIcon" />
                 )}
                 {guest
-                  ? "Sign in to YouTube"
-                  : "Sign out of YouTube on this device"}
+                  ? tr("Sign in to YouTube")
+                  : tr("Sign out of YouTube on this device")}
               </button>
             </section>
           </>

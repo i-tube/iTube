@@ -1,3 +1,7 @@
+import { tr } from "./locale";
+import { localStats } from "./locale";
+import { keepReel } from "./motion";
+import { observeStart, networkPhases } from "./reliability";
 import { usePending } from "./pending";
 import { accepted } from "./browser";
 import { SaveReading } from "./Reading";
@@ -285,9 +289,9 @@ export function Player({
         ? show("More videos")
         : queued
           ? showQueue()
-          : notify("No recommendations available"),
+          : notify(tr("No recommendations available")),
     firstShort,
-    item.short ? stepShort : undefined,
+    item.short ? swipeClip : undefined,
     (forward) => {
       if (sheet || mini || listening || !wide) return;
       if (forward) skipNext ? skipNext() : show("More videos");
@@ -326,7 +330,7 @@ export function Player({
   const [status, say] = useState<"loading" | "Play" | "">("loading");
   const [retry, again] = useState(0);
   const pip = usePip(screen, retry, () => {
-    notify("Picture in Picture unavailable. Try opening iTube in Safari.");
+    notify(tr("Picture in Picture unavailable. Try opening iTube in Safari."));
     if (!document.hidden && !mini && !item.short && source?.audioURL)
       show("Playback");
   });
@@ -415,7 +419,7 @@ export function Player({
   useLayoutEffect(() => updatePreferences(defaults(creator)), [creator]);
   function remember(patch: Parameters<typeof saveDefaults>[1]) {
     if (saveDefaults(creator, patch)) updatePreferences(defaults(creator));
-    else notify("Couldn’t save channel preferences.");
+    else notify(tr("Couldn’t save channel preferences."));
   }
   const { speed, controls: speedControls } = useSpeed(
     media,
@@ -471,7 +475,7 @@ export function Player({
         pauseIntentionally(el);
         stopChapter(0);
         setSleep(0);
-        notify("End of chapter");
+        notify(tr("End of chapter"));
       }
     }
     sync();
@@ -550,7 +554,7 @@ export function Player({
         !intentionalPause.current &&
         !(sleepDeadline.current > 0 && Date.now() >= sleepDeadline.current)
       )
-        void el.play().catch(() => notify("Tap Play to continue"));
+        void el.play().catch(() => notify(tr("Tap Play to continue")));
     }
     session?.addEventListener?.(
       "statechange",
@@ -804,7 +808,7 @@ export function Player({
         offline = true;
         failed = true;
         disconnect(true);
-        fail("You’re offline. Playback will retry when you reconnect.");
+        fail(tr("You’re offline. Playback will retry when you reconnect."));
         say("");
         return;
       }
@@ -1038,6 +1042,21 @@ export function Player({
       failed = false;
       wasPaused = false;
       waiting = false;
+      if (
+        metrics.firstPlay === undefined &&
+        !metrics.prepared &&
+        !metrics.reused &&
+        !metrics.recoveries &&
+        !listening &&
+        !activeStream?.live &&
+        !item.live &&
+        !resume &&
+        !retryState
+      )
+        observeStart(
+          activeStream?.file?.selected.format ?? engine,
+          performance.now() - metrics.selectedAt,
+        );
       metrics.playing();
       clearTimeout(watchdog);
       say("");
@@ -1360,7 +1379,7 @@ export function Player({
         pendingPosition = window.setTimeout(savePause, lockGraceMs);
       } else savePause();
     }
-    function probe() {
+    function probe(delay = 4000) {
       clearTimeout(foregroundCheck);
       const before = video.currentTime;
       foregroundCheck = window.setTimeout(() => {
@@ -1384,7 +1403,7 @@ export function Player({
           reportError("frozen", video, true, engine);
           recover(true);
         } else guard();
-      }, 4000);
+      }, delay);
     }
     function foreground() {
       if (!suspended || document.hidden) return;
@@ -1471,7 +1490,8 @@ export function Player({
         if (retryAllowed.current) recover();
         return;
       }
-      if (started && !video.paused) probe();
+      if (started && !video.paused && !video.seeking)
+        probe(waiting && video.readyState < 3 ? 1800 : 4000);
     }
     const options = { signal: controller.signal };
     window.addEventListener(
@@ -1937,6 +1957,12 @@ export function Player({
   const shortLoop = !!item.short && !automatic && sleep !== -1;
   const shortTap = useRef(0);
   const [heart, pulse] = useState(false);
+  const [origin, at] = useState({ x: 0, y: 0, n: 0 });
+  const [expandedClip, expandClip] = useState(false);
+  function swipeClip(delta: number) {
+    if (screen.current) keepReel(id, screen.current);
+    stepShort(delta);
+  }
   useEffect(() => () => clearTimeout(shortTap.current), []);
   useEffect(() => {
     if (!heart) return;
@@ -1948,7 +1974,7 @@ export function Player({
       clearTimeout(shortTap.current);
       shortTap.current = 0;
       if (guest) {
-        notify("Sign in to like videos");
+        notify(tr("Sign in to like videos"));
         return;
       }
       if (rating === "LIKE") pulse(true);
@@ -1957,7 +1983,7 @@ export function Player({
         void interact("LIKE").then((ok) => {
           if (!ok) pulse(false);
         });
-      } else notify("Like unavailable while loading");
+      } else notify(tr("Like unavailable while loading"));
       return;
     }
     // A paused video needs the tap itself to satisfy WebKit's play policy.
@@ -2245,7 +2271,7 @@ export function Player({
         <>
           <button
             disabled={busy || ratingPending}
-            aria-label="Like"
+            aria-label={tr("Like")}
             aria-pressed={rating === "LIKE"}
             onClick={() => interact("LIKE")}
           >
@@ -2253,7 +2279,7 @@ export function Player({
           </button>
           <button
             disabled={busy || ratingPending}
-            aria-label="Dislike"
+            aria-label={tr("Dislike")}
             aria-pressed={rating === "DISLIKE"}
             onClick={() => interact("DISLIKE")}
           >
@@ -2263,7 +2289,7 @@ export function Player({
       )}
       {wide && details?.comments && (
         <button
-          aria-label="Comments"
+          aria-label={tr("Comments")}
           onClick={() => {
             writing(false);
             show("Comments");
@@ -2273,18 +2299,18 @@ export function Player({
         </button>
       )}
       <button
-        aria-label="Share"
+        aria-label={tr("Share")}
         onClick={() => share(v, media.current?.currentTime)}
       >
         <Share2 />
       </button>
       <button
-        aria-label={marked ? "Manage saved video" : "Save"}
+        aria-label={marked ? tr("Manage saved video") : tr("Save")}
         onClick={() => save({ ...v, title: details?.title || item.title })}
       >
         {marked ? <BookmarkCheck /> : <Bookmark />}
       </button>
-      <button aria-label="More options" onClick={() => menu(v)}>
+      <button aria-label={tr("More options")} onClick={() => menu(v)}>
         <Ellipsis />
       </button>
     </>
@@ -2328,19 +2354,19 @@ export function Player({
       >
         {!mini && item.short && (
           <div className="playerTop">
-            <button aria-label="Back to feed" onClick={minimize}>
+            <button aria-label={tr("Back to feed")} onClick={minimize}>
               <ChevronLeft />
             </button>
-            <button aria-label="Search" onClick={search}>
+            <button aria-label={tr("Search")} onClick={search}>
               <Search />
             </button>
             <button
-              aria-label="Playback settings"
+              aria-label={tr("Playback settings")}
               onClick={() => show("Playback")}
             >
               <Settings />
             </button>
-            <button aria-label="More options" onClick={() => menu(v)}>
+            <button aria-label={tr("More options")} onClick={() => menu(v)}>
               <Ellipsis />
             </button>
           </div>
@@ -2394,7 +2420,7 @@ export function Player({
                   if (media.current!.paused) toggle();
                 }}
               >
-                Replay
+                {tr("Replay")}
               </button>
               {eligible?.slice(0, wide ? 3 : 1).map((r) => (
                 <button key={r.id} onClick={() => play(r)}>
@@ -2403,7 +2429,7 @@ export function Player({
                 </button>
               ))}
               <button
-                aria-label="Close suggestions"
+                aria-label={tr("Close suggestions")}
                 onClick={() => finish(false)}
               >
                 ×
@@ -2420,7 +2446,8 @@ export function Player({
             <div className="listenPoster" onClick={() => reveal(!shown)}>
               <img src={poster} alt="" />
               <span>
-                <Headphones size={14} /> Audio only
+                <Headphones size={14} />
+                {tr(" Audio only")}
               </span>
             </div>
           )}
@@ -2428,8 +2455,19 @@ export function Player({
             <>
               <button
                 className="shortSurface"
-                aria-label={paused ? "Play Short" : "Pause Short"}
-                onClick={(e) => (e.detail === 0 ? toggle() : tapShort())}
+                aria-label={paused ? tr("Play Short") : tr("Pause Short")}
+                onClick={(e) => {
+                  if (e.detail === 0) return toggle();
+                  if (shortTap.current) {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    at((prev) => ({
+                      x: e.clientX - r.left,
+                      y: e.clientY - r.top,
+                      n: prev.n + 1,
+                    }));
+                  }
+                  tapShort();
+                }}
               />
               {breakMessage && (
                 <div className="clipPause" role="status">
@@ -2437,7 +2475,18 @@ export function Player({
                 </div>
               )}
               {heart && (
-                <div className="shortHeart" aria-hidden="true">
+                <div
+                  className="shortHeart"
+                  key={origin.n}
+                  style={{
+                    inset: "auto",
+                    width: 88,
+                    height: 88,
+                    left: "clamp(0px," + (origin.x - 44) + "px,100% - 88px)",
+                    top: "clamp(0px," + (origin.y - 44) + "px,100% - 88px)",
+                  }}
+                  aria-hidden="true"
+                >
                   <Heart fill="currentColor" size={88} />
                 </div>
               )}
@@ -2455,46 +2504,46 @@ export function Player({
               <div className="shortActions">
                 {automatic && (
                   <button
-                    aria-label="Stop auto-advance"
+                    aria-label={tr("Stop auto-advance")}
                     onClick={() => {
                       advanceShorts(false);
                       store("autoShorts", false);
                     }}
                   >
                     <SkipForward />
-                    Auto
+                    {tr("Auto")}
                   </button>
                 )}
                 {!guest && details && (
                   <button
-                    aria-label="Like"
+                    aria-label={tr("Like")}
                     disabled={busy || ratingPending}
                     aria-pressed={rating === "LIKE"}
                     onClick={() => interact("LIKE")}
                   >
                     <Heart />
-                    {details.likes || "Like"}
+                    {details.likes || tr("Like")}
                   </button>
                 )}
                 {(details?.comments || details?.comment) && (
                   <button
-                    aria-label="Comments"
+                    aria-label={tr("Comments")}
                     onClick={() => show("Comments")}
                   >
                     <MessageSquareText />
-                    {details.count || "Comments"}
+                    {details.count || tr("Comments")}
                   </button>
                 )}
                 <button onClick={() => save(v)}>
                   {marked ? <BookmarkCheck /> : <Bookmark />}
-                  {marked ? "Saved" : "Save"}
+                  {marked ? tr("Saved") : tr("Save")}
                 </button>
                 <button onClick={() => share(v, media.current?.currentTime)}>
                   <Share2 />
-                  Share
+                  {tr("Share")}
                 </button>
                 <button
-                  aria-label={muted ? "Unmute" : "Mute"}
+                  aria-label={muted ? tr("Unmute") : tr("Mute")}
                   onClick={() => mute(!muted)}
                 >
                   {muted ? <VolumeX /> : <Volume2 />}
@@ -2516,16 +2565,32 @@ export function Player({
                         aria-pressed={subscribed}
                         onClick={() => interact("subscribe")}
                       >
-                        {subscribed ? "Subscribed" : "Subscribe"}
+                        {subscribed ? tr("Subscribed") : tr("Subscribe")}
                       </button>
                     )}
                 </div>
                 <button
                   className="shortTitle"
-                  onClick={() => show("Description")}
+                  aria-expanded={expandedClip}
+                  onClick={() => expandClip(!expandedClip)}
                 >
                   {v.title}
                 </button>
+                {expandedClip && (
+                  <section className="clipExcerpt">
+                    {details?.description && (
+                      <p dir="auto">{details.description.slice(0, 320)}</p>
+                    )}
+                    <button onClick={() => show("Description")}>
+                      {tr("Full description")}
+                    </button>
+                    {(details?.comments || details?.comment) && (
+                      <button onClick={() => show("Comments")}>
+                        {details.comment?.slice(0, 100) || tr("Comments")} ›
+                      </button>
+                    )}
+                  </section>
+                )}
                 {details?.music && (
                   <span className="soundtrack">♫ {details.music}</span>
                 )}
@@ -2544,13 +2609,13 @@ export function Player({
                     <small>{v.by}</small>
                   </button>
                 ) : (
-                  <button aria-label="Minimize" onClick={collapse}>
+                  <button aria-label={tr("Minimize")} onClick={collapse}>
                     <ChevronDown />
                   </button>
                 )}
                 {!queued && next && (
                   <button
-                    aria-label="Autoplay next video"
+                    aria-label={tr("Autoplay next video")}
                     aria-pressed={autoplay}
                     onClick={() => {
                       auto(!autoplay);
@@ -2568,14 +2633,14 @@ export function Player({
                   </button>
                 )}
                 <button
-                  aria-label={muted ? "Unmute" : "Mute"}
+                  aria-label={muted ? tr("Unmute") : tr("Mute")}
                   onClick={() => mute(!muted)}
                 >
                   {muted ? <VolumeX /> : <Volume2 />}
                 </button>
                 {!listening && pip.supported && (
                   <button
-                    aria-label="Picture in Picture"
+                    aria-label={tr("Picture in Picture")}
                     aria-pressed={pip.active}
                     onClick={pip.toggle}
                   >
@@ -2584,7 +2649,7 @@ export function Player({
                 )}
                 {air?.webkitShowPlaybackTargetPicker && (
                   <button
-                    aria-label="AirPlay"
+                    aria-label={tr("AirPlay")}
                     onClick={() => air.webkitShowPlaybackTargetPicker?.()}
                   >
                     <Airplay />
@@ -2592,7 +2657,7 @@ export function Player({
                 )}
                 {cc && (
                   <button
-                    aria-label="Captions"
+                    aria-label={tr("Captions")}
                     aria-pressed={subtitles}
                     onClick={toggleCaptions}
                   >
@@ -2600,7 +2665,7 @@ export function Player({
                   </button>
                 )}
                 <button
-                  aria-label="Playback settings"
+                  aria-label={tr("Playback settings")}
                   onClick={() => show("Playback")}
                 >
                   <Settings />
@@ -2610,20 +2675,20 @@ export function Player({
                 <>
                   <div className="transport">
                     <button
-                      aria-label="Previous video"
+                      aria-label={tr("Previous video")}
                       disabled={!previousVideo}
                       onClick={() => previousVideo?.(listening)}
                     >
                       <SkipBack fill="white" />
                     </button>
                     <button
-                      aria-label={paused ? "Play" : "Pause"}
+                      aria-label={paused ? tr("Play") : tr("Pause")}
                       onClick={toggle}
                     >
                       {paused ? <Play fill="white" /> : <Pause fill="white" />}
                     </button>
                     <button
-                      aria-label="Next video"
+                      aria-label={tr("Next video")}
                       disabled={!next}
                       onClick={skipNext}
                     >
@@ -2634,10 +2699,10 @@ export function Player({
                     className="fullButton"
                     aria-label={
                       listening
-                        ? "Return to video"
+                        ? tr("Return to video")
                         : wide
-                          ? "Exit fullscreen"
-                          : "Fullscreen"
+                          ? tr("Exit fullscreen")
+                          : tr("Fullscreen")
                     }
                     onClick={() =>
                       listening
@@ -2671,23 +2736,26 @@ export function Player({
             <button
               type="button"
               className="zoomFill"
-              aria-label="Zoom to fill"
+              aria-label={tr("Zoom to fill")}
               hidden
             >
-              <Maximize2 size={17} /> Fill
+              <Maximize2 size={17} />
+              {tr(" Fill")}
             </button>
           )}
           {!item.short && !mini && !listening && (
             <button
               type="button"
               className="zoomReset"
-              aria-label="Reset video zoom"
+              aria-label={tr("Reset video zoom")}
               hidden
             />
           )}
           {disconnected && !mini && !error && (
             <span className="networkBadge" role="status">
-              {status === "loading" ? "Waiting for connection" : "Offline"}
+              {status === "loading"
+                ? tr("Waiting for connection")
+                : tr("Offline")}
             </span>
           )}
           {!!fast && !mini && <span className="fast">{fast}× ▶▶</span>}
@@ -2697,13 +2765,13 @@ export function Player({
               onClick={(e) => {
                 if (e.detail === 0) expand();
               }}
-              aria-label={edge ? "Show player" : "Expand player"}
+              aria-label={edge ? tr("Show player") : tr("Expand player")}
             >
               {!edge && <span className="expandGrip" aria-hidden />}
             </button>
           ) : error ? (
             <div className="failure" role="alert">
-              {error}
+              {tr(error)}
               {(source?.live || item.live) && (
                 <button
                   onClick={() => {
@@ -2711,22 +2779,24 @@ export function Player({
                     show("YouTube live player");
                   }}
                 >
-                  Use YouTube player
+                  {tr("Use YouTube player")}
                 </button>
               )}
               <button onClick={reloadStream}>
                 <RotateCw size={18} />
-                Retry
+                {tr("Retry")}
               </button>
             </div>
           ) : status === "Play" && item.short && !flash ? (
             <span className="shortPrompt" role="status">
-              Tap to play
+              {tr("Tap to play")}
             </span>
           ) : status && status !== "Play" ? (
             <span
               role="status"
-              aria-label={item.short ? "Loading Short" : "Loading video"}
+              aria-label={
+                item.short ? tr("Loading Short") : tr("Loading video")
+              }
               className="mediaSpinner"
             />
           ) : null}
@@ -2755,7 +2825,7 @@ export function Player({
               <>
                 <button
                   className="miniAction left"
-                  aria-label={paused ? "Play" : "Pause"}
+                  aria-label={paused ? tr("Play") : tr("Pause")}
                   onClick={toggle}
                 >
                   {paused ? (
@@ -2766,7 +2836,7 @@ export function Player({
                 </button>
                 <button
                   className="miniAction right"
-                  aria-label="Close player"
+                  aria-label={tr("Close player")}
                   onClick={close}
                 >
                   <X size={21} />
@@ -2782,7 +2852,7 @@ export function Player({
               <button
                 onClick={() => (queued ? showQueue() : show("More videos"))}
               >
-                <span>{queued ? "Queue" : "More videos"}</span>
+                <span>{queued ? tr("Queue") : tr("More videos")}</span>
                 <Thumbnail key={next.id} id={next.id} short={next.short} />
               </button>
             )}
@@ -2790,8 +2860,9 @@ export function Player({
         )}
         {upcoming && !notice && !mini && (
           <div className="skip" role="status">
-            Skipping {categories[upcoming.part.category][0]} in{" "}
-            {upcoming.seconds}
+            {tr("Skipping ")}
+            {categories[upcoming.part.category][0]}
+            {tr(" in")} {upcoming.seconds}
             <button
               onClick={() => {
                 ignored.current.add(
@@ -2800,14 +2871,14 @@ export function Player({
                 countdown(undefined);
               }}
             >
-              Keep watching
+              {tr("Keep watching")}
             </button>
           </div>
         )}
         {notice && !mini && (
           <div className="skip" role="status">
             {categories[notice.segment.category][0]}
-            {notice.undo ? " skipped" : ""}
+            {notice.undo ? tr(" skipped") : ""}
             <button
               onClick={() => {
                 const { segment, undo } = notice;
@@ -2823,10 +2894,10 @@ export function Player({
               }}
             >
               {notice.undo
-                ? "Undo"
+                ? tr("Undo")
                 : notice.segment.category === "sponsor"
-                  ? "Skip sponsor"
-                  : "Skip"}
+                  ? tr("Skip sponsor")
+                  : tr("Skip")}
             </button>
           </div>
         )}
@@ -2842,10 +2913,11 @@ export function Player({
                     resolvePosition(undefined);
                   }}
                 >
-                  Use YouTube position · {clock(conflict)}
+                  {tr("Use YouTube position · ")}
+                  {clock(conflict)}
                 </button>
                 <button onClick={() => resolvePosition(undefined)}>
-                  Keep local
+                  {tr("Keep local")}
                 </button>
               </div>
             )}
@@ -2871,9 +2943,9 @@ export function Player({
               <Ambient screen={screen} poster={poster} intensity={intensity} />
             )}
             <button className="title" onClick={() => show("Description")}>
-              <h1>{listening && !wide ? "Description" : v.title}</h1>
+              <h1>{listening && !wide ? tr("Description") : v.title}</h1>
               <small>
-                <b>{v.by}</b> {details?.stats || v.stats}{" "}
+                <b>{v.by}</b> {localStats(details?.stats || v.stats)}{" "}
                 {details?.likes && " · " + details.likes + " likes"}
               </small>
             </button>
@@ -2896,7 +2968,7 @@ export function Player({
                     aria-pressed={subscribed}
                     onClick={() => interact("subscribe")}
                   >
-                    {subscribed ? "Subscribed" : "Subscribe"}
+                    {subscribed ? tr("Subscribed") : tr("Subscribe")}
                   </button>
                 )}
               {!wide && actions}
@@ -2910,7 +2982,7 @@ export function Player({
                     show("Comments");
                   }}
                 >
-                  <strong>Comments</strong> <span>{details.count}</span>
+                  <strong>{tr("Comments")}</strong> <span>{details.count}</span>
                   {details.comment && (
                     <span className="excerpt">
                       {details.commentAvatar && (
@@ -2935,7 +3007,7 @@ export function Player({
                     }}
                   >
                     <Avatar name={profile?.name || "You"} url={profile?.url} />
-                    <span>Comment…</span>
+                    <span>{tr("Comment…")}</span>
                   </button>
                 )}
               </div>
@@ -2951,7 +3023,7 @@ export function Player({
             <button className="nextQueued" onClick={showQueue}>
               <ListVideo />
               <span>
-                <small>Next in queue</small>
+                <small>{tr("Next in queue")}</small>
                 {queued.title}
               </span>
             </button>
@@ -2996,7 +3068,7 @@ export function Player({
           ) : sheet === "YouTube live player" ? (
             <>
               <iframe
-                title="YouTube live stream"
+                title={tr("YouTube live stream")}
                 className="liveEmbed"
                 referrerPolicy="origin"
                 allow="fullscreen; picture-in-picture"
@@ -3012,7 +3084,7 @@ export function Player({
                   rel="noreferrer"
                   href={"https://www.youtube.com/watch?v=" + id}
                 >
-                  Open on YouTube ↗
+                  {tr("Open on YouTube ↗")}
                 </a>
               </div>
             </>
@@ -3067,7 +3139,7 @@ export function Player({
                 description={details?.description}
               />
               <button onClick={() => show("Transcript")}>
-                Show transcript
+                {tr("Show transcript")}
               </button>
               {branding !== "Off" &&
                 (alt.title || alt.image || originals.has(id)) && (
@@ -3075,19 +3147,21 @@ export function Player({
                     <div className="original">
                       <Thumbnail id={id} short={item.short} />
                       <div>
-                        <small>Original</small>
+                        <small>{tr("Original")}</small>
                         {details?.title || item.title}
                       </div>
                     </div>
                     <button onClick={() => flip(id)}>
-                      {originals.has(id) ? "Use DeArrow" : "Show original"}
+                      {originals.has(id)
+                        ? tr("Use DeArrow")
+                        : tr("Show original")}
                     </button>
                   </>
                 )}
-              <p>{details?.stats || v.stats}</p>
+              <p>{localStats(details?.stats || v.stats)}</p>
               {!!details?.chapters.length && (
                 <>
-                  <h3>Chapters</h3>
+                  <h3>{tr("Chapters")}</h3>
                   <div className="chapterRail">
                     {details.chapters.map((c) => (
                       <button
@@ -3107,7 +3181,8 @@ export function Player({
               {details?.description && details.description.length > 360 ? (
                 <details className="moreCopy">
                   <summary>
-                    {details.description.slice(0, 150)}… <b>Show more</b>
+                    {details.description.slice(0, 150)}…{" "}
+                    <b>{tr("Show more")}</b>
                   </summary>
                   <Body
                     body={details.description}
@@ -3133,7 +3208,9 @@ export function Player({
                   {(source?.audioURL || listening) && (
                     <button disabled={pip.active} onClick={switchMode}>
                       {listening ? <VideoIcon /> : <Headphones />}
-                      {listening ? "Return to video" : "Listen in background"}
+                      {listening
+                        ? tr("Return to video")
+                        : tr("Listen in background")}
                     </button>
                   )}
                   {pip.supported && !listening && (
@@ -3145,14 +3222,15 @@ export function Player({
                     >
                       <PictureInPicture2 />
                       {pip.active
-                        ? "Exit Picture in Picture"
-                        : "Start Picture in Picture"}
+                        ? tr("Exit Picture in Picture")
+                        : tr("Start Picture in Picture")}
                     </button>
                   )}
                   {!pip.supported && !listening && (
                     <small>
-                      System Picture in Picture is unavailable here. Try opening
-                      iTube in Safari.
+                      {tr(
+                        "System Picture in Picture is unavailable here. Try opening iTube in Safari.",
+                      )}
                     </small>
                   )}
                   <button
@@ -3162,15 +3240,15 @@ export function Player({
                     }}
                   >
                     <ListVideo />
-                    Queue
+                    {tr("Queue")}
                   </button>
                 </>
               )}
               {audio && audio.labels.length > 1 && (
                 <label className="row">
-                  Audio track
+                  {tr("Audio track")}
                   <select
-                    aria-label="Audio track"
+                    aria-label={tr("Audio track")}
                     value={audio.current}
                     onChange={(e) => {
                       try {
@@ -3179,13 +3257,13 @@ export function Player({
                         if (preferences.audio && audio.languages[index])
                           remember({ audio: audio.languages[index] });
                       } catch {
-                        notify("Couldn’t switch audio tracks.");
+                        notify(tr("Couldn’t switch audio tracks."));
                       }
                     }}
                   >
                     {audio.current < 0 && (
                       <option value={-1} disabled>
-                        Stream default
+                        {tr("Stream default")}
                       </option>
                     )}
                     {audio.labels.map((name, i) => (
@@ -3200,7 +3278,7 @@ export function Player({
                 audio &&
                 (audio.languages[audio.current] || preferences.audio) && (
                   <label className="row">
-                    Remember audio language for this channel
+                    {tr("Remember audio language for this channel")}
                     <input
                       type="checkbox"
                       role="switch"
@@ -3216,14 +3294,15 @@ export function Player({
                   </label>
                 )}
               <small>
-                Original audio is preferred unless a saved channel language is
-                available.
+                {tr(
+                  "Original audio is preferred unless a saved channel language is available.",
+                )}
               </small>
               {validChannel(creator) &&
                 !listening &&
                 !!quality?.heights.length && (
                   <label className="row">
-                    Remember quality for this channel
+                    {tr("Remember quality for this channel")}
                     <input
                       type="checkbox"
                       role="switch"
@@ -3241,9 +3320,10 @@ export function Player({
               {!listening &&
                 (quality?.heights.length ? (
                   <label className="row">
-                    Quality · {networkProfile()}
+                    {tr("Quality · ")}
+                    {networkProfile()}
                     <select
-                      aria-label="Quality"
+                      aria-label={tr("Quality")}
                       value={choice}
                       onChange={(e) => {
                         rememberQuality(e.target.value, creator);
@@ -3252,29 +3332,33 @@ export function Player({
                       }}
                     >
                       <option value="auto">
-                        Auto{height ? " · " + height + "p" : ""}
+                        {tr("Auto")}
+                        {height ? " · " + height + "p" : ""}
                       </option>
-                      <option value="save">Data Saver</option>
-                      <option value="high">Higher quality</option>
+                      <option value="save">{tr("Data Saver")}</option>
+                      <option value="high">{tr("Higher quality")}</option>
                       {quality.heights.map((h) => (
                         <option key={h} value={h}>
-                          {h}p
+                          {h}
+                          {tr("p")}
                         </option>
                       ))}
                     </select>
                   </label>
                 ) : (
                   <div className="row">
-                    Quality{" "}
+                    {tr("Quality")}{" "}
                     <span>
-                      Auto{height ? " · " + height + "p" : ""} (system)
+                      {tr("Auto")}
+                      {height ? " · " + height + "p" : ""}
+                      {tr(" (system)")}
                     </span>
                   </div>
                 ))}
               <label className="row">
-                Sleep timer
+                {tr("Sleep timer")}
                 <select
-                  aria-label="Sleep timer"
+                  aria-label={tr("Sleep timer")}
                   value={
                     sleep > 0 ? "active" : sleep === -1 && stopAt ? -2 : sleep
                   }
@@ -3293,28 +3377,30 @@ export function Player({
                 >
                   {sleep > 0 && (
                     <option value="active" disabled>
-                      {minutesLeft} min left
+                      {minutesLeft}
+                      {tr(" min left")}
                     </option>
                   )}
-                  <option value={0}>Off</option>
+                  <option value={0}>{tr("Off")}</option>
                   {!item.live &&
                     !item.short &&
                     sections.chapters.length > 0 && (
-                      <option value={-2}>End of chapter</option>
+                      <option value={-2}>{tr("End of chapter")}</option>
                     )}
                   {[5, 10, 15, 30, 45, 60].map((n) => (
                     <option key={n} value={n}>
-                      {n} minutes
+                      {n}
+                      {tr(" minutes")}
                     </option>
                   ))}
                   {!(source?.live || item.live) && (
-                    <option value={-1}>End of video</option>
+                    <option value={-1}>{tr("End of video")}</option>
                   )}
                 </select>
               </label>
               {!item.short && (
                 <label className="row">
-                  Ambient mode
+                  {tr("Ambient mode")}
                   <input
                     type="checkbox"
                     role="switch"
@@ -3328,11 +3414,11 @@ export function Player({
                 </label>
               )}
               {economy && !item.short && (
-                <small>Battery saver pauses ambient mode.</small>
+                <small>{tr("Battery saver pauses ambient mode.")}</small>
               )}
               {ambient && !economy && !item.short && (
                 <label className="row">
-                  Glow intensity
+                  {tr("Glow intensity")}
                   <input
                     type="range"
                     min="10"
@@ -3356,7 +3442,7 @@ export function Player({
               )}
               {item.short && (
                 <label className="row">
-                  Auto-advance Shorts
+                  {tr("Auto-advance Shorts")}
                   <input
                     type="checkbox"
                     role="switch"
@@ -3369,13 +3455,13 @@ export function Player({
                 </label>
               )}
               <button onClick={() => show("Transcript")}>
-                Show transcript
+                {tr("Show transcript")}
               </button>
               {captionOptions}
               {!(source?.live || item.live) && (
                 <>
                   <button onClick={() => show("Save moment")}>
-                    Save moment
+                    {tr("Save moment")}
                   </button>
                   {!item.short && tools.controls}
                 </>
@@ -3391,12 +3477,12 @@ export function Player({
               <SkipPreferences />
               {!(source?.live || item.live) && (
                 <button onClick={() => show("Segments")}>
-                  Segments & most replayed
+                  {tr("Segments & most replayed")}
                 </button>
               )}
               {knownChannel && (
                 <label className="row">
-                  Disable SponsorBlock for this channel
+                  {tr("Disable SponsorBlock for this channel")}
                   <input
                     type="checkbox"
                     role="switch"
@@ -3412,61 +3498,110 @@ export function Player({
                 </label>
               )}
               <small>{lookup}</small>
-              <h2>Playback diagnostics</h2>
-              <small>iTube {version}</small>
+              <h2>{tr("Playback diagnostics")}</h2>
+              <small>
+                {tr("iTube ")}
+                {version}
+              </small>
               <p>
-                {stats.engine} · Direct from Google
+                {stats.engine}
+                {tr(" · Direct from Google")}
                 <br />
                 {metrics.firstFrame !== undefined
-                  ? "First frame"
-                  : "Playback start"}{" "}
-                · {metrics.firstFrame ?? metrics.firstPlay ?? "—"} ms
+                  ? tr("First frame")
+                  : tr("Playback start")}{" "}
+                · {metrics.firstFrame ?? metrics.firstPlay ?? "—"}
+                {tr(" ms")}
                 <br />
-                Stream lookup · {metrics.apiMs ?? "—"} ms{" "}
-                {metrics.prepared ? "(prepared)" : ""}
+                {tr("Stream lookup · ")}
+                {metrics.apiMs ?? "—"}
+                {tr(" ms")} {metrics.prepared ? tr("(prepared)") : ""}
                 <br />
                 {source && (
                   <>
-                    Format checks · {source.formatMs} ms (included in lookup)
+                    {tr("Format checks · ")}
+                    {source.formatMs}
+                    {tr(" ms (included in lookup)")}
                     <br />
                   </>
                 )}
                 {metrics.reused && (
                   <>
-                    Reused {metrics.reused} player
+                    {tr("Reused ")}
+                    {metrics.reused}
+                    {tr(" player")}
                     <br />
                   </>
                 )}
-                Request or stream failures · {metrics.failures}
+                {tr("Request or stream failures · ")}
+                {metrics.failures}
                 <br />
-                CDN refusals · {metrics.denials} · Recovered {metrics.recovered}{" "}
-                of {metrics.recoveries} retries
+                {tr("CDN refusals · ")}
+                {metrics.denials}
+                {tr(" · Recovered ")}
+                {metrics.recovered} {tr("of ")}
+                {metrics.recoveries}
+                {tr(" retries")}
                 <br />
-                Video details · {metrics.detailsMs ?? "—"} ms
+                {(() => {
+                  const phases = networkPhases(metrics.selectedAt);
+                  return (
+                    <>
+                      <br />
+                      {tr("DNS / Connect / TTFB · ")}
+                      {phases ? phases.join(" / ") + " ms" : tr("Unavailable")}
+                      <br />
+                      {tr("Metadata · ")}
+                      {metrics.metadataMs ?? "—"}
+                      {tr(" ms · First play · ")}
+                      {metrics.firstPlay ?? "—"}
+                      {tr(" ms")}
+                      <br />
+                    </>
+                  );
+                })()}
+                {tr("Video details · ")}
+                {metrics.detailsMs ?? "—"}
+                {tr(" ms")}
                 <br />
-                {stats.buffer}s buffered · {metrics.stalls} waits ·{" "}
-                {(metrics.waitMs / 1000).toFixed(1)}s waiting
+                {stats.buffer}
+                {tr("s buffered · ")}
+                {metrics.stalls}
+                {tr(" waits ·")} {(metrics.waitMs / 1000).toFixed(1)}
+                {tr("s waiting")}
                 <br />
-                {metrics.perMinute} waits/min
+                {metrics.perMinute}
+                {tr(" waits/min")}
                 <br />
-                {recoveries.current} automatic stream recoveries
+                {recoveries.current}
+                {tr(" automatic stream recoveries")}
                 <br />
-                {stats.dropped} of {stats.frames} frames dropped
+                {stats.dropped}
+                {tr(" of ")}
+                {stats.frames}
+                {tr(" frames dropped")}
               </p>
               <small>{sync}</small>
               <details>
-                <summary>Image cache · this session</summary>
+                <summary>{tr("Image cache · this session")}</summary>
                 <p>
-                  Card avatars · {imageStats.avatarHits} hits ·{" "}
-                  {imageStats.avatarMisses} misses
+                  {tr("Card avatars · ")}
+                  {imageStats.avatarHits}
+                  {tr(" hits ·")} {imageStats.avatarMisses}
+                  {tr(" misses")}
                   <br />
-                  {imageStats.shared} shared lookups
+                  {imageStats.shared}
+                  {tr(" shared lookups")}
                   <br />
-                  Thumbnail choices · {imageStats.thumbnailHits} hits ·{" "}
-                  {imageStats.thumbnailMisses} misses
+                  {tr("Thumbnail choices · ")}
+                  {imageStats.thumbnailHits}
+                  {tr(" hits ·")} {imageStats.thumbnailMisses}
+                  {tr(" misses")}
                 </p>
                 <small>
-                  Image choices are counted separately from browser downloads.
+                  {tr(
+                    "Image choices are counted separately from browser downloads.",
+                  )}
                 </small>
               </details>
               <button
@@ -3476,7 +3611,7 @@ export function Player({
                 }}
               >
                 <RotateCw />
-                Reload stream
+                {tr("Reload stream")}
               </button>
             </div>
           )}

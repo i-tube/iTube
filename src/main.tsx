@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { hasReading } from "./Reading";
 import { requestedSignIn, leaveGuest, isGuest } from "./guest";
 import { guestStorage } from "./profileStorage";
@@ -56,17 +57,20 @@ function ActivationCard({
       "google.com",
     ].includes(url.hostname)
   )
-    return <p>Unrecognized activation address. Reload to try again.</p>;
+    return <p>{tr("Unrecognized activation address. Reload to try again.")}</p>;
   if (opened)
     return (
       <>
-        <strong role="status">Waiting for Google approval…</strong>
+        <strong role="status">{tr("Waiting for Google approval…")}</strong>
         <p>
-          Approve the code once in Google, then return here. If Google says the
-          code was already redeemed, wait here while iTube checks.
+          {tr(
+            "Approve the code once in Google, then return here. If Google says the code was already redeemed, wait here while iTube checks.",
+          )}
         </p>
         <p>
-          If sign-in doesn't finish, close the Google tab and get a new code.
+          {tr(
+            "If sign-in doesn't finish, close the Google tab and get a new code.",
+          )}
         </p>
       </>
     );
@@ -98,9 +102,10 @@ function ActivationCard({
     <>
       <strong className="code">{request.user_code}</strong>
       <p>
-        {manual ? "Press and hold the code to copy it. " : ""}Paste the code on
-        Google’s page and approve. Close the Google tab to return here. iTube
-        will finish signing in automatically.
+        {manual ? tr("Press and hold the code to copy it. ") : ""}
+        {tr(
+          "Paste the code on Google’s page and approve. Close the Google tab to return here. iTube will finish signing in automatically.",
+        )}
       </p>
       {manual || copied ? (
         <a
@@ -109,11 +114,11 @@ function ActivationCard({
           target="_blank"
           rel="noopener noreferrer"
         >
-          {copied ? "Code copied · Open Google" : "Continue to Google"}
+          {copied ? tr("Code copied · Open Google") : tr("Continue to Google")}
         </a>
       ) : (
         <button className="connect" onClick={copyAndOpen} disabled={copying}>
-          Copy code and open Google
+          {tr("Copy code and open Google")}
         </button>
       )}
       <small>{request.verification_url}</small>
@@ -265,7 +270,7 @@ function Root() {
         />
         {temporary && (
           <button className="toast" onClick={() => temp(false)}>
-            Storage unavailable. Signed in for this tab only. ×
+            {tr("Storage unavailable. Signed in for this tab only. ×")}
           </button>
         )}
       </>
@@ -277,10 +282,12 @@ function Root() {
     <main className="welcome">
       <div className="brand">
         <img src="/icon.svg" alt="" />
-        iTube
+        {tr("iTube")}
       </div>
       <section className="intro">
-        <h1>{code ? "Connect your account" : "Your YouTube library"}</h1>
+        <h1>
+          {code ? tr("Connect your account") : tr("Your YouTube library")}
+        </h1>
         {code ? (
           <>
             <ActivationCard pending={code} signal={active.current!.signal} />
@@ -291,38 +298,38 @@ function Root() {
                 void signIn();
               }}
             >
-              Get a new code
+              {tr("Get a new code")}
             </button>
           </>
         ) : (
           <p>
-            Sign in to pick up where you left off, see recommendations and
-            browse your subscriptions.
+            {tr(
+              "Sign in to pick up where you left off, see recommendations and browse your subscriptions.",
+            )}
           </p>
         )}
         {!busy && failedRestore && (
           <button className="connect" onClick={restoreLogin}>
-            Retry saved sign-in
+            {tr("Retry saved sign-in")}
           </button>
         )}
         {!busy && (
           <button className="connect" onClick={() => signIn()}>
             {message && !failedRestore && !message.includes("guest mode")
-              ? "Get a new code"
-              : "Sign in to YouTube"}
+              ? tr("Get a new code")
+              : tr("Sign in to YouTube")}
           </button>
         )}
         {!busy && !code && !failedRestore && (
           <button className="guestButton" onClick={() => void browseGuest()}>
-            Continue as guest
+            {tr("Continue as guest")}
           </button>
         )}
-        {message && <p role="status">{message}</p>}
+        {message && <p role="status">{tr(message)}</p>}
         <small>
-          Guest mode uses local saves and history. YouTube still receives
-          requests. Approve only the code shown here. Your sign-in passes
-          through this server and stays on this device until you sign out or
-          clear website data.
+          {tr(
+            "Guest mode uses local saves and history. YouTube still receives requests. Approve only the code shown here. Your sign-in passes through this server and stays on this device until you sign out or clear website data.",
+          )}
         </small>
       </section>
     </main>

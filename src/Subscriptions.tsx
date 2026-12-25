@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useState, useEffect, useRef, useContext } from "react";
 import { sourceId } from "./Collections";
 import type { Video } from "./browser";
@@ -133,20 +134,24 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
       <section className="subTools">
         {alerts.length > 0 && (
           <button role="status" onClick={() => show([])}>
-            New · {alerts.map((v) => v.title).join(" · ")} ×
+            {tr("New · ")}
+            {alerts.map((v) => v.title).join(" · ")} ×
           </button>
         )}
         <div className="row">
           <select
-            aria-label="Upload filter"
+            aria-label={tr("Upload filter")}
             value={filter}
             onChange={(e) => select(e.target.value)}
           >
-            <option value="">All uploads</option>
-            <option value="favorites">Favorites</option>
-            <option value="unread">Unread</option>
-            <option value="read">Read or watched</option>
-            <option value="catchup">Since last visit · {fresh.size}</option>
+            <option value="">{tr("All uploads")}</option>
+            <option value="favorites">{tr("Favorites")}</option>
+            <option value="unread">{tr("Unread")}</option>
+            <option value="read">{tr("Read or watched")}</option>
+            <option value="catchup">
+              {tr("Since last visit · ")}
+              {fresh.size}
+            </option>
             {groups.map((g) => (
               <option key={g} value={"group:" + g}>
                 {g}
@@ -159,24 +164,31 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
               show([]);
             }}
           >
-            Mark {visible.length} read
+            {tr("Mark ")}
+            {visible.length}
+            {tr(" read")}
           </button>
         </div>
         <details onToggle={(e) => expand(e.currentTarget.open)}>
-          <summary>Upload inbox · {unread.length} unread</summary>
+          <summary>
+            {tr("Upload inbox · ")}
+            {unread.length}
+            {tr(" unread")}
+          </summary>
           {expanded && (
             <div className="lab">
               <small>
-                Based on loaded uploads. First visit sets the catch-up point.
-                Select a channel above the feed to mark its uploads together.
+                {tr(
+                  "Based on loaded uploads. First visit sets the catch-up point. Select a channel above the feed to mark its uploads together.",
+                )}
               </small>
               {sequences.length > 0 && (
                 <select
-                  aria-label="Episode series"
+                  aria-label={tr("Episode series")}
                   value={series}
                   onChange={(e) => choose(e.target.value)}
                 >
-                  <option value="">All uploads</option>
+                  <option value="">{tr("All uploads")}</option>
                   {sequences.map(([key, rows]) => (
                     <option key={key} value={key}>
                       {rows[0].v.by} · {key.split(" · ").slice(1).join(" · ")}
@@ -188,10 +200,10 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
                 <div className="inboxRow" key={v.id}>
                   <button onClick={() => play(v)}>{v.title}</button>
                   {progress(v) ? (
-                    <small>Watched</small>
+                    <small>{tr("Watched")}</small>
                   ) : (
                     <button onClick={() => update(v)}>
-                      {seen.has(v.id) ? "Mark unread" : "Mark read"}
+                      {seen.has(v.id) ? tr("Mark unread") : tr("Mark read")}
                     </button>
                   )}
                 </div>
@@ -200,13 +212,13 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
           )}
         </details>
         <details>
-          <summary>Organize channels</summary>
+          <summary>{tr("Organize channels")}</summary>
           <select
-            aria-label="Manage channel"
+            aria-label={tr("Manage channel")}
             value={editing}
             onChange={(e) => edit(e.target.value)}
           >
-            <option value="">Choose channel</option>
+            <option value="">{tr("Choose channel")}</option>
             {Array.from(channels, ([id, name]) => (
               <option key={id} value={id}>
                 {name || id}
@@ -216,7 +228,7 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
           {editing && (
             <>
               <label className="row">
-                Favorite
+                {tr("Favorite")}
                 <input
                   type="checkbox"
                   checked={!!choice?.favorite}
@@ -224,7 +236,7 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
                 />
               </label>
               <label className="row">
-                Group
+                {tr("Group")}
                 <input
                   maxLength={36}
                   list="uploadGroups"
@@ -241,7 +253,7 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
                 ))}
               </datalist>
               <label className="row">
-                New upload alerts
+                {tr("New upload alerts")}
                 <input
                   type="checkbox"
                   checked={!!choice?.alerts}
@@ -251,8 +263,9 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
             </>
           )}
           <small>
-            On this device only. Alerts appear here when Subscriptions
-            refreshes.
+            {tr(
+              "On this device only. Alerts appear here when Subscriptions refreshes.",
+            )}
           </small>
         </details>
       </section>

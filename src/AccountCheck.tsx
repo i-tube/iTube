@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useContext, useRef, useState, useEffect } from "react";
 import { Context } from "./library";
 import { browse, historyRemoval, playlistEntries } from "./browser";
@@ -71,14 +72,14 @@ export function AccountCheck() {
   }
   return (
     <details>
-      <summary>Account diagnostics</summary>
+      <summary>{tr("Account diagnostics")}</summary>
       <small>
-        Reads the first pages of History, Playlists and notifications. Opening
-        the inbox can clear YouTube’s unseen count. No edits are made. Results
-        stay here.
+        {tr(
+          "Reads the first pages of History, Playlists and notifications. Opening the inbox can clear YouTube’s unseen count. No edits are made. Results stay here.",
+        )}
       </small>
       <button disabled={busy} onClick={check}>
-        {busy ? "Checking…" : "Check account features"}
+        {busy ? tr("Checking…") : tr("Check account features")}
       </button>
       <div role="status">
         {summary.map((line) => (

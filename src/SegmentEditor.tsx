@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useState, type RefObject } from "react";
 import {
   categories,
@@ -111,7 +112,7 @@ export function SegmentEditor({
   return (
     <div className="personal segmentView">
       {available && (
-        <div className="segmentMap" aria-label="Video timeline">
+        <div className="segmentMap" aria-label={tr("Video timeline")}>
           {heat.map((h, i) => (
             <i
               key={i}
@@ -140,19 +141,21 @@ export function SegmentEditor({
       )}
       {peak && (
         <button onClick={() => go(peak.time)}>
-          Most replayed · {clock(peak.time)}
+          {tr("Most replayed · ")}
+          {clock(peak.time)}
         </button>
       )}
       {marks.highlight !== undefined && (
         <button onClick={() => go(marks.highlight!)}>
-          Community highlight · {clock(marks.highlight)}
+          {tr("Community highlight · ")}
+          {clock(marks.highlight)}
         </button>
       )}
       {parts.length === 0 && (
         <small>
           {enabled
-            ? "No enabled segments available."
-            : "SponsorBlock is disabled."}
+            ? tr("No enabled segments available.")
+            : tr("SponsorBlock is disabled.")}
         </small>
       )}
       {parts.map((p, i) => (
@@ -162,7 +165,7 @@ export function SegmentEditor({
             {categories[p.category][0]} · {clock(p.start)} – {clock(p.end)}
           </button>
           <div className="personalChips">
-            <button onClick={() => go(p.end)}>Skip to end</button>
+            <button onClick={() => go(p.end)}>{tr("Skip to end")}</button>
             {p.uuid &&
               [1, 0].map((vote) => (
                 <button
@@ -177,7 +180,7 @@ export function SegmentEditor({
                     });
                   }}
                 >
-                  {vote ? "Upvote" : "Downvote"}
+                  {vote ? tr("Upvote") : tr("Downvote")}
                 </button>
               ))}
           </div>
@@ -185,10 +188,10 @@ export function SegmentEditor({
       ))}
       {validChannel(creator) && (
         <details>
-          <summary>Channel category overrides</summary>
+          <summary>{tr("Channel category overrides")}</summary>
           {keys.map((k) => (
             <label key={k} className="row">
-              {categories[k][0]}
+              {tr(categories[k][0])}
               <select
                 value={overrides[creator]?.[k] || ""}
                 onChange={(e) => {
@@ -201,7 +204,7 @@ export function SegmentEditor({
                   change(next);
                 }}
               >
-                <option value="">Default</option>
+                <option value="">{tr("Default")}</option>
                 {["Auto", "Ask", "Off"].map((x) => (
                   <option key={x}>{x}</option>
                 ))}
@@ -209,29 +212,30 @@ export function SegmentEditor({
             </label>
           ))}
           <small>
-            Global Off and disabled channels take priority. Ask mode never skips
-            automatically.
+            {tr(
+              "Global Off and disabled channels take priority. Ask mode never skips automatically.",
+            )}
           </small>
         </details>
       )}
       {enabled && available && (
         <details>
-          <summary>Submit a segment</summary>
+          <summary>{tr("Submit a segment")}</summary>
           <label className="row">
-            Category
+            {tr("Category")}
             <select
               value={category}
               onChange={(e) => choose(e.target.value as Category)}
             >
               {keys.map((k) => (
                 <option value={k} key={k}>
-                  {categories[k][0]}
+                  {tr(categories[k][0])}
                 </option>
               ))}
             </select>
           </label>
           <label className="row">
-            From (seconds)
+            {tr("From (seconds)")}
             <input
               type="number"
               step="0.01"
@@ -244,7 +248,7 @@ export function SegmentEditor({
             />
           </label>
           <label className="row">
-            To (seconds)
+            {tr("To (seconds)")}
             <input
               type="number"
               step="0.01"
@@ -258,14 +262,17 @@ export function SegmentEditor({
           </label>
           <div className="personalChips">
             <button onClick={() => start(media.current!.currentTime)}>
-              Mark start
+              {tr("Mark start")}
             </button>
             <button onClick={() => end(media.current!.currentTime)}>
-              Mark end
+              {tr("Mark end")}
             </button>
           </div>
           <small>
-            {from?.toFixed(2) ?? "—"} to {to?.toFixed(2) ?? "—"} seconds
+            {from?.toFixed(2) ?? "—"}
+            {tr(" to ")}
+            {to?.toFixed(2) ?? "—"}
+            {tr(" seconds")}
           </small>
           <button
             disabled={
@@ -280,19 +287,23 @@ export function SegmentEditor({
               review({ from: from!, to: to!, category });
             }}
           >
-            Review segment
+            {tr("Review segment")}
           </button>
           <a
             href="https://wiki.sponsor.ajay.app/w/Guidelines"
             target="_blank"
             rel="noreferrer"
           >
-            SponsorBlock guidelines ↗
+            {tr("SponsorBlock guidelines ↗")}
           </a>
         </details>
       )}
       {enabled && action && (
-        <div className="publish" role="group" aria-label="Confirm contribution">
+        <div
+          className="publish"
+          role="group"
+          aria-label={tr("Confirm contribution")}
+        >
           <strong>
             {"vote" in action
               ? (action.vote ? "Upvote " : "Downvote ") + action.title
@@ -304,9 +315,9 @@ export function SegmentEditor({
                 " s"}
           </strong>
           <p>
-            This sends the video ID, your contribution and a persistent profile
-            ID directly to SponsorBlock. Segments are public. The service
-            receives your IP address.
+            {tr(
+              "This sends the video ID, your contribution and a persistent profile ID directly to SponsorBlock. Segments are public. The service receives your IP address.",
+            )}
           </p>
           <button
             disabled={busy}
@@ -314,14 +325,16 @@ export function SegmentEditor({
               wait(true);
               try {
                 await send(id, length, action);
-                tell("Sent to SponsorBlock");
+                tell(tr("Sent to SponsorBlock"));
                 if ("from" in action) {
                   start(undefined);
                   end(undefined);
                 }
               } catch {
                 tell(
-                  "Couldn’t confirm the contribution. Check before trying again.",
+                  tr(
+                    "Couldn’t confirm the contribution. Check before trying again.",
+                  ),
                 );
               } finally {
                 wait(false);
@@ -329,10 +342,10 @@ export function SegmentEditor({
               }
             }}
           >
-            Confirm and send
+            {tr("Confirm and send")}
           </button>
           <button disabled={busy} onClick={() => review(undefined)}>
-            Cancel
+            {tr("Cancel")}
           </button>
         </div>
       )}

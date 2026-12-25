@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { X } from "lucide-react";
 import { useVideoDrawer } from "./videoDrawer";
 import { Skeletons } from "./Skeletons";
@@ -137,20 +138,20 @@ export function Recommendations({
       className={landscape ? "recommendations videoDrawer" : "recommendations"}
       inert={landscape && !open}
       data-open={(landscape && open) || undefined}
-      aria-label={landscape ? "More videos" : undefined}
+      aria-label={landscape ? tr("More videos") : undefined}
       role={landscape ? "dialog" : undefined}
     >
       {landscape && (
         <div className="drawerTitle">
-          <span>More videos</span>
+          <span>{tr("More videos")}</span>
           <input
             type="search"
-            aria-label="Filter more videos"
-            placeholder="Title or channel"
+            aria-label={tr("Filter more videos")}
+            placeholder={tr("Title or channel")}
             value={term}
             onChange={(e) => search(e.target.value)}
           />
-          <button aria-label="Close" onClick={close}>
+          <button aria-label={tr("Close")} onClick={close}>
             <X size={21} />
           </button>
         </div>
@@ -159,7 +160,7 @@ export function Recommendations({
         className="watchFilters"
         ref={bar}
         role="group"
-        aria-label="Video categories"
+        aria-label={tr("Video categories")}
       >
         {filters.map((f) => (
           <button
@@ -186,20 +187,20 @@ export function Recommendations({
       >
         {error ? (
           <button className="more" onClick={() => void choose(chosen)}>
-            Retry recommendations
+            {tr("Retry recommendations")}
           </button>
         ) : !items ? (
           <Skeletons count={2} />
         ) : items.length ? (
           landscape && term.trim() && !items.some(matches) ? (
-            <p>No matching videos</p>
+            <p>{tr("No matching videos")}</p>
           ) : (
             items
               .filter((v) => !landscape || matches(v))
               .map((c) => <Card compact key={c.id} video={c} />)
           )
         ) : (
-          <p>No other videos available.</p>
+          <p>{tr("No other videos available.")}</p>
         )}
       </div>
     </section>

@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { usePending } from "./pending";
 import { reportError } from "./diagnostics";
 import { accepted } from "./browser";
@@ -31,7 +32,7 @@ export function Save({
         if (active) set(result);
       })
       .catch(() => {
-        if (active) fail("Couldn’t load your playlists.");
+        if (active) fail(tr("Couldn’t load your playlists."));
       });
     return () => {
       active = false;
@@ -62,17 +63,17 @@ export function Save({
       close();
     } catch {
       reportError("playlist_write");
-      fail("Couldn’t confirm the change. Check YouTube before retrying.");
+      fail(tr("Couldn’t confirm the change. Check YouTube before retrying."));
     } finally {
       select("");
       done();
     }
   }
   return (
-    <Sheet title="Save to" close={close}>
+    <Sheet title={tr("Save to")} close={close}>
       <div className="list saveLists">
         <NewPlaylist video={item} done={close} />
-        <h2>YouTube</h2>
+        <h2>{tr("YouTube")}</h2>
         {lists?.map(({ id, title, selected: original }) => {
           const selected = target === id ? !original : original;
           return (
@@ -88,12 +89,14 @@ export function Save({
             </button>
           );
         })}
-        {!lists && !error && <p role="status">Loading playlists…</p>}
-        {error && <p role="alert">{error}</p>}
+        {!lists && !error && <p role="status">{tr("Loading playlists…")}</p>}
+        {error && <p role="alert">{tr(error)}</p>}
         {error && !lists && (
-          <button onClick={() => retry((n) => n + 1)}>Retry playlists</button>
+          <button onClick={() => retry((n) => n + 1)}>
+            {tr("Retry playlists")}
+          </button>
         )}
-        <h2>This device</h2>
+        <h2>{tr("This device")}</h2>
         <button
           disabled={busy}
           onClick={() => {
@@ -103,8 +106,8 @@ export function Save({
         >
           <Bookmark />
           {saved.some((v) => v.id === item.id)
-            ? "Remove from this device"
-            : "Save on this device"}
+            ? tr("Remove from this device")
+            : tr("Save on this device")}
         </button>
       </div>
     </Sheet>

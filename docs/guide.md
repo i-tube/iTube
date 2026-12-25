@@ -1,5 +1,21 @@
 # Using iTube
 
+## What's new in 1.34
+
+- **Home.** Enable **Look deeper on refresh** to check up to four additional pages when a manual refresh keeps returning familiar videos. This uses more data. With **Local recommendations** enabled, you can also hide repeatedly ignored videos on **All**. Turn off **Mobile Home layout** to keep YouTube’s order.
+- **Shorts.** Swipe back to revisit a recent Short at its previous position within the same session. Tap the title to expand the description and reach the comments. Double-tap to like.
+- **Library.** Choose **Select videos** to queue or save several loaded videos at once. Organize saved videos into collections with thumbnail covers, or filter a custom feed by videos, Shorts or unfinished items. YouTube removals require confirmation and are limited to eligible entries.
+- **Language.** Open **Settings → Appearance and gestures → Interface language** to follow the device or select German or English. Changing the interface reloads the app. Video audio preferences stay separate. YouTube content and some messages may retain their original wording.
+- **Playback.** Automatic stream selection considers repeated slow starts for each network profile. Diagnostics show DNS, connection and first-byte timings for the first observable video CDN request. Missing values can mean the browser or CDN [withheld timing information](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Timing-Allow-Origin). A prepared stream can still need a tap under [iPhone playback rules](https://webkit.org/blog/6784/new-video-policies-for-ios/).
+
+### Sync two devices
+
+Ask your host to [enable WebDAV](install.md) first. Use **Settings → Privacy and storage → Encrypted backup & WebDAV**. Choose a long passphrase, then **Sync manually via WebDAV**. Enter the same dedicated file URL and passphrase on each device. Use a separate file for each account and keep it separate from backup exports. Keep an independent backup before merging profiles.
+
+Pause playback and keep iTube open. Tap **Sync changes** on the first device, then on the second. Confirm incoming changes to reload. Sync the first device again to receive changes made on the second. Settings, bookmarks, queue and recent playback positions are merged. Newer timestamps win for playback positions. If both copies changed the same setting or reordered the queue, choose which copy to keep and sync again. An unchanged copy needs no upload. Each write replaces the entire encrypted file using a conditional request.
+
+The app does not schedule background transfers. [Background Sync](https://developer.mozilla.org/en-US/docs/Web/API/Background_Synchronization_API) has limited browser support. Treat the [installed iPhone app and Safari](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/) as separate clients. [Browser storage can be evicted](https://webkit.org/blog/14403/updates-to-storage-policy/), which can also clear the local merge history.
+
 ## What's new in 1.33
 
 ### Faster controls and playback

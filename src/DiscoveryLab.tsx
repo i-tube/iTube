@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useContext, useEffect, useMemo, useState } from "react";
 import type { Video, Page } from "./browser";
 import { read, store, Context } from "./library";
@@ -140,14 +141,31 @@ export function useDiscovery(
           : "Lower priority after skips or dismissals.";
     const topic = match(v);
     return (
-      reason +
-      (topic ? " Shared interest · " + topic + "." : "") +
-      (finished.has(v.id) ? " Already finished." : "") +
-      (seen.has(v.id) ? " Shown before." : "")
+      tr(reason) +
+      (topic ? tr(" Shared interest · ") + topic + "." : "") +
+      (finished.has(v.id) ? tr(" Already finished.") : "") +
+      (seen.has(v.id) ? tr(" Shown before.") : "")
     );
   }
   const counted = useMemo(() => new Set<string>(), [generation, active]);
+  const opened = useMemo(
+    () => new Set(data.events.filter((v) => v.opened).map((v) => v.id)),
+    [data],
+  );
   const rank = (items: Video[]) => {
+    if (active && lens === "All" && read("smartAll", false)) {
+      const threshold = read<number>("ignoreCount", 3);
+      const filtered = items.filter(
+        (v) =>
+          v.short ||
+          v.live ||
+          !threshold ||
+          v.progress ||
+          opened.has(v.id) ||
+          (data.ignored?.[v.id] || 0) < threshold,
+      );
+      return filtered.some((v) => !v.short && !v.live) ? filtered : items;
+    }
     if (!enabled) return items;
 
     const ignored = read<number>("ignoreCount", 3),
@@ -278,7 +296,7 @@ export function DiscoverySettings({
   return (
     <section>
       <label className="row">
-        Local recommendations
+        {tr("Local recommendations")}
         <input
           role="switch"
           type="checkbox"
@@ -290,17 +308,43 @@ export function DiscoverySettings({
         />
       </label>
       <small>
-        Unlock five extra Home feeds. Rank regular videos on this device using
-        visible cards, viewing time, completions, recurring topics, quick exits
-        and ratings. Turning this off stops learning.
+        {tr(
+          "Unlock five extra Home feeds. Rank regular videos on this device using visible cards, viewing time, completions, recurring topics, quick exits and ratings. Turning this off stops learning.",
+        )}
       </small>
+      <label className="row">
+        {tr("Look deeper on refresh")}
+        <input
+          type="checkbox"
+          role="switch"
+          defaultChecked={read("freshPull", false)}
+          onChange={(e) => store("freshPull", e.target.checked)}
+        />
+      </label>
+      <small>
+        {tr(
+          "On repeated Home results, check up to four more pages for fresh videos. Uses more data.",
+        )}
+      </small>
+      {enabled && (
+        <label className="row">
+          {tr("Hide repeatedly ignored videos on All")}
+          <input
+            type="checkbox"
+            role="switch"
+            defaultChecked={read("smartAll", false)}
+            onChange={(e) => store("smartAll", e.target.checked)}
+          />
+        </label>
+      )}
       {enabled && (
         <>
           <Interests />
           <label className="discoveryScale">
-            Discovery · {balance}%
+            {tr("Discovery · ")}
+            {balance}%
             <input
-              aria-label="Discovery"
+              aria-label={tr("Discovery")}
               type="range"
               min="0"
               max="100"
@@ -312,21 +356,22 @@ export function DiscoverySettings({
               }}
             />
             <span>
-              Familiar <b>New creators</b>
+              {tr("Familiar ")}
+              <b>{tr("New creators")}</b>
             </span>
           </label>
         </>
       )}
       <button
         onClick={() => {
-          if (confirm("Clear learned recommendations for this profile?")) {
+          if (confirm(tr("Clear learned recommendations for this profile?"))) {
             store("discoveryModel", { events: [], seen: [] });
             change(false);
             store("localRank", false);
           }
         }}
       >
-        Reset local recommendations
+        {tr("Reset local recommendations")}
       </button>
     </section>
   );
@@ -363,45 +408,48 @@ function Interests() {
   }
   return (
     <details className="lab">
-      <summary>Learned interests & repetition</summary>
+      <summary>{tr("Learned interests & repetition")}</summary>
       <label>
-        Creator target per six cards
+        {tr("Creator target per six cards")}
         <select
           defaultValue={read("creatorLimit", 2)}
           onChange={(e) => store("creatorLimit", +e.target.value)}
         >
           {[0, 1, 2, 3].map((n) => (
             <option key={n} value={n}>
-              {n || "Unlimited"}
+              {n || tr("Unlimited")}
             </option>
           ))}
         </select>
       </label>
       <label>
-        Hide ignored videos after
+        {tr("Hide ignored videos after")}
         <select
           defaultValue={read("ignoreCount", 3)}
           onChange={(e) => store("ignoreCount", +e.target.value)}
         >
           {[0, 2, 3, 5].map((n) => (
             <option key={n} value={n}>
-              {n ? n + " appearances" : "Never"}
+              {n ? n + tr(" appearances") : tr("Never")}
             </option>
           ))}
         </select>
       </label>
       <p>
-        Changes apply on the next Home refresh. Reset individual topics or
-        creators below.
+        {tr(
+          "Changes apply on the next Home refresh. Reset individual topics or creators below.",
+        )}
       </p>
       {interests(data).map(([t, n]) => (
         <button key={t} onClick={() => reset(t, true)}>
-          Forget topic · {t} ({n})
+          {tr("Forget topic · ")}
+          {t} ({n})
         </button>
       ))}
       {[...scores(data).keys()].map((c) => (
         <button key={c} onClick={() => reset(c)}>
-          Forget creator · {data.events.find((e) => e.channel === c)?.name || c}
+          {tr("Forget creator · ")}
+          {data.events.find((e) => e.channel === c)?.name || c}
         </button>
       ))}
     </details>
@@ -424,7 +472,10 @@ export function Topics({ items }: { items: Video[] }) {
     <>
       {sets.map(({ t, items }) => (
         <section className="topicShelf" key={t}>
-          <h3>More about {t}</h3>
+          <h3>
+            {tr("More about ")}
+            {t}
+          </h3>
           <div>
             {items.slice(0, 8).map((v) => (
               <button key={v.id} onClick={() => play(v)}>

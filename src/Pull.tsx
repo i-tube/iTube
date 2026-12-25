@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { feedY } from "./feedScroll";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
@@ -82,10 +83,10 @@ export function Pull({
       role="status"
       aria-label={
         pending
-          ? "Refreshing"
+          ? tr("Refreshing")
           : height >= threshold
-            ? "Release to refresh"
-            : "Pull to refresh"
+            ? tr("Release to refresh")
+            : tr("Pull to refresh")
       }
     >
       {(pending || height > 0) && (

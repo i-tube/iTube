@@ -9,6 +9,7 @@ export async function freshRecommendations(
   first: Page,
   active: () => boolean,
   hidden: Set<string>,
+  deep = false,
 ) {
   const seen = new Set(recent.get(user));
   for (const v of previous.items) seen.add(v.id);
@@ -20,9 +21,15 @@ export async function freshRecommendations(
   const returning = recent.has(user);
   if (active()) recent.set(user, new Set([...seen].slice(-300)));
   const head = videos(first).slice(0, 3);
-  if (!head.length || !head.every((v) => seen.has(v.id))) return first;
+  if (
+    !head.length ||
+    (!deep && !head.every((v) => seen.has(v.id))) ||
+    (deep && head.every((v) => !seen.has(v.id)))
+  )
+    return first;
   const earlier = videos(previous);
   if (
+    !deep &&
     videos(first).length < 5 &&
     !head.every((v, i) => earlier[i]?.id === v.id) &&
     !returning
@@ -36,7 +43,20 @@ export async function freshRecommendations(
     returning && previous.client === first.client && previous.token
       ? { ...first, token: previous.token }
       : first;
-  for (let i = 0; i < 2 && !videos(page).some((v) => !seen.has(v.id)); i++) {
+  const freshCount = () =>
+    new Set(
+      pages.flatMap((p) =>
+        videos(p)
+          .filter((v) => !seen.has(v.id))
+          .map((v) => v.id),
+      ),
+    ).size;
+  for (
+    let i = 0;
+    i < (deep ? 4 : 2) &&
+    (deep ? freshCount() < 4 : !videos(page).some((v) => !seen.has(v.id)));
+    i++
+  ) {
     if (!page.token || tokens.has(page.token) || !active()) break;
     tokens.add(page.token);
     try {
@@ -60,7 +80,7 @@ export async function freshRecommendations(
       page = first;
   }
   if (!active()) return first;
-  if (!videos(page).some((v) => !seen.has(v.id))) {
+  if (!freshCount()) {
     // Don't bounce back to the original batch on the next pull. Keep
     // genuinely changed shelves and non-video cards from the new response.
     if (

@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   ChevronsLeft,
@@ -143,10 +144,10 @@ export function useDeck(
       <div className="deskControls">
         {fine && (
           <div className="stepButtons">
-            <button aria-label="Previous frame" onClick={() => step(-1)}>
+            <button aria-label={tr("Previous frame")} onClick={() => step(-1)}>
               <StepBack size={18} />
             </button>
-            <button aria-label="Next frame" onClick={() => step(1)}>
+            <button aria-label={tr("Next frame")} onClick={() => step(1)}>
               <StepForward size={18} />
             </button>
           </div>
@@ -154,11 +155,11 @@ export function useDeck(
         <div className="deskSize">
           <button aria-pressed={theater} onClick={() => theatre(!theater)}>
             <Monitor size={18} />
-            Theater
+            {tr("Theater")}
           </button>
           {!theater && (
             <input
-              aria-label="Player width"
+              aria-label={tr("Player width")}
               type="range"
               min="48"
               max="72"
@@ -174,9 +175,9 @@ export function useDeck(
     ),
     controls: (
       <details className="captionOptions">
-        <summary>Player controls & shortcuts</summary>
+        <summary>{tr("Player controls & shortcuts")}</summary>
         <label className="row">
-          Forward double-tap
+          {tr("Forward double-tap")}
           <select
             value={forward}
             onChange={(e) => {
@@ -184,16 +185,17 @@ export function useDeck(
               store("forwardStep", +e.target.value);
             }}
           >
-            <option value={0}>Match rewind</option>
+            <option value={0}>{tr("Match rewind")}</option>
             {[5, 10, 15, 30, 60].map((n) => (
               <option key={n} value={n}>
-                {n} seconds
+                {n}
+                {tr(" seconds")}
               </option>
             ))}
           </select>
         </label>
         <label className="row">
-          Show frame buttons
+          {tr("Show frame buttons")}
           <input
             type="checkbox"
             role="switch"
@@ -205,11 +207,12 @@ export function useDeck(
           />
         </label>
         <small>
-          Frame steps pause first. Timing follows the stream rate, a sample or a
-          30 fps estimate. The browser chooses the actual frame.
+          {tr(
+            "Frame steps pause first. Timing follows the stream rate, a sample or a 30 fps estimate. The browser chooses the actual frame.",
+          )}
         </small>
         <label className="row">
-          Keyboard shortcuts
+          {tr("Keyboard shortcuts")}
           <input
             type="checkbox"
             role="switch"
@@ -221,8 +224,9 @@ export function useDeck(
           />
         </label>
         <small>
-          K play/pause · J/L ±10s · arrows ±5s · digits seek · comma/period step
-          · T theater · F fullscreen · M mute · Shift+N next
+          {tr(
+            "K play/pause · J/L ±10s · arrows ±5s · digits seek · comma/period step · T theater · F fullscreen · M mute · Shift+N next",
+          )}
         </small>
       </details>
     ),
@@ -234,10 +238,10 @@ export function AudioSettings({ v }: { v: Video }) {
   const [rewind, choose] = useState(() => read<number>("podcastRewind", 0));
   return (
     <details className="captionOptions">
-      <summary>Listening preferences</summary>
+      <summary>{tr("Listening preferences")}</summary>
       {validChannel(v.channel) && (
         <label className="row">
-          Start this channel in audio only
+          {tr("Start this channel in audio only")}
           <input
             type="checkbox"
             role="switch"
@@ -254,7 +258,7 @@ export function AudioSettings({ v }: { v: Video }) {
         </label>
       )}
       <label className="row">
-        Rewind after a minute paused
+        {tr("Rewind after a minute paused")}
         <select
           value={after}
           onChange={(e) => {
@@ -264,13 +268,13 @@ export function AudioSettings({ v }: { v: Video }) {
         >
           {[0, 5, 10, 15, 30].map((n) => (
             <option key={n} value={n}>
-              {n ? n + " seconds" : "Off"}
+              {n ? n + tr(" seconds") : tr("Off")}
             </option>
           ))}
         </select>
       </label>
       <label className="row">
-        Rewind saved audio position
+        {tr("Rewind saved audio position")}
         <select
           value={rewind}
           onChange={(e) => {
@@ -280,14 +284,15 @@ export function AudioSettings({ v }: { v: Video }) {
         >
           {[0, 5, 10, 15, 30].map((x) => (
             <option key={x} value={x}>
-              {x ? x + " seconds" : "Off"}
+              {x ? x + tr(" seconds") : tr("Off")}
             </option>
           ))}
         </select>
       </label>
       <small>
-        Applies when reopening a saved position. Explicit timestamps and retries
-        keep their place. Unavailable audio falls back to video.
+        {tr(
+          "Applies when reopening a saved position. Explicit timestamps and retries keep their place. Unavailable audio falls back to video.",
+        )}
       </small>
     </details>
   );
@@ -332,11 +337,12 @@ export function Listening({
     return () => el.removeEventListener("timeupdate", sync);
   }, [media]);
   return (
-    <section className="listeningDeck" aria-label="Now listening">
+    <section className="listeningDeck" aria-label={tr("Now listening")}>
       <img src={poster} alt="" />
       <div>
         <small>
-          <Headphones size={14} /> NOW LISTENING
+          <Headphones size={14} />
+          {tr(" NOW LISTENING")}
         </small>
         <h2>{v.title}</h2>
         <p>{v.by}</p>
@@ -346,7 +352,7 @@ export function Listening({
           </button>
         )}
         <input
-          aria-label="Listening position"
+          aria-label={tr("Listening position")}
           type="range"
           value={state.time}
           max={state.end}
@@ -356,13 +362,16 @@ export function Listening({
           {clock(state.time)} · {clock(state.end)}
         </small>
         <div className="audioTransport">
-          <button onClick={() => jump(-15)} aria-label="Rewind 15 seconds">
+          <button
+            onClick={() => jump(-15)}
+            aria-label={tr("Rewind 15 seconds")}
+          >
             <ChevronsLeft />
             15
           </button>
           <button
             onClick={toggle}
-            aria-label={paused ? "Resume audio" : "Pause audio"}
+            aria-label={paused ? tr("Resume audio") : tr("Pause audio")}
           >
             {paused ? (
               <Play fill="currentColor" />
@@ -370,12 +379,15 @@ export function Listening({
               <Pause fill="currentColor" />
             )}
           </button>
-          <button aria-label="Forward 30 seconds" onClick={() => jump(30)}>
+          <button
+            aria-label={tr("Forward 30 seconds")}
+            onClick={() => jump(30)}
+          >
             30
             <ChevronsRight />
           </button>
           <button
-            aria-label="Next in listening queue"
+            aria-label={tr("Next in listening queue")}
             disabled={!next}
             onClick={next}
           >
@@ -385,9 +397,9 @@ export function Listening({
         <div className="personalChips">
           <button onClick={queue}>
             <ListVideo size={18} />
-            Queue
+            {tr("Queue")}
           </button>
-          <button onClick={video}>Watch video</button>
+          <button onClick={video}>{tr("Watch video")}</button>
         </div>
       </div>
     </section>

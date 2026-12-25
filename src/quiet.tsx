@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useEffect, useRef, useState, type RefObject } from "react";
 type Capturable = HTMLMediaElement & { captureStream?: () => MediaStream };
 
@@ -39,7 +40,7 @@ export function useQuiet(
       if (closed) return;
       stop.current();
       toggle(false);
-      tell("No readable audio for this stream.");
+      tell(tr("No readable audio for this stream."));
     }
     try {
       stream = video.captureStream!();
@@ -106,11 +107,13 @@ export function useQuiet(
       "function" ||
     typeof AudioContext === "undefined"
   )
-    return <small>Silence skipping is unavailable in this browser.</small>;
+    return (
+      <small>{tr("Silence skipping is unavailable in this browser.")}</small>
+    );
   return (
     <>
       <label className="row">
-        Skip silence
+        {tr("Skip silence")}
         <input
           role="switch"
           type="checkbox"

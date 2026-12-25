@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { feedScroller, feedY } from "./feedScroll";
 import { useState, useLayoutEffect } from "react";
 import { ListVideo, Radio, ChevronRight } from "lucide-react";
@@ -55,7 +56,7 @@ function Post({ row }: { row: Extract<HomeRow, { kind: "post" }> }) {
       )}
       {row.text.length > 320 && (
         <button onClick={() => toggle(!expanded)}>
-          {expanded ? "Show less" : "Read more"}
+          {expanded ? tr("Show less") : tr("Read more")}
         </button>
       )}
       <a
@@ -63,7 +64,8 @@ function Post({ row }: { row: Extract<HomeRow, { kind: "post" }> }) {
         target="_blank"
         rel="noreferrer"
       >
-        View post on YouTube <ChevronRight size={16} />
+        {tr("View post on YouTube ")}
+        <ChevronRight size={16} />
       </a>
     </section>
   );
@@ -118,10 +120,10 @@ export function HomeRows({
       return (
         <section
           className="mixShelf"
-          aria-label="Mixes"
+          aria-label={tr("Mixes")}
           key={"mixes:" + row[0].id}
         >
-          <h2>Mixes</h2>
+          <h2>{tr("Mixes")}</h2>
           <div className="mixStrip">
             {row.map((mix) => (
               <button
@@ -135,7 +137,8 @@ export function HomeRows({
                     <Radio size={36} />
                   )}
                   <b>
-                    <Radio size={14} /> Mix
+                    <Radio size={14} />
+                    {tr(" Mix")}
                   </b>
                 </div>
                 <strong dir="auto">{mix.title}</strong>
@@ -154,10 +157,10 @@ export function HomeRows({
       ) : (
         <section
           className="mixShelf"
-          aria-label="Live now"
+          aria-label={tr("Live now")}
           key={"live:" + row.ids[0]}
         >
-          <h2>Live now</h2>
+          <h2>{tr("Live now")}</h2>
           <div className="liveStrip">
             {streams.map((v) => (
               <Card key={v.id} compact video={v} />

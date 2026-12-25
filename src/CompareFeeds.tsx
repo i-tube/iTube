@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useState } from "react";
 import { ListChecks } from "lucide-react";
 import { browse, type Client, type Page } from "./browser";
@@ -118,30 +119,32 @@ export function CompareFeeds({ user }: { user: Client }) {
     <>
       <button disabled={busy} onClick={run}>
         <ListChecks />
-        {busy ? "Comparing Home feeds…" : "Compare Home feeds"}
+        {busy ? tr("Comparing Home feeds…") : tr("Compare Home feeds")}
       </button>
       {report && (
         <section role="status" className="feedComparison">
-          <strong>TV</strong>
+          <strong>{tr("TV")}</strong>
           <p>{report.tv}</p>
-          <strong>Mobile web</strong>
+          <strong>{tr("Mobile web")}</strong>
           <p>{report.mobile}</p>
           <p>{report.overlap}</p>
-          <strong>Desktop web · diagnostic only</strong>
+          <strong>{tr("Desktop web · diagnostic only")}</strong>
           <p>{report.desktop}</p>
           <strong>
-            Next Home refresh · {report.source === "MWEB" ? "Mobile web" : "TV"}
+            {tr("Next Home refresh · ")}
+            {report.source === "MWEB" ? tr("Mobile web") : tr("TV")}
           </strong>
         </section>
       )}
       {error && (
         <small role="alert">
-          Comparison interrupted. Try again with iTube open.
+          {tr("Comparison interrupted. Try again with iTube open.")}
         </small>
       )}
       <small>
-        Checks TV, mobile web and desktop web with your YouTube session. Results
-        stay on this device.
+        {tr(
+          "Checks TV, mobile web and desktop web with your YouTube session. Results stay on this device.",
+        )}
       </small>
     </>
   );

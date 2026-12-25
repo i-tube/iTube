@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useEffect, useRef, useState } from "react";
 import { read, type Position, Thumbnail } from "./library";
 import type { Video } from "./browser";
@@ -64,9 +65,9 @@ function Code({ value }: { value: string }) {
     };
   }, [value]);
   return failed ? (
-    <small>Copy the link instead.</small>
+    <small>{tr("Copy the link instead.")}</small>
   ) : (
-    <canvas aria-label="Queue QR code" ref={ref} />
+    <canvas aria-label={tr("Queue QR code")} ref={ref} />
   );
 }
 export function Transfer({
@@ -109,51 +110,54 @@ export function Transfer({
       );
       accept(result?.data || "");
     } catch {
-      tell("Couldn’t read this image. Paste the transfer link instead.");
+      tell(tr("Couldn’t read this image. Paste the transfer link instead."));
     }
   }
   function accept(text: string) {
     const list = incomingQueue(text.trim());
     if (list) receive(list);
-    else tell("Choose a queue from this iTube site.");
+    else tell(tr("Choose a queue from this iTube site."));
   }
   return (
     <details className="lab">
-      <summary>Transfer between devices</summary>
+      <summary>{tr("Transfer between devices")}</summary>
       <p>
-        Only video IDs and start times are included. Anyone with the link can
-        see them.
+        {tr(
+          "Only video IDs and start times are included. Anyone with the link can see them.",
+        )}
       </p>
       {current && (
-        <button onClick={() => send(false)}>Send current position</button>
+        <button onClick={() => send(false)}>
+          {tr("Send current position")}
+        </button>
       )}
       {!!items.length && (
-        <button onClick={() => send(true)}>Send entire queue</button>
+        <button onClick={() => send(true)}>{tr("Send entire queue")}</button>
       )}
       {value && (
         <>
           {value.length < 2600 ? (
             <Code key={value} value={value} />
           ) : (
-            <p>Queue too large for one QR. Copy the full link.</p>
+            <p>{tr("Queue too large for one QR. Copy the full link.")}</p>
           )}
           <button
             onClick={() =>
               Promise.resolve()
                 .then(() => navigator.clipboard.writeText(value))
                 .then(
-                  () => tell("Copied"),
-                  () => tell("Select and copy the link below."),
+                  () => tell(tr("Copied")),
+                  () => tell(tr("Select and copy the link below.")),
                 )
             }
           >
-            Copy transfer link
+            {tr("Copy transfer link")}
           </button>
           <input readOnly value={value} onFocus={(e) => e.target.select()} />
         </>
       )}
       <label>
-        Read QR photo
+        {tr("Read QR photo")}
         <input
           type="file"
           accept="image/*"
@@ -170,10 +174,10 @@ export function Transfer({
           accept(String(new FormData(e.currentTarget).get("link")));
         }}
       >
-        <input name="link" placeholder="Paste transfer link" />
-        <button>Review transfer</button>
+        <input name="link" placeholder={tr("Paste transfer link")} />
+        <button>{tr("Review transfer")}</button>
       </form>
-      <small role="status">{status}</small>
+      <small role="status">{tr(status)}</small>
     </details>
   );
 }
@@ -192,12 +196,13 @@ export function Review({
     <div className="lab">
       <Thumbnail id={first.id} />
       <strong>
-        {items.length === 1 ? "One video" : items.length + " videos"} ·{" "}
+        {items.length === 1 ? tr("One video") : items.length + " videos"} ·{" "}
         {clock(remote)}
       </strong>
       {Math.abs(local - remote) > 5 && (
         <label>
-          Use this device’s position ({clock(local)})
+          {tr("Use this device’s position (")}
+          {clock(local)})
           <input
             type="checkbox"
             checked={here}
@@ -216,9 +221,11 @@ export function Review({
           )
         }
       >
-        Play and replace queue
+        {tr("Play and replace queue")}
       </button>
-      <button onClick={() => accept(items, false)}>Append to queue</button>
+      <button onClick={() => accept(items, false)}>
+        {tr("Append to queue")}
+      </button>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useState } from "react";
 import { read, store } from "./library";
 import { defaults, saveDefaults, validChannel } from "./channelDefaults";
@@ -42,12 +43,14 @@ export function ChannelTools({
     >("subscriptions", {}),
   );
   if (!validChannel(id)) return null;
-  const languages = new Intl.DisplayNames(["en"], { type: "language" });
+  const languages = new Intl.DisplayNames([document.documentElement.lang], {
+    type: "language",
+  });
   return (
     <details className="creatorTools">
-      <summary>Channel preferences</summary>
+      <summary>{tr("Channel preferences")}</summary>
       <label className="row">
-        Audio language
+        {tr("Audio language")}
         <select
           value={audio}
           onChange={(e) => {
@@ -55,7 +58,7 @@ export function ChannelTools({
             if (saveDefaults(id, { audio: value || undefined })) set(value);
           }}
         >
-          <option value="">Original</option>
+          <option value="">{tr("Original")}</option>
           {[
             ...new Set(
               [
@@ -80,7 +83,7 @@ export function ChannelTools({
         </select>
       </label>
       <label className="row">
-        Start in audio only
+        {tr("Start in audio only")}
         <input
           type="checkbox"
           checked={listen}
@@ -97,8 +100,8 @@ export function ChannelTools({
       {(["favorite", "alerts"] as const).map((k) => (
         <label key={k} className="row">
           {k === "alerts"
-            ? "New upload alerts in Subscriptions"
-            : "Favorite in Subscriptions"}
+            ? tr("New upload alerts in Subscriptions")
+            : tr("Favorite in Subscriptions")}
           <input
             type="checkbox"
             checked={!!choices[id]?.[k]}
@@ -114,7 +117,7 @@ export function ChannelTools({
         </label>
       ))}
       <label className="row">
-        Hide on Home and Subscriptions
+        {tr("Hide on Home and Subscriptions")}
         <input
           type="checkbox"
           checked={muted}
@@ -122,8 +125,9 @@ export function ChannelTools({
         />
       </label>
       <small>
-        Applies on this device. Alerts appear when you visit Subscriptions.
-        Missing languages fall back to the original track.
+        {tr(
+          "Applies on this device. Alerts appear when you visit Subscriptions. Missing languages fall back to the original track.",
+        )}
       </small>
     </details>
   );

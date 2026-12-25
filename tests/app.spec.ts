@@ -10073,3 +10073,390 @@ test("release 133 · long listening pauses rewind once and respect a seek", asyn
     }),
   ).toEqual([24, 102]);
 });
+test.describe("release 134", () => {
+  const p = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  for (const [width, height] of [
+    [320, 568],
+    [375, 812],
+    [430, 932],
+  ]) {
+    test("German iPhone layout " + width, async ({ page, browserName }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+      await page.addInitScript(() =>
+        Object.defineProperties(navigator, {
+          language: { value: "de-DE" },
+          standalone: { value: true },
+        }),
+      );
+      await fixture(page, "Off", false, "", false);
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page.locator("nav")).toContainText("Startseite");
+      await expect(page.getByText("Ocean sunset")).toBeVisible();
+      await page.getByLabel("Einstellungen", { exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("Darstellung und Gesten").click();
+      await expect(
+        dialog.getByLabel("Sprache der App", { exact: true }),
+      ).toHaveValue("system");
+      await page.addStyleTag({
+        content:
+          "main .grid{visibility:hidden} dialog::backdrop{transition:none!important}",
+      });
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r)),
+        );
+      });
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      const screenshot = await page.screenshot({ animations: "disabled" });
+      const sharp = (await import("sharp")).default;
+      const pixels = await sharp(screenshot)
+        .resize(20, 32, { fit: "fill" })
+        .grayscale()
+        .raw()
+        .toBuffer();
+      const path = "tests/layout/de-" + browserName + "-" + width + ".png";
+      if (process.env.ITUBE_VISUAL_BASELINES === "write") {
+        await sharp(screenshot)
+          .resize(20, 32, { fit: "fill" })
+          .grayscale()
+          .png()
+          .toFile(path);
+        (await import("node:fs")).writeFileSync(
+          test.info().outputPath("screen.png"),
+          screenshot,
+        );
+      }
+      const baseline = await sharp(path).grayscale().raw().toBuffer();
+      const error =
+        pixels.reduce((sum, n, i) => sum + Math.abs(n - baseline[i]), 0) /
+        pixels.length;
+      expect(error).toBeLessThan(5);
+      await dialog
+        .getByLabel("Sprache der App", { exact: true })
+        .selectOption("en");
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page.getByLabel("Settings", { exact: true })).toBeVisible();
+    });
+  }
+  test("bulk save and queue from loaded subscriptions preserve unique items", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page
+      .getByRole("button", { name: "Subscriptions", exact: true })
+      .click();
+    await page.getByText("Select videos", { exact: true }).waitFor();
+    await page.evaluate(() =>
+      window.scrollTo(0, document.documentElement.scrollHeight),
+    );
+    await expect(page.locator("article")).toHaveCount(2);
+    await page.getByText("Select videos", { exact: true }).click();
+    const panel = page.getByRole("dialog");
+    await panel.getByText("Select all", { exact: true }).click();
+    await panel.getByText("Save on device", { exact: true }).click();
+    expect(
+      await page.evaluate(
+        (p) =>
+          JSON.parse(localStorage.getItem(p + "saved")!).map((v: any) => v.id),
+        p,
+      ),
+    ).toEqual(["abcdefghijk", "12345678901"]);
+    for (let i = 0; i < 2; i++) {
+      await panel.getByText("Select all", { exact: true }).click();
+      await panel.getByText("Add to queue", { exact: true }).click();
+    }
+    await panel.getByLabel("Close", { exact: true }).click();
+    await page.getByText("Ocean sunset").click();
+    await expect(page.locator("video")).toHaveAttribute(
+      "data-stream",
+      /googlevideo/,
+    );
+  });
+  test("encrypted sync writes once, skips unchanged values, blocks a racing update", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      let file: Blob | undefined;
+      const fetch = window.fetch;
+      Object.assign(window, { puts: 0 });
+      window.fetch = async (input, init) => {
+        if (input === "/webdav-origin")
+          return new Response("https://backup.example.org");
+        if (String(input) !== "https://backup.example.org/personal")
+          return fetch(input, init);
+        if (init?.method === "PUT") {
+          const headers = new Headers(init.headers);
+          if (file)
+            return new Response("", {
+              status: headers.get("If-Match") === '"one"' ? 412 : 400,
+            });
+          if (
+            headers.get("If-None-Match") !== "*" ||
+            !(init.body instanceof Blob) ||
+            (await init.body.text()).includes("abcdefghijk")
+          )
+            throw Error();
+          file = init.body;
+          (window as any).puts++;
+          return new Response("", { status: 201 });
+        }
+        return file
+          ? new Response(file, { headers: { ETag: '"one"' } })
+          : new Response("", { status: 404 });
+      };
+    });
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      (p) =>
+        localStorage.setItem(
+          p + "pos:abcdefghijk",
+          JSON.stringify({ time: 37, length: 75, updated: 1 }),
+        ),
+      p,
+    );
+    await page.getByLabel("Settings", { exact: true }).click();
+    await page.getByText("Privacy and storage", { exact: true }).click();
+    await page.getByText("Encrypted backup & WebDAV").click();
+    await page.getByLabel("Backup passphrase").fill("long test passphrase");
+    await page.getByText("Sync manually via WebDAV").click();
+    await page
+      .getByLabel("WebDAV file")
+      .fill("https://backup.example.org/personal");
+    const sync = page.getByText("Sync changes", { exact: true });
+    await sync.click();
+    await expect(page.getByText("Encrypted changes synced.")).toBeVisible();
+    await sync.click();
+    await expect(page.getByText("Already in sync.")).toBeVisible();
+    await page.evaluate((p) => localStorage.setItem(p + "seek", "30"), p);
+    await sync.click();
+    await expect(page.getByText(/Remote changes detected/)).toBeVisible();
+    expect(await page.evaluate(() => (window as any).puts)).toBe(1);
+    await page.evaluate((p) => {
+      localStorage.removeItem(p + "seek");
+      localStorage.removeItem(p + "syncBase");
+      localStorage.removeItem(p + "pos:abcdefghijk");
+      localStorage.setItem(p + "skip", JSON.stringify("Ask"));
+    }, p);
+    await sync.click();
+    await expect(page.getByText(/Conflicting changes/)).toBeVisible();
+    await page.evaluate(
+      (p) => localStorage.setItem(p + "skip", JSON.stringify("Off")),
+      p,
+    );
+    page.once("dialog", (dialog) => dialog.accept());
+    await Promise.all([page.waitForEvent("domcontentloaded"), sync.click()]);
+    expect(
+      await page.evaluate(
+        (p) => JSON.parse(localStorage.getItem(p + "pos:abcdefghijk")!).time,
+        p,
+      ),
+    ).toBe(37);
+  });
+  test("Shorts retain playback positions across repeated reverse swipes", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("/reel_watch_sequence")
+        ? r.fulfill({
+            json: {
+              entries: ["abcdefghijk", "12345678901", "zyxwvutsrqp"].map(
+                (videoId) => ({ command: { reelWatchEndpoint: { videoId } } }),
+              ),
+            },
+          })
+        : r.fallback(),
+    );
+    await page.getByLabel("Watch Shorts").click();
+    const v = page.locator(".reel video");
+    await expect(v).toHaveAttribute("data-stream", /googlevideo/);
+    await page.locator(".shortTitle").click();
+    await expect(page.getByText("Full description")).toBeVisible();
+    await page.locator(".shortTitle").click();
+    await v.evaluate((e: HTMLVideoElement) => (e.currentTime = 16));
+    const swipe = async (d: number) => {
+      const old = await v.elementHandle();
+      await page.mouse.move(160, 360);
+      await page.mouse.down();
+      await page.mouse.move(160, 360 + d * 175, { steps: 3 });
+      await page.mouse.up();
+      await page.waitForFunction((old) => !old?.isConnected, old);
+      await old?.dispose();
+      await expect(v).toHaveAttribute("data-stream", /googlevideo/);
+      await v.dispatchEvent("loadedmetadata");
+    };
+    for (let i = 0; i < 6; i++) {
+      await swipe(-1);
+      await swipe(1);
+      await expect(v).toHaveJSProperty("currentTime", 16);
+      expect(await page.locator(".reel video").count()).toBe(1);
+    }
+    await expect(page.locator(".pagingShort")).toHaveCount(0);
+  });
+});
+test("release 134 · deeper refresh traverses a repeated page once and preserves fresh ordering", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:freshPull",
+      "true",
+    ),
+  );
+  await fixture(page, "Off", false, "", false);
+  const pages: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (!url.includes("/browse")) return r.fallback();
+    const more = JSON.parse(body).continuation || "first";
+    pages.push(more);
+    const ids =
+      more === "first"
+        ? ["abcdefghijk", "12345678901", "99999999999"]
+        : more === "again"
+          ? ["abcdefghijk"]
+          : ["44444444444", "55555555555", "66666666666", "77777777777"];
+    return r.fulfill({
+      json: {
+        contents: ids.map((videoId) => ({
+          videoRenderer: {
+            title: { simpleText: "Upload " + videoId },
+            videoId,
+          },
+        })),
+        continuations: [
+          {
+            nextContinuationData: {
+              continuation: more === "first" ? "again" : "last",
+            },
+          },
+        ],
+      },
+    });
+  });
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.getByText("Upload 44444444444")).toBeAttached();
+  expect(pages).toEqual(["first", "again", "last"]);
+  expect(
+    (await page.locator("article .caption").allTextContents()).slice(0, 2),
+  ).toEqual(["Upload 99999999999", "Upload 44444444444"]);
+});
+test("release 134 · long mobile feed keeps navigation, controls and preview ownership stable", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "standalone", { value: true }),
+  );
+  await fixture(page, "Off", false, "", false);
+  let calls = 0;
+  await page.route("**/relay", (r) => {
+    if (!r.request().postDataJSON().url.includes("/browse"))
+      return r.fallback();
+    calls++;
+    return r.fulfill({
+      json: {
+        contents: Array.from({ length: 120 }, (_, i) => ({
+          videoRenderer: {
+            videoId: String(i).padStart(11, "0"),
+            title: { simpleText: "Video " + i },
+          },
+        })),
+      },
+    });
+  });
+  await page.getByLabel("Refresh", { exact: true }).click();
+  await expect(page.locator("article")).toHaveCount(120);
+  await page.evaluate(async () => {
+    const root = document.querySelector(".installedFeed")!;
+    for (let i = 0; i < 80; i++) {
+      root.scrollTop =
+        (root.scrollHeight - root.clientHeight) * Math.abs(Math.sin(i / 9));
+      await new Promise(requestAnimationFrame);
+      if (document.querySelectorAll("main video").length > 1)
+        throw Error("Multiple previews");
+    }
+    root.scrollTop = 0;
+  });
+  expect(calls).toBe(1);
+  await expect(page.locator("nav")).toBeInViewport();
+  expect(
+    await page
+      .locator("nav button")
+      .evaluateAll((rows) =>
+        rows.every(
+          (b) =>
+            b.clientWidth >= 44 &&
+            b.clientHeight >= 44 &&
+            (b.textContent?.trim() || b.getAttribute("aria-label")),
+        ),
+      ),
+  ).toBeTruthy();
+});
+
+test("release 134 · confirmed bulk history removal clears only selected progress", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const p = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  const ids = ["abcdefghijk", "11111111111"];
+  await page.evaluate(
+    ({ p, ids }) => {
+      for (const id of ids)
+        localStorage.setItem(
+          p + "pos:" + id,
+          JSON.stringify({ time: 10, length: 75 }),
+        );
+    },
+    { p, ids },
+  );
+  const tokens: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (url.includes("/feedback")) {
+      tokens.push(...JSON.parse(body).feedbackTokens);
+      return r.fulfill({
+        json: { feedbackResponses: ids.map(() => ({ isProcessed: true })) },
+      });
+    }
+    if (!url.includes("/browse") || JSON.parse(body).browseId !== "FEhistory")
+      return r.fallback();
+    return r.fulfill({
+      json: {
+        contents: ids.map((videoId) => ({
+          videoRenderer: {
+            title: { simpleText: "Watched " + videoId },
+            videoId,
+            menu: {
+              buttonRenderer: {
+                tooltip: "Remove from watch history",
+                serviceEndpoint: {
+                  feedbackEndpoint: { feedbackToken: "remove-" + videoId },
+                },
+              },
+            },
+          },
+        })),
+      },
+    });
+  });
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByText("Select videos", { exact: true }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByText("Select all", { exact: true }).click();
+  page.once("dialog", (d) => d.accept());
+  await panel.getByText("Remove from watch history").click();
+  await expect(panel).toBeHidden();
+  expect(tokens).toEqual(ids.map((id) => "remove-" + id));
+  expect(
+    await page.evaluate(
+      ({ p, ids }) =>
+        ids.map((id) => JSON.parse(localStorage.getItem(p + "pos:" + id)!)),
+      { p, ids },
+    ),
+  ).toEqual([null, null]);
+});

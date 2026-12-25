@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { rankClips } from "./discovery";
 import { read } from "./library";
 import { isGuest } from "./guest";
@@ -110,7 +111,7 @@ function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
         <small>{clip.by || "Play Short"}</small>
       </button>
       <button
-        aria-label="Short options"
+        aria-label={tr("Short options")}
         className="clipMenu"
         onClick={() => menu(clip)}
       >
@@ -162,8 +163,8 @@ export function Shorts({
   const clips = rankClips(fallback ? page?.items || [] : embedded, seen, true);
   if (!clips.length && !expanded) return null;
   return (
-    <section className="shortShelf" aria-label="Shorts">
-      {!expanded && <h2>Shorts</h2>}
+    <section className="shortShelf" aria-label={tr("Shorts")}>
+      {!expanded && <h2>{tr("Shorts")}</h2>}
       <div className={expanded ? "shortGrid" : "shortRow"}>
         {(expanded || all ? clips : clips.slice(0, 4)).map((v, i) => (
           <Clip
@@ -176,7 +177,7 @@ export function Shorts({
       </div>
       {!expanded && clips.length > 4 && (
         <button className="moreClips" onClick={() => reveal(!all)}>
-          {all ? "Show less" : "Show all " + clips.length + " Shorts"}
+          {all ? tr("Show less") : "Show all " + clips.length + " Shorts"}
         </button>
       )}
       {expanded &&
@@ -191,17 +192,21 @@ export function Shorts({
             }}
           >
             {error ? (
-              "Retry Shorts"
+              tr("Retry Shorts")
             ) : more ? (
-              <span role="status" aria-label="Loading" className="activity" />
+              <span
+                role="status"
+                aria-label={tr("Loading")}
+                className="activity"
+              />
             ) : (
-              "More Shorts"
+              tr("More Shorts")
             )}
           </button>
         ) : (
           !clips.length &&
           (page ? (
-            <p role="status">No Shorts available.</p>
+            <p role="status">{tr("No Shorts available.")}</p>
           ) : (
             <div className="shortGrid">
               <Skeletons shorts count={4} />

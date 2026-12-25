@@ -1,3 +1,6 @@
+import { tr } from "./locale";
+import { BatchStudio } from "./Studio";
+import { clearReels, reelTime } from "./motion";
 import { age, ChannelTools } from "./ChannelTools";
 import { startupSummary } from "./performance";
 import { SearchPins } from "./LibrarySearch";
@@ -184,7 +187,7 @@ function HistoryTile({ v }: { v: Video }) {
     >
       <div className="thumb">
         <Thumbnail id={v.id} short={v.short} alternative={alt.image} />
-        {v.short && <b>Shorts</b>}
+        {v.short && <b>{tr("Shorts")}</b>}
         <i style={{ width: progress(v) + "%" }} />
       </div>
       <strong>{alt.title || v.title}</strong>
@@ -204,8 +207,8 @@ function ContinueWatching({ history = [] }: { history?: Video[] }) {
   ].slice(0, 12);
   if (!rows.length) return null;
   return (
-    <section className="resumeShelf" aria-label="Continue watching">
-      <h2>Continue watching</h2>
+    <section className="resumeShelf" aria-label={tr("Continue watching")}>
+      <h2>{tr("Continue watching")}</h2>
       <div className="historyStrip">
         {rows.map((v) => (
           <HistoryTile key={v.id} v={v} />
@@ -246,10 +249,10 @@ function Profile({
       <div className="identity">
         <Avatar name={profile?.name || "You"} url={profile?.url} />
         <div>
-          <h1>{guest ? "Guest" : profile?.name || "Your library"}</h1>
+          <h1>{guest ? tr("Guest") : profile?.name || "Your library"}</h1>
           <small>
             {guest
-              ? "Only on this device"
+              ? tr("Only on this device")
               : profile?.handle || "Connected to YouTube"}
           </small>
         </div>
@@ -264,20 +267,21 @@ function Profile({
           target="_blank"
           rel="noreferrer"
         >
-          View channel on YouTube
+          {tr("View channel on YouTube")}
         </a>
       )}
       {guest && <Following open={open} />}
       <ContinueWatching history={history} />
       <button className="historyTitle" onClick={() => open("History")}>
-        History <ChevronRight />
+        {tr("History ")}
+        <ChevronRight />
       </button>
       <div className="historyStrip">
         {history.map((v) => (
           <HistoryTile key={v.id} v={v} />
         ))}
       </div>
-      <h2>Library</h2>
+      <h2>{tr("Library")}</h2>
       {!guest && (
         <div className="libraryTabs">
           {["All", "YouTube", "On device"].map((x) => (
@@ -286,7 +290,7 @@ function Profile({
               aria-pressed={section === x}
               onClick={() => select(x)}
             >
-              {x}
+              {tr(x)}
             </button>
           ))}
         </div>
@@ -308,8 +312,13 @@ function Profile({
         .map(([name, Icon]) => (
           <button key={name} onClick={() => open(name)}>
             <Icon />
-            {name === "Liked" ? "Liked videos" : name}
-            {name === "Saved" && <small>On this device · {saved.length}</small>}
+            {tr(name === "Liked" ? "Liked videos" : name)}
+            {name === "Saved" && (
+              <small>
+                {tr("On this device · ")}
+                {saved.length}
+              </small>
+            )}
             <ChevronRight />
           </button>
         ))}
@@ -318,7 +327,7 @@ function Profile({
       )}
       {section !== "YouTube" && !!saved.length && (
         <>
-          <h2>Recently saved</h2>
+          <h2>{tr("Recently saved")}</h2>
           <div className="grid">
             {saved.slice(0, 6).map((v) => (
               <Card key={v.id} video={v} />
@@ -533,6 +542,10 @@ function Feed({
           next,
           () => seq === current.current,
           hidden,
+          read("freshPull", false) &&
+            !read("economy", false) &&
+            !(navigator as Navigator & { connection?: { saveData?: boolean } })
+              .connection?.saveData,
         );
       if (prev) {
         next.links = [
@@ -848,10 +861,10 @@ function Feed({
               store("foundVideos", []);
             }}
           >
-            Clear recent searches
+            {tr("Clear recent searches")}
           </button>
         ) : (
-          <p className="empty">Search for a video or channel</p>
+          <p className="empty">{tr("Search for a video or channel")}</p>
         )}
       </section>
     );
@@ -1014,7 +1027,7 @@ function Feed({
             </div>
             {info?.description && (
               <details>
-                <summary>About this channel</summary>
+                <summary>{tr("About this channel")}</summary>
                 <p dir="auto">{info.description}</p>
               </details>
             )}
@@ -1036,7 +1049,7 @@ function Feed({
             />
             {collaborators.size > 0 && (
               <details>
-                <summary>Collaborators</summary>
+                <summary>{tr("Collaborators")}</summary>
                 <div className="chips">
                   {[...collaborators].map(([id, title]) => (
                     <button key={id} onClick={() => open("Channel", id, title)}>
@@ -1048,7 +1061,7 @@ function Feed({
             )}
             {info?.related?.length ? (
               <details>
-                <summary>Related channels</summary>
+                <summary>{tr("Related channels")}</summary>
                 <div className="chips">
                   {info.related.map((c) => (
                     <button
@@ -1064,7 +1077,7 @@ function Feed({
           </section>
           {popular.length >= 3 && (
             <section className="resumeShelf">
-              <h2>Popular uploads</h2>
+              <h2>{tr("Popular uploads")}</h2>
               <div className="historyStrip">
                 {popular.map((v) => (
                   <HistoryTile key={v.id} v={v} />
@@ -1075,7 +1088,7 @@ function Feed({
           <div
             className="chips channelTabs"
             role="group"
-            aria-label="Channel sections"
+            aria-label={tr("Channel sections")}
           >
             {sections.map((s) => (
               <button
@@ -1091,7 +1104,7 @@ function Feed({
                     );
                 }}
               >
-                {s}
+                {tr(s)}
               </button>
             ))}
           </div>
@@ -1103,7 +1116,7 @@ function Feed({
           disabled={busy && !pages}
           onClick={() => scan(pages ? 0 : 4)}
         >
-          {pages ? "Stop searching" : "Search next 4 pages"}
+          {pages ? tr("Stop searching") : tr("Search next 4 pages")}
         </button>
       )}
       {tab === "Subscriptions" && (
@@ -1119,7 +1132,7 @@ function Feed({
               feedScroller().scrollTo(0, 0);
             }}
           />
-          <h2 className="latest">Latest uploads</h2>
+          <h2 className="latest">{tr("Latest uploads")}</h2>
         </>
       )}
       {tab === "History" && !needle && filter === "All" && (
@@ -1128,11 +1141,12 @@ function Feed({
       {explore && (
         <section className="guestExplore">
           <h2>
-            <Compass /> Explore
+            <Compass />
+            {tr(" Explore")}
           </h2>
           <button className="guestSearch" onClick={() => open("Search")}>
             <Search size={20} />
-            Search YouTube
+            {tr("Search YouTube")}
           </button>
           <div>
             {(
@@ -1147,13 +1161,14 @@ function Feed({
             ).map(([label, term, Icon]) => (
               <button key={label} onClick={() => open("Search", term)}>
                 <Icon />
-                {label}
+                {tr(label)}
               </button>
             ))}
           </div>
           <small>
-            Pick a topic to search public videos. Sign in for personal
-            recommendations.
+            {tr(
+              "Pick a topic to search public videos. Sign in for personal recommendations.",
+            )}
           </small>
           <ContinueWatching history={read<Video[]>("history", [])} />
         </section>
@@ -1195,7 +1210,7 @@ function Feed({
                 feedScroller().scrollTo(0, 0);
               }}
             >
-              {x}
+              {tr(x)}
             </button>
           ))}
         </div>
@@ -1238,7 +1253,7 @@ function Feed({
                 open("Search", arg, "Search", toggleFilter(route.selection, x))
               }
             >
-              {x}
+              {tr(x)}
             </button>
           ))}
         </div>
@@ -1247,7 +1262,7 @@ function Feed({
         <div className="libraryTools">
           <input
             type="search"
-            aria-label={channel ? "Search channel" : "Search history"}
+            aria-label={channel ? tr("Search channel") : tr("Search history")}
             value={query}
             onChange={(e) => {
               scan(0);
@@ -1255,25 +1270,25 @@ function Feed({
             }}
             placeholder={
               section === "Playlists"
-                ? "Search loaded playlists"
-                : "Search loaded videos"
+                ? tr("Search loaded playlists")
+                : tr("Search loaded videos")
             }
           />
           {channel && section !== "Playlists" && (
             <select
-              aria-label="Sort loaded videos"
+              aria-label={tr("Sort loaded videos")}
               value={sort}
               onChange={(e) => order(e.target.value)}
             >
-              <option value="Default">YouTube order</option>
+              <option value="Default">{tr("YouTube order")}</option>
               {items.some((v) => age(v.stats) !== undefined) && (
                 <>
-                  <option>Newest</option>
-                  <option>Oldest</option>
+                  <option value="Newest">{tr("Newest")}</option>
+                  <option value="Oldest">{tr("Oldest")}</option>
                 </>
               )}
-              <option value="Reverse">Reverse order</option>
-              <option value="Views">Most viewed</option>
+              <option value="Reverse">{tr("Reverse order")}</option>
+              <option value="Views">{tr("Most viewed")}</option>
             </select>
           )}
           {tab === "History" && (
@@ -1281,7 +1296,7 @@ function Feed({
               aria-pressed={filter === "In progress"}
               onClick={() => choose(filter === "All" ? "In progress" : "All")}
             >
-              Unfinished
+              {tr("Unfinished")}
             </button>
           )}
         </div>
@@ -1312,10 +1327,44 @@ function Feed({
           deleted={() => history.back()}
         />
       )}
+      {[
+        "History",
+        "Playlist",
+        "Watch later",
+        "Liked",
+        "Mix",
+        "Saved",
+        "Subscriptions",
+      ].includes(tab) &&
+        list.length > 0 && (
+          <BatchStudio
+            tab={tab}
+            items={list}
+            start={startList}
+            playlist={tab === "Playlist" && page?.editable ? arg : undefined}
+            remove={(ids) => {
+              if (!page) return;
+              if (tab === "History") {
+                for (const id of ids) store("pos:" + id, null);
+                saveSnapshot(
+                  "resume",
+                  snapshot("resume").filter((v) => !ids.has(v.id)),
+                );
+              }
+              const next = {
+                ...page,
+                items: page.items.filter((v) => !ids.has(v.id)),
+              };
+              cache.set(key, next);
+              set(next);
+              saveFeeds();
+            }}
+          />
+        )}
       {remote && <Pull busy={busy} refresh={() => load()} />}
       {unchanged && !onlyShorts && (
         <p role="status" className="feedNote">
-          No new recommendations right now.
+          {tr("No new recommendations right now.")}
         </p>
       )}
       {!!links?.length && (
@@ -1341,12 +1390,14 @@ function Feed({
         info?.featured &&
         list.some((v) => v.id === info.featured) && (
           <section className="channelTrailer">
-            <h2>Featured video</h2>
+            <h2>{tr("Featured video")}</h2>
             <Card video={list.find((v) => v.id === info.featured)!} />
           </section>
         )}
       {sourceRows.length > 0 && !raw.length && (
-        <p className="empty">All loaded videos hidden by your feed filters.</p>
+        <p className="empty">
+          {tr("All loaded videos hidden by your feed filters.")}
+        </p>
       )}
       <div className="grid" aria-busy={busy}>
         {onlyShorts && (
@@ -1398,19 +1449,21 @@ function Feed({
         !clips.length && (
           <div className="empty">
             {localHistory
-              ? "Videos you play as a guest appear here."
+              ? tr("Videos you play as a guest appear here.")
               : local
-                ? "Save videos from the ⋮ menu to find them here."
+                ? tr("Save videos from the ⋮ menu to find them here.")
                 : items.length || needle
-                  ? "No matches in the videos loaded so far."
-                  : "No results found."}
+                  ? tr("No matches in the videos loaded so far.")
+                  : tr("No results found.")}
           </div>
         )}
       {error && (
         <p className="feedError" role="alert">
           {guest
-            ? "Couldn’t load public videos. Try searching or refresh."
-            : "Couldn’t load videos. Reload the page if your session expired."}
+            ? tr("Couldn’t load public videos. Try searching or refresh.")
+            : tr(
+                "Couldn’t load videos. Reload the page if your session expired.",
+              )}
         </p>
       )}
       {(error ||
@@ -1423,11 +1476,15 @@ function Feed({
           onClick={() => load(page)}
         >
           {busy ? (
-            <span className="activity" role="status" aria-label="Loading" />
+            <span
+              className="activity"
+              role="status"
+              aria-label={tr("Loading")}
+            />
           ) : error ? (
-            "Try again"
+            tr("Try again")
           ) : (
-            "Load more"
+            tr("Load more")
           )}
         </button>
       )}
@@ -1613,7 +1670,7 @@ export function App({
       if (navigator.share) await navigator.share({ title: v.title, url });
       else {
         await navigator.clipboard.writeText(url);
-        notify("Link copied");
+        notify(tr("Link copied"));
       }
     } catch (e) {
       if ((e as Error).name !== "AbortError")
@@ -1688,10 +1745,13 @@ export function App({
     const change = Math.round(average(rows[0]) - average(rows[1]));
     return (
       <p>
-        {kind === "cold" ? "Cold" : "Prepared"} · v{rows[0].version} vs v
+        {kind === "cold" ? tr("Cold") : tr("Prepared")}
+        {tr(" · v")}
+        {rows[0].version}
+        {tr(" vs v")}
         {rows[1].version} ·{" "}
         {change === 0
-          ? "unchanged"
+          ? tr("unchanged")
           : Math.abs(change) + " ms " + (change > 0 ? "slower" : "faster")}
       </p>
     );
@@ -1756,7 +1816,7 @@ export function App({
       void saveSnapshot("queue", next)?.then((ok) => {
         if (ok) store("offlineQueue", []);
       });
-    notify("Offline queue restored");
+    notify(tr("Offline queue restored"));
   }, []);
   function enqueue(v: Video, first: boolean) {
     const rest = upNext.filter((x) => x.id !== v.id);
@@ -1805,6 +1865,7 @@ export function App({
     }
     if (v.short) {
       originTab.current = tab;
+      clearReels();
       shortStep(0);
     }
     if (v.short) {
@@ -1921,7 +1982,7 @@ export function App({
       // Invalidate any outstanding sequence request from the clip we left.
       queue.current = { ...current };
       shortStep(direction);
-      return showVideo(target);
+      return showVideo(target, reelTime(target.id));
     }
     if (pendingShort.current === current) return;
     pendingShort.current = current;
@@ -1945,7 +2006,7 @@ export function App({
       showVideo(extra[0]);
     } catch {
       if (queue.current === current)
-        notify("No more Shorts available right now.");
+        notify(tr("No more Shorts available right now."));
     } finally {
       if (pendingShort.current === current) pendingShort.current = null;
     }
@@ -1996,6 +2057,30 @@ export function App({
         menu: options,
         channel,
         saved,
+        batch: (action, rows) => {
+          const ids = new Set(rows.map((v) => v.id));
+          if (action === "queue") {
+            updateQueue([
+              ...new Map(
+                [...upNext, ...rows.filter((v) => !v.upcoming)].map((v) => [
+                  v.id,
+                  v,
+                ]),
+              ).values(),
+            ]);
+            notify(tr("Queue updated"));
+          } else {
+            const next =
+              action === "remove"
+                ? saved.filter((v) => !ids.has(v.id))
+                : [...rows, ...saved.filter((v) => !ids.has(v.id))];
+            store("saved", next);
+            if (JSON.stringify(read("saved", [])) !== JSON.stringify(next))
+              return notify(tr("Couldn’t save changes"));
+            bookmarks(next);
+            notify(tr("Saved videos updated"));
+          }
+        },
         save: guest ? bookmark : save,
         share,
         notify,
@@ -2026,25 +2111,27 @@ export function App({
                   {tab === "Home" ? (
                     <div className="brand">
                       <img src="/icon.svg" alt="" />
-                      <span>iTube</span>
+                      <span>{tr("iTube")}</span>
                     </div>
                   ) : (
                     <div className="heading">
                       {!(tab in tabs) && (
                         <button
-                          aria-label="Back"
+                          aria-label={tr("Back")}
                           onClick={() => history.back()}
                         >
                           <ChevronLeft />
                         </button>
                       )}
-                      <strong>{route.title}</strong>
+                      <strong>
+                        {route.arg ? route.title : tr(route.title)}
+                      </strong>
                     </div>
                   )}
                   <div className="actions">
                     {guest && tab === "Home" && (
                       <button className="guestBadge" onClick={logout}>
-                        Sign in
+                        {tr("Sign in")}
                       </button>
                     )}
                     {!guest && tab === "Home" && (
@@ -2056,7 +2143,7 @@ export function App({
                     )}
                     {(upNext.length > 0 || tab === "You") && (
                       <button
-                        aria-label="Queue"
+                        aria-label={tr("Queue")}
                         onClick={() => showQueue(true)}
                       >
                         <ListVideo />
@@ -2067,7 +2154,7 @@ export function App({
                       !(guest && tab === "History") && (
                         <button
                           className="feed-refresh"
-                          aria-label="Refresh"
+                          aria-label={tr("Refresh")}
                           onClick={() => {
                             feedScroller().scrollTo(0, 0);
                             update((n) => n + 1);
@@ -2077,11 +2164,14 @@ export function App({
                         </button>
                       )}
                     {paste.button}
-                    <button aria-label="Search" onClick={() => open("Search")}>
+                    <button
+                      aria-label={tr("Search")}
+                      onClick={() => open("Search")}
+                    >
                       <Search />
                     </button>
                     <button
-                      aria-label="Settings"
+                      aria-label={tr("Settings")}
                       onClick={() => configure(true)}
                     >
                       <Settings size={22} />
@@ -2097,7 +2187,7 @@ export function App({
               startList={(items) => {
                 if (
                   upNext.length &&
-                  !confirm("Replace the current queue with this playlist?")
+                  !confirm(tr("Replace the current queue with this playlist?"))
                 )
                   return;
                 cycle(false);
@@ -2131,7 +2221,7 @@ export function App({
               return (
                 <button
                   key={t}
-                  aria-label={t === "Shorts" ? "Watch Shorts" : t}
+                  aria-label={tr(t === "Shorts" ? "Watch Shorts" : t)}
                   aria-current={selected ? "page" : undefined}
                   onClick={() =>
                     t === "Shorts"
@@ -2148,7 +2238,7 @@ export function App({
                       }
                     />
                   )}
-                  {!full && <span className="tabLabel">{t}</span>}
+                  {!full && <span className="tabLabel">{tr(t)}</span>}
                 </button>
               );
             })}
@@ -2203,7 +2293,7 @@ export function App({
       )}
       {paste.sheet}
       {shared && (
-        <Sheet title="Shared video" close={() => receive(undefined)}>
+        <Sheet title={tr("Shared video")} close={() => receive(undefined)}>
           <div className="list">
             <Thumbnail id={shared.video.id} short={shared.video.short} />
             <button
@@ -2216,7 +2306,8 @@ export function App({
                 );
               }}
             >
-              Play shared {shared.video.short ? "Short" : "video"}
+              {tr("Play shared ")}
+              {shared.video.short ? tr("Short") : tr("video")}
             </button>
             {!shared.video.short && (
               <button
@@ -2225,14 +2316,14 @@ export function App({
                   enqueue(shared.video, false);
                 }}
               >
-                Add to queue
+                {tr("Add to queue")}
               </button>
             )}
           </div>
         </Sheet>
       )}
       {transfer && (
-        <Sheet title="Receive queue" close={() => take(undefined)}>
+        <Sheet title={tr("Receive queue")} close={() => take(undefined)}>
           <Review
             items={transfer}
             accept={(list, start) => {
@@ -2286,19 +2377,20 @@ export function App({
         />
       )}
       {link && (
-        <Sheet title="Share video" close={() => setLink(undefined)}>
+        <Sheet title={tr("Share video")} close={() => setLink(undefined)}>
           <div className="list">
             <button onClick={() => void shareLink(link.v)}>
-              Share from beginning
+              {tr("Share from beginning")}
             </button>
             <button onClick={() => void shareLink(link.v, link.at)}>
-              Share at {formatTime(link.at)}
+              {tr("Share at ")}
+              {formatTime(link.at)}
             </button>
           </div>
         </Sheet>
       )}
       {menu && (
-        <Sheet title="Video options" close={close}>
+        <Sheet title={tr("Video options")} close={close}>
           <div className="contextPreview">
             <Thumbnail id={menu.id} short={menu.short} />
             <strong>{menu.by || menu.duration || "Video"}</strong>
@@ -2316,10 +2408,10 @@ export function App({
                       ],
                     });
                     close();
-                    notify("Muted on Home and Subscriptions");
+                    notify(tr("Muted on Home and Subscriptions"));
                   }}
                 >
-                  Mute channel in feeds
+                  {tr("Mute channel in feeds")}
                 </button>
               )}
             {tab === "Home" && (
@@ -2328,10 +2420,10 @@ export function App({
                   signal(menu, "dismiss");
                   dismiss(menu.id);
                   close();
-                  notify("Hidden on this device for 24 hours");
+                  notify(tr("Hidden on this device for 24 hours"));
                 }}
               >
-                Hide for 24 hours
+                {tr("Hide for 24 hours")}
               </button>
             )}
             {guest && tab === "History" && (
@@ -2352,7 +2444,7 @@ export function App({
                   revision((x) => x + 1);
                 }}
               >
-                Remove from local history
+                {tr("Remove from local history")}
               </button>
             )}
             {!guest &&
@@ -2392,17 +2484,19 @@ export function App({
                         snapshot("resume").filter((v) => v.id !== menu.id),
                       );
                       revision((n) => n + 1);
-                      notify("Removed from watch history");
+                      notify(tr("Removed from watch history"));
                     } catch {
                       reportError("history_removal");
-                      notify("Couldn’t confirm history removal on YouTube.");
+                      notify(
+                        tr("Couldn’t confirm history removal on YouTube."),
+                      );
                     } finally {
                       send(false);
                       close();
                     }
                   }}
                 >
-                  Remove from watch history
+                  {tr("Remove from watch history")}
                 </button>
               ) : (
                 <a
@@ -2410,7 +2504,7 @@ export function App({
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Manage history on YouTube
+                  {tr("Manage history on YouTube")}
                 </a>
               ))}
             {!guest &&
@@ -2440,9 +2534,9 @@ export function App({
                       )
                         throw Error();
                       dismiss(target);
-                      notify("Feedback sent to YouTube");
+                      notify(tr("Feedback sent to YouTube"));
                     } catch {
-                      notify("Couldn’t confirm feedback on YouTube.");
+                      notify(tr("Couldn’t confirm feedback on YouTube."));
                     } finally {
                       send(false);
                       feedbackBusy.current = false;
@@ -2457,11 +2551,11 @@ export function App({
               <>
                 <button onClick={() => enqueue(menu, true)}>
                   <ListStart />
-                  Play next
+                  {tr("Play next")}
                 </button>
                 <button onClick={() => enqueue(menu, false)}>
                   <ListPlus />
-                  Add to queue
+                  {tr("Add to queue")}
                 </button>
               </>
             )}
@@ -2472,7 +2566,8 @@ export function App({
               }}
             >
               <ListVideo />
-              Queue · {upNext.length}
+              {tr("Queue · ")}
+              {upNext.length}
             </button>
             <button
               onClick={() => {
@@ -2484,16 +2579,16 @@ export function App({
               <ListVideo />
               {guest
                 ? saved.some((v) => v.id === menu.id)
-                  ? "Remove from saved"
-                  : "Save on this device"
-                : "Save to playlist"}
+                  ? tr("Remove from saved")
+                  : tr("Save on this device")
+                : tr("Save to playlist")}
             </button>
             {branding !== "Off" && (
               <>
                 <div className="original">
                   <Thumbnail id={menu.id} short={menu.short} />
                   <div>
-                    <small>Original</small>
+                    <small>{tr("Original")}</small>
                     {menu.title}
                   </div>
                 </div>
@@ -2503,7 +2598,9 @@ export function App({
                     close();
                   }}
                 >
-                  {originals.has(menu.id) ? "Use DeArrow" : "Show original"}
+                  {originals.has(menu.id)
+                    ? tr("Use DeArrow")
+                    : tr("Show original")}
                 </button>
               </>
             )}
@@ -2516,12 +2613,12 @@ export function App({
               {saved.some((v) => v.id === menu.id) ? (
                 <>
                   <BookmarkCheck />
-                  Remove from saved
+                  {tr("Remove from saved")}
                 </>
               ) : (
                 <>
                   <Bookmark />
-                  Save on this device
+                  {tr("Save on this device")}
                 </>
               )}
             </button>
@@ -2532,7 +2629,7 @@ export function App({
               }}
             >
               <Share2 />
-              Share
+              {tr("Share")}
             </button>
             {!!menu.by && (
               <button
@@ -2542,14 +2639,14 @@ export function App({
                 }}
               >
                 <UserRound />
-                {menu.channel ? "View channel" : "Search for " + menu.by}
+                {menu.channel ? tr("View channel") : "Search for " + menu.by}
               </button>
             )}
           </div>
         </Sheet>
       )}
       {importing && (
-        <Sheet title="Import guest data" close={closeImport}>
+        <Sheet title={tr("Import guest data")} close={closeImport}>
           <GuestImport user={user} close={closeImport} />
         </Sheet>
       )}
@@ -2569,7 +2666,7 @@ export function App({
                   }}
                 >
                   <FolderInput className="settingIcon" />
-                  Import guest data
+                  {tr("Import guest data")}
                 </button>
               )}
               {unclaimed().length > 0 && (
@@ -2577,7 +2674,9 @@ export function App({
                   onClick={() => {
                     if (
                       !confirm(
-                        "Earlier versions saved local data across all accounts. Import searches, bookmarks, positions and preferences into this account? Only do this on your own device.",
+                        tr(
+                          "Earlier versions saved local data across all accounts. Import searches, bookmarks, positions and preferences into this account? Only do this on your own device.",
+                        ),
                       )
                     )
                       return;
@@ -2585,12 +2684,12 @@ export function App({
                       importPrevious();
                       location.reload();
                     } catch {
-                      notify("Storage full. Free space and retry import.");
+                      notify(tr("Storage full. Free space and retry import."));
                     }
                   }}
                 >
                   <FolderInput className="settingIcon" />
-                  Import pre-1.19 local data
+                  {tr("Import pre-1.19 local data")}
                 </button>
               )}
             </>
@@ -2605,7 +2704,7 @@ export function App({
                   value={sectionsHome}
                   set={changeSections}
                 />
-                <h3>Home</h3>
+                <h3>{tr("Home")}</h3>
                 <DiscoverySettings
                   enabled={localRank}
                   change={enableRank}
@@ -2614,7 +2713,7 @@ export function App({
                 />
                 <section>
                   <label className="row">
-                    Prefer new Shorts
+                    {tr("Prefer new Shorts")}
                     <input
                       type="checkbox"
                       role="switch"
@@ -2629,15 +2728,16 @@ export function App({
                     />
                   </label>
                   <small>
-                    Prefer unplayed clips on new shelves and future swipes.
-                    Turning off clears the last 200 clip IDs.
+                    {tr(
+                      "Prefer unplayed clips on new shelves and future swipes. Turning off clears the last 200 clip IDs.",
+                    )}
                   </small>
                 </section>
                 <section>
                   {guest && (
                     <>
                       <label className="row">
-                        Personalize guest Home
+                        {tr("Personalize guest Home")}
                         <input
                           type="checkbox"
                           role="switch"
@@ -2648,14 +2748,14 @@ export function App({
                         />
                       </label>
                       <small>
-                        Rank recommendations using follows, bookmarks and local
-                        history on the next refresh. When Home is empty, load a
-                        public channel from these choices.
+                        {tr(
+                          "Rank recommendations using follows, bookmarks and local history on the next refresh. When Home is empty, load a public channel from these choices.",
+                        )}
                       </small>
                     </>
                   )}
                   <label className="row">
-                    Mobile Home layout
+                    {tr("Mobile Home layout")}
                     <input
                       type="checkbox"
                       role="switch"
@@ -2668,15 +2768,16 @@ export function App({
                     />
                   </label>
                   <small>
-                    Space out Shorts and repeated channels. Group mixes and live
-                    streams. Turn off to use YouTube’s order after refreshing.
+                    {tr(
+                      "Space out Shorts and repeated channels. Group mixes and live streams. Turn off to use YouTube’s order after refreshing.",
+                    )}
                   </small>
                 </section>
                 <FilterOptions value={rulesLocal} change={changeLocal} />
-                <h3>Video previews</h3>
+                <h3>{tr("Video previews")}</h3>
                 <section>
                   <label className="row">
-                    Playback in feeds
+                    {tr("Playback in feeds")}
                     <input
                       type="checkbox"
                       role="switch"
@@ -2688,13 +2789,14 @@ export function App({
                     />
                   </label>
                   <small>
-                    Play muted videos on Home and in search results. Uses mobile
-                    data and Wi-Fi.
+                    {tr(
+                      "Play muted videos on Home and in search results. Uses mobile data and Wi-Fi.",
+                    )}
                   </small>
                   {!guest && (
                     <>
                       <label className="row">
-                        Preview watch history
+                        {tr("Preview watch history")}
                         <input
                           type="checkbox"
                           role="switch"
@@ -2707,8 +2809,9 @@ export function App({
                         />
                       </label>
                       <small>
-                        Add previews watched for 10 seconds to YouTube history.
-                        This can change your recommendations.
+                        {tr(
+                          "Add previews watched for 10 seconds to YouTube history. This can change your recommendations.",
+                        )}
                       </small>
                     </>
                   )}
@@ -2719,7 +2822,7 @@ export function App({
               <>
                 <section>
                   <label className="row">
-                    Double-tap seek
+                    {tr("Double-tap seek")}
                     <select
                       value={seek}
                       onChange={(e) => {
@@ -2729,7 +2832,7 @@ export function App({
                     >
                       {[0, 5, 10, 15, 20, 30, 60].map((n) => (
                         <option key={n} value={n}>
-                          {n ? n + " seconds" : "Off"}
+                          {n ? n + tr(" seconds") : tr("Off")}
                         </option>
                       ))}
                     </select>
@@ -2738,10 +2841,10 @@ export function App({
                 <section>
                   <LockPlayback enabled={locked} change={lockPlayback} />
                 </section>
-                <h3>Preloading</h3>
+                <h3>{tr("Preloading")}</h3>
                 <section>
                   <label className="row">
-                    Battery saver
+                    {tr("Battery saver")}
                     <input
                       type="checkbox"
                       role="switch"
@@ -2755,11 +2858,12 @@ export function App({
                     />
                   </label>
                   <small>
-                    Pause feed previews, speculative playback requests and
-                    ambient lighting. Your other settings stay saved.
+                    {tr(
+                      "Pause feed previews, speculative playback requests and ambient lighting. Your other settings stay saved.",
+                    )}
                   </small>
                   <label className="row">
-                    Prepare playback
+                    {tr("Prepare playback")}
                     <input
                       type="checkbox"
                       role="switch"
@@ -2774,11 +2878,12 @@ export function App({
                     />
                   </label>
                   <small>
-                    Preload likely videos and nearby Shorts for a faster start.
-                    Uses extra data unless Data Saver is detected.
+                    {tr(
+                      "Preload likely videos and nearby Shorts for a faster start. Uses extra data unless Data Saver is detected.",
+                    )}
                   </small>
                   <label className="row">
-                    Limit preload data
+                    {tr("Limit preload data")}
                     <input
                       type="checkbox"
                       role="switch"
@@ -2791,8 +2896,9 @@ export function App({
                     />
                   </label>
                   <small>
-                    Load only video details ahead of time. On by default in
-                    Safari. Feed previews are controlled separately.
+                    {tr(
+                      "Load only video details ahead of time. On by default in Safari. Feed previews are controlled separately.",
+                    )}
                   </small>
                 </section>
               </>
@@ -2801,7 +2907,7 @@ export function App({
               <>
                 <section>
                   <label className="row">
-                    DeArrow
+                    {tr("DeArrow")}
                     <select
                       value={branding}
                       onChange={(e) => {
@@ -2810,7 +2916,9 @@ export function App({
                       }}
                     >
                       {["Off", "Titles", "Thumbnails", "Both"].map((m) => (
-                        <option key={m}>{m}</option>
+                        <option key={m} value={m}>
+                          {tr(m)}
+                        </option>
                       ))}
                     </select>
                   </label>
@@ -2820,11 +2928,11 @@ export function App({
                       target="_blank"
                       rel="noreferrer"
                     >
-                      DeArrow
+                      {tr("DeArrow")}
                     </a>{" "}
-                    uses community alternatives when available. Thumbnail
-                    replacements send video IDs to its image service. Use ⋮ on a
-                    video to see the original.
+                    {tr(
+                      "uses community alternatives when available. Thumbnail replacements send video IDs to its image service. Use ⋮ on a video to see the original.",
+                    )}
                   </small>
                 </section>
                 <section>
@@ -2835,24 +2943,25 @@ export function App({
                       target="_blank"
                       rel="noreferrer"
                     >
-                      SponsorBlock
+                      {tr("SponsorBlock")}
                     </a>{" "}
-                    and DeArrow look up community data using a short hash
-                    prefix. Disable both to stop these requests.
+                    {tr(
+                      "and DeArrow look up community data using a short hash prefix. Disable both to stop these requests.",
+                    )}
                   </small>
                 </section>
               </>
             ),
             privacy: (
               <>
-                <Suspense fallback={<p>Loading backup tools…</p>}>
+                <Suspense fallback={<p>{tr("Loading backup tools…")}</p>}>
                   <Backup />
                 </Suspense>
                 <Reading />
-                <h3>Optional reports</h3>
+                <h3>{tr("Optional reports")}</h3>
                 <section>
                   <label className="row">
-                    Share playback performance
+                    {tr("Share playback performance")}
                     <input
                       type="checkbox"
                       role="switch"
@@ -2862,19 +2971,18 @@ export function App({
                           setPerformanceSharing(e.target.checked);
                           shareStats(sharesPerformance());
                         } catch {
-                          notify("Couldn’t save this preference.");
+                          notify(tr("Couldn’t save this preference."));
                         }
                       }}
                     />
                   </label>
                   <small>
-                    Optional. Send rounded startup and buffering timings, stream
-                    lookup, reuse, failure counts, CDN denials, recoveries and
-                    image cache hit rate to this server’s logs when leaving a
-                    video. No video or account identifiers.
+                    {tr(
+                      "Optional. Send rounded startup and buffering timings, stream lookup, reuse, failure counts, CDN denials, recoveries and image cache hit rate to this server’s logs when leaving a video. No video or account identifiers.",
+                    )}
                   </small>
                   <label className="row">
-                    Share error reports
+                    {tr("Share error reports")}
                     <input
                       type="checkbox"
                       role="switch"
@@ -2884,27 +2992,26 @@ export function App({
                           setReporting(e.target.checked);
                           showReporting(reportingEnabled());
                         } catch {
-                          notify("Couldn’t save this preference.");
+                          notify(tr("Couldn’t save this preference."));
                         }
                       }}
                     />
                   </label>
                   <small>
-                    Share errors and the order and timing of background video
-                    events, including pauses and resume results. Send iTube
-                    version, app mode, connection and playback state to this
-                    server’s logs. No video IDs, playback positions, links,
-                    messages or credentials. Unsent reports retry for up to 24
-                    hours. Turn off to delete pending reports and stop sharing.
+                    {tr(
+                      "Share errors and the order and timing of background video events, including pauses and resume results. Send iTube version, app mode, connection and playback state to this server’s logs. No video IDs, playback positions, links, messages or credentials. Unsent reports retry for up to 24 hours. Turn off to delete pending reports and stop sharing.",
+                    )}
                   </small>
                 </section>
-                <h3>On this device</h3>
+                <h3>{tr("On this device")}</h3>
                 <section className="erase">
                   <button
                     onClick={async () => {
                       if (
                         confirm(
-                          "Clear this profile’s preferences, saves, queue, cached feed, searches, resume positions and any unclaimed earlier data?",
+                          tr(
+                            "Clear this profile’s preferences, saves, queue, cached feed, searches, resume positions and any unclaimed earlier data?",
+                          ),
                         )
                       ) {
                         const prefix = profilePrefix();
@@ -2940,7 +3047,7 @@ export function App({
                     }}
                   >
                     <Trash2 />
-                    Clear local data
+                    {tr("Clear local data")}
                   </button>
                 </section>
               </>
@@ -2949,15 +3056,18 @@ export function App({
               <>
                 <section>
                   <details className="releaseStats">
-                    <summary>Playback by release</summary>
+                    <summary>{tr("Playback by release")}</summary>
                     <p>{startupSummary()}</p>
                     <small>
-                      Saved on this device for up to five versions. Close the
-                      player to include a session.
+                      {tr(
+                        "Saved on this device for up to five versions. Close the player to include a session.",
+                      )}
                     </small>
                     {!releaseStats.length && (
                       <p>
-                        Open a video and return to the feed to see measurements.
+                        {tr(
+                          "Open a video and return to the feed to see measurements.",
+                        )}
                       </p>
                     )}
                     {comparison("cold")}
@@ -2965,29 +3075,33 @@ export function App({
                     {releaseStats.map((r) => (
                       <section key={r.version}>
                         <strong>
-                          v{r.version} · {r.plays}{" "}
-                          {r.plays === 1 ? "play" : "plays"}
+                          {tr("v")}
+                          {r.version} · {r.plays}{" "}
+                          {r.plays === 1 ? tr("play") : tr("plays")}
                         </strong>
                         <dl>
                           {r.preparedStarts > 0 && (
                             <>
-                              <dt>Prepared startup</dt>
+                              <dt>{tr("Prepared startup")}</dt>
                               <dd>
-                                {Math.round(r.preparedMs / r.preparedStarts)} ms
-                                · {r.preparedStarts} plays
+                                {Math.round(r.preparedMs / r.preparedStarts)}
+                                {tr(" ms · ")}
+                                {r.preparedStarts}
+                                {tr(" plays")}
                               </dd>
                             </>
                           )}
                           {r.coldStarts > 0 && (
                             <>
-                              <dt>Unprepared startup</dt>
+                              <dt>{tr("Unprepared startup")}</dt>
                               <dd>
-                                {Math.round(r.coldMs / r.coldStarts)} ms ·{" "}
-                                {r.coldStarts} plays
+                                {Math.round(r.coldMs / r.coldStarts)}
+                                {tr(" ms ·")} {r.coldStarts}
+                                {tr(" plays")}
                               </dd>
                             </>
                           )}
-                          <dt>Average startup</dt>
+                          <dt>{tr("Average startup")}</dt>
                           <dd>
                             {r.plays
                               ? Math.round(r.start / r.plays) + " ms"
@@ -2995,51 +3109,61 @@ export function App({
                           </dd>
                           {r.videoFrames > 0 && (
                             <>
-                              <dt>Video first frame</dt>
+                              <dt>{tr("Video first frame")}</dt>
                               <dd>
-                                {Math.round(r.videoFrameMs / r.videoFrames)} ms
-                                · {r.videoFrames}×
+                                {Math.round(r.videoFrameMs / r.videoFrames)}
+                                {tr(" ms · ")}
+                                {r.videoFrames}×
                               </dd>
                             </>
                           )}
                           {r.shortFrames > 0 && (
                             <>
-                              <dt>Shorts first frame</dt>
+                              <dt>{tr("Shorts first frame")}</dt>
                               <dd>
-                                {Math.round(r.shortFrameMs / r.shortFrames)} ms
-                                · {r.shortFrames}×
+                                {Math.round(r.shortFrameMs / r.shortFrames)}
+                                {tr(" ms · ")}
+                                {r.shortFrames}×
                               </dd>
                             </>
                           )}
                           {r.measured > 0 && (
                             <>
-                              <dt>Selection to stream URL</dt>
-                              <dd>{Math.round(r.streamMs / r.measured)} ms</dd>
-                              <dt>URL to first frame</dt>
-                              <dd>{Math.round(r.renderMs / r.measured)} ms</dd>
+                              <dt>{tr("Selection to stream URL")}</dt>
+                              <dd>
+                                {Math.round(r.streamMs / r.measured)}
+                                {tr(" ms")}
+                              </dd>
+                              <dt>{tr("URL to first frame")}</dt>
+                              <dd>
+                                {Math.round(r.renderMs / r.measured)}
+                                {tr(" ms")}
+                              </dd>
                               {r.splitFrames > 0 && (
                                 <>
-                                  <dt>URL to metadata</dt>
+                                  <dt>{tr("URL to metadata")}</dt>
                                   <dd>
-                                    {Math.round(r.metadata / r.splitFrames)} ms
+                                    {Math.round(r.metadata / r.splitFrames)}
+                                    {tr(" ms")}
                                   </dd>
-                                  <dt>Metadata to frame</dt>
+                                  <dt>{tr("Metadata to frame")}</dt>
                                   <dd>
-                                    {Math.round(r.decode / r.splitFrames)} ms
+                                    {Math.round(r.decode / r.splitFrames)}
+                                    {tr(" ms")}
                                   </dd>
                                 </>
                               )}
-                              <dt>Starts taking 2s or more</dt>
+                              <dt>{tr("Starts taking 2s or more")}</dt>
                               <dd>
                                 {r.slow} / {r.measured}
                               </dd>
                             </>
                           )}
-                          <dt>Failed starts</dt>
+                          <dt>{tr("Failed starts")}</dt>
                           <dd>{r.failedStarts}</dd>
-                          <dt>CDN refusals (403)</dt>
+                          <dt>{tr("CDN refusals (403)")}</dt>
                           <dd>{r.denials}</dd>
-                          <dt>Successful retries</dt>
+                          <dt>{tr("Successful retries")}</dt>
                           <dd>
                             {r.recoveries
                               ? r.recovered +
@@ -3052,41 +3176,50 @@ export function App({
                           </dd>
                           {r.mounts > 0 && (
                             <>
-                              <dt>Selection to player</dt>
-                              <dd>{Math.round(r.mount / r.mounts)} ms</dd>
-                              <dt>Stream recoveries</dt>
+                              <dt>{tr("Selection to player")}</dt>
+                              <dd>
+                                {Math.round(r.mount / r.mounts)}
+                                {tr(" ms")}
+                              </dd>
+                              <dt>{tr("Stream recoveries")}</dt>
                               <dd>{r.recoveries}</dd>
                             </>
                           )}
                           {r.shorts > 0 && (
                             <>
-                              <dt>Shorts startup</dt>
-                              <dd>{Math.round(r.shortStart / r.shorts)} ms</dd>
+                              <dt>{tr("Shorts startup")}</dt>
+                              <dd>
+                                {Math.round(r.shortStart / r.shorts)}
+                                {tr(" ms")}
+                              </dd>
                             </>
                           )}
-                          <dt>Prepared streams</dt>
+                          <dt>{tr("Prepared streams")}</dt>
                           <dd>
                             {r.prepared} / {r.plays}
                           </dd>
-                          <dt>Players reused</dt>
+                          <dt>{tr("Players reused")}</dt>
                           <dd>
                             {r.reused} / {r.plays}
                           </dd>
-                          <dt>Buffering</dt>
-                          <dd>{(r.wait / 1000).toFixed(1)} s</dd>
-                          <dt>Waits per minute</dt>
+                          <dt>{tr("Buffering")}</dt>
+                          <dd>
+                            {(r.wait / 1000).toFixed(1)}
+                            {tr(" s")}
+                          </dd>
+                          <dt>{tr("Waits per minute")}</dt>
                           <dd>
                             {r.seconds >= 10
                               ? ((60 * r.stalls) / r.seconds).toFixed(1)
                               : "—"}
                           </dd>
-                          <dt>Frames dropped</dt>
+                          <dt>{tr("Frames dropped")}</dt>
                           <dd>
                             {r.frames ? r.dropped + " / " + r.frames : "—"}
                           </dd>
-                          <dt>Request or stream failures</dt>
+                          <dt>{tr("Request or stream failures")}</dt>
                           <dd>{r.failures}</dd>
-                          <dt>Image cache hits</dt>
+                          <dt>{tr("Image cache hits")}</dt>
                           <dd>
                             {r.images
                               ? Math.round((100 * r.hits) / r.images) + "%"
@@ -3114,16 +3247,17 @@ export function App({
             disabled={updates.status === "Checking…"}
             onClick={updates.install}
           >
-            Reload for iTube {updates.available}
+            {tr("Reload for iTube ")}
+            {updates.available}
           </button>
-          <button aria-label="Later" onClick={updates.dismiss}>
+          <button aria-label={tr("Later")} onClick={updates.dismiss}>
             <X size={18} />
           </button>
         </div>
       )}
       {message && (
         <div className="toast" role="status">
-          {message}
+          {tr(message)}
         </div>
       )}
     </Context.Provider>
