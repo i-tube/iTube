@@ -47,6 +47,7 @@ const defaults = {
   solid: false,
   historyFirst: false,
   hold: 2,
+  pauseShort: false,
 };
 export function useAppearance() {
   const [prefs, set] = useState(() => read("appearance", defaults));
@@ -106,6 +107,15 @@ export function useAppearance() {
               role="switch"
               checked={prefs.historyFirst}
               onChange={(e) => change({ historyFirst: e.target.checked })}
+            />
+          </label>
+          <label className="row">
+            Hold to pause Shorts
+            <input
+              type="checkbox"
+              role="switch"
+              checked={!!prefs.pauseShort}
+              onChange={(e) => change({ pauseShort: e.target.checked })}
             />
           </label>
           <label className="row">

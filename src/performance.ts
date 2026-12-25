@@ -261,6 +261,28 @@ export function releases(): ReturnType<typeof empty>[] {
     return [];
   }
 }
+function timings(): number[] {
+  try {
+    const row = JSON.parse(localStorage.getItem("itube:startup") || "null");
+    return row?.version === version && Array.isArray(row.values)
+      ? row.values.filter(Number.isFinite).slice(-100)
+      : [];
+  } catch {
+    return [];
+  }
+}
+export function startupSummary() {
+  const a = timings().sort((x, y) => x - y);
+  return a.length
+    ? "First frame · median " +
+        a[Math.ceil(a.length * 0.5) - 1] +
+        " ms · P95 " +
+        a[Math.ceil(a.length * 0.95) - 1] +
+        " ms · " +
+        a.length +
+        " starts this version"
+    : "";
+}
 function record(m: PlaybackMetrics, base: typeof imageStats) {
   const rows = releases();
   const row = rows.find((r) => r.version === version) ?? empty();
@@ -281,6 +303,15 @@ function record(m: PlaybackMetrics, base: typeof imageStats) {
     }
     // Keep actual compositor callbacks separate from playing-event estimates.
     if (m.firstFrame !== undefined) {
+      try {
+        localStorage.setItem(
+          "itube:startup",
+          JSON.stringify({
+            version,
+            values: [...timings().slice(-99), m.firstFrame],
+          }),
+        );
+      } catch {}
       if (m.streamReadyMs !== undefined) {
         if (
           m.metadataMs !== undefined &&

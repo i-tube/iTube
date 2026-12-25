@@ -9736,3 +9736,340 @@ test.describe("instant ratings", () => {
     await expect(like).toContainText("25");
   });
 });
+
+test.describe("release 133", () => {
+  const prefix = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  test("chapter timer pauses once at the next boundary", async ({ page }) => {
+    const { tick } = await fixture(page, "Off");
+    await tick(34);
+    await page.locator("video").evaluate((v) => {
+      (v as HTMLVideoElement).pause = () =>
+        v.setAttribute("data-stopped", "yes");
+    });
+    await page.getByLabel("Playback settings").click();
+    const timer = page.getByLabel("Sleep timer");
+    await timer.selectOption("-2");
+    await tick(74);
+    await expect(page.locator("video")).not.toHaveAttribute(
+      "data-stopped",
+      "yes",
+    );
+    await tick(75);
+    await expect(page.locator("video")).toHaveAttribute("data-stopped", "yes");
+    await expect(timer).toHaveValue("0");
+  });
+  test("restore discussion scroll, expanded replies and sort", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    const card = page.locator(".commentCard .preview"),
+      panel = page.locator(".discussion"),
+      list = panel.locator(".commentList");
+    await card.click();
+    await panel.getByText("2 replies").click();
+    await panel.getByText("More replies").click();
+    await expect(panel.getByText("Second reply")).toBeVisible();
+    await list.evaluate((n) => (n.scrollTop = 248));
+    await expect(list).toHaveClass(/scrollingDown/);
+    await panel.getByLabel("Close", { exact: true }).click();
+    await card.click();
+    await expect(panel.getByText("Second reply")).toBeVisible();
+    await expect
+      .poll(() => list.evaluate((n) => n.scrollTop))
+      .toBeGreaterThan(220);
+    await panel.getByText("Newest").click();
+    await expect(panel.getByText("New comment")).toBeVisible();
+    await panel.getByLabel("Close", { exact: true }).click();
+    await card.click();
+    await expect(panel.getByText("New comment")).toBeVisible();
+  });
+  test("paused Short resumes on release and stays paused on interruption", async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (p) =>
+        localStorage.setItem(
+          p + "appearance",
+          JSON.stringify({ pauseShort: true }),
+        ),
+      prefix,
+    );
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("/reel_watch_sequence")
+        ? r.fulfill({
+            json: {
+              entries: [
+                { command: { reelWatchEndpoint: { videoId: "abcdefghijk" } } },
+              ],
+            },
+          })
+        : r.fallback(),
+    );
+    await page.getByLabel("Watch Shorts").click();
+    const video = page.locator(".reel video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await video.evaluate((v: HTMLVideoElement) => {
+      Object.defineProperty(v, "paused", {
+        get: () => v.dataset.state === "paused",
+      });
+      v.pause = () => {
+        v.dataset.state = "paused";
+        v.dispatchEvent(new Event("pause"));
+      };
+      v.play = async () => {
+        v.dataset.state = "playing";
+        v.dispatchEvent(new Event("playing"));
+      };
+    });
+    await page.mouse.move(160, 330);
+    await page.mouse.down();
+    await expect(video).toHaveAttribute("data-state", "paused");
+    await page.mouse.up();
+    await expect(video).toHaveAttribute("data-state", "playing");
+    await page.mouse.down();
+    await expect(video).toHaveAttribute("data-state", "paused");
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await page.mouse.up();
+    await expect(video).toHaveAttribute("data-state", "paused");
+  });
+  test("bound old playback positions within the active profile", async ({
+    page,
+  }) => {
+    await page.addInitScript((p) => {
+      for (let i = 0; i < 509; i++)
+        localStorage.setItem(
+          p + "pos:" + String(i).padStart(11, "0"),
+          JSON.stringify({ time: 10, length: 100, updated: i }),
+        );
+      localStorage.setItem("itube:profile:other:pos:abcdefghijk", "untouched");
+    }, prefix);
+    const { tick } = await fixture(page, "Off");
+    await tick(34);
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    expect(
+      await page.evaluate(
+        (p) => [
+          Object.keys(localStorage).filter((k) => k.startsWith(p + "pos:"))
+            .length,
+          localStorage.getItem("itube:profile:other:pos:abcdefghijk"),
+          JSON.parse(localStorage.getItem(p + "pos:abcdefghijk")!).time,
+        ],
+        prefix,
+      ),
+    ).toEqual([500, "untouched", 34]);
+  });
+  test("quoted public reply appears before network confirmation and cannot be submitted twice", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    let done!: () => void,
+      count = 0;
+    const pending = new Promise<void>((r) => (done = r));
+    await page.route("**/relay", async (r) => {
+      if (!r.request().postDataJSON().url.includes("/comment/"))
+        return r.fallback();
+      count++;
+      await pending;
+      await r.fulfill({
+        json: { actionResults: [{ status: "STATUS_SUCCEEDED" }] },
+      });
+    });
+    await page.locator(".commentCard .preview").click();
+    const row = page.locator(".comment").first();
+    await row.getByLabel("Reply", { exact: true }).click();
+    await expect(row.locator("blockquote")).toContainText("Intro");
+    await row.getByLabel("Public reply").fill("Test reply");
+    try {
+      const feedback = await row
+        .getByText("Post public reply")
+        .evaluate((b: HTMLButtonElement) => {
+          const start = performance.now();
+          b.click();
+          b.click();
+          return new Promise<number>((resolve) =>
+            requestAnimationFrame(() =>
+              resolve(
+                document.querySelector(".inlineReply [role=status]")
+                  ? performance.now() - start
+                  : Infinity,
+              ),
+            ),
+          );
+        });
+      expect(feedback).toBeLessThan(100);
+      await expect(row.getByText(/Sending reply/)).toContainText("Test reply");
+      await expect.poll(() => count).toBe(1);
+    } finally {
+      done();
+    }
+    await expect(row.getByText("Reply sent to YouTube.")).toBeVisible();
+    expect(count).toBe(1);
+  });
+});
+test("release 133 · multi-page channel search and creator controls fit an iPhone", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const id = "UC" + "a".repeat(22),
+    other = "UC" + "b".repeat(22);
+  const requests: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (url.includes("/search"))
+      return r.fulfill({
+        json: {
+          contents: [
+            {
+              channelRenderer: {
+                channelId: id,
+                title: { simpleText: "Blue Channel" },
+              },
+            },
+          ],
+        },
+      });
+    if (!url.includes("/browse")) return r.fallback();
+    const req = JSON.parse(body),
+      n = Number(req.continuation || 0);
+    requests.push(String(n));
+    return r.fulfill({
+      json: {
+        contents: [
+          {
+            channelRenderer: {
+              channelId: other,
+              title: { simpleText: "Friends" },
+            },
+          },
+          ...Array.from({ length: 10 }, (_, i) => ({
+            videoRenderer: {
+              title: {
+                simpleText: (n === 2 ? "Needle " : "Upload ") + n + "-" + i,
+              },
+              videoId: String(n * 100 + i).padStart(11, "0"),
+              publishedTimeText: { simpleText: 10 - i + " days ago" },
+              ownerText: {
+                runs: [id, other].map((browseId, j) => ({
+                  text: j ? "Partner" : "Blue",
+                  navigationEndpoint: { browseEndpoint: { browseId } },
+                })),
+              },
+            },
+          })),
+          { nextContinuationData: { continuation: String(n + 1) } },
+        ],
+      },
+    });
+  });
+  await page.getByLabel("Search", { exact: true }).click();
+  await page.getByLabel("Search YouTube").fill("Blue");
+  await page.getByLabel("Search YouTube").press("Enter");
+  await page.getByRole("button", { name: /Blue Channel/ }).click();
+  await page.getByText("Channel preferences", { exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Audio language" })
+    .selectOption("de");
+  await page.getByText("Collaborators", { exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Partner", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Related channels", { exact: true }),
+  ).toBeVisible();
+  expect(
+    await page
+      .locator(".channelHero")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThan(2);
+  await page.getByLabel("Sort loaded videos").selectOption("Oldest");
+  await page.getByLabel("Search channel", { exact: true }).fill("Needle");
+  await page.getByText("Search next 4 pages").click();
+  await expect(page.locator("article").first()).toContainText("Needle 2-0");
+  await expect.poll(() => requests.join(",")).toBe("0,1,2,3,4");
+});
+test("release 133 · subscription toggles immediately and rolls back a rejection", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  let finish!: () => void,
+    count = 0;
+  const pending = new Promise<void>((r) => (finish = r));
+  await page.route("**/relay", async (r) => {
+    const { url } = r.request().postDataJSON();
+    if (url.includes("/next"))
+      return r.fulfill({
+        json: {
+          videoMetadataRenderer: {
+            owner: {
+              videoOwnerRenderer: {
+                title: { simpleText: "Blue" },
+                subscribeButton: {
+                  subscribeButtonRenderer: {
+                    channelId: "UC" + "a".repeat(22),
+                    subscribed: false,
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+    if (!url.includes("/subscription/subscribe")) return r.fallback();
+    count++;
+    await pending;
+    return r.fulfill({ json: { error: { code: 403 } } });
+  });
+  await page.locator("article").first().locator("button").first().click();
+  const button = page.locator(".subscribe");
+  try {
+    await button.click();
+    await expect(button).toHaveText("Subscribed");
+    await expect(button).toBeDisabled();
+    await expect.poll(() => count).toBe(1);
+  } finally {
+    finish();
+  }
+  await expect(button).toHaveText("Subscribe");
+  await expect(button).toBeEnabled();
+});
+test("release 133 · long listening pauses rewind once and respect a seek", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:pauseRewind",
+      "10",
+    ),
+  );
+  const { tick } = await fixture(page, "Off");
+  await tick(34);
+  await page.getByLabel("Playback settings").click();
+  await page.getByText("Listen in background").click();
+  const audio = page.locator("audio");
+  await expect(audio).toHaveAttribute("data-stream", /audio.m4a/);
+  await audio.dispatchEvent("loadedmetadata");
+  expect(
+    await audio.evaluate((el: HTMLAudioElement) => {
+      const now = Date.now;
+      let offset = 0;
+      Date.now = () => now() + offset;
+      const event = (n: string) => el.dispatchEvent(new Event(n));
+      try {
+        event("pause");
+        offset += 61000;
+        event("play");
+        event("play");
+        const first = el.currentTime;
+        event("pause");
+        offset += 61000;
+        el.currentTime = 102;
+        event("seeking");
+        event("play");
+        return [first, el.currentTime];
+      } finally {
+        Date.now = now;
+      }
+    }),
+  ).toEqual([24, 102]);
+});

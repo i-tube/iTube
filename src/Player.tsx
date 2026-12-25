@@ -1,3 +1,5 @@
+import { usePending } from "./pending";
+import { accepted } from "./browser";
 import { SaveReading } from "./Reading";
 import { useClipTime, ClipActions, ClipSettings } from "./ClipTools";
 import { useSections } from "./Sections";
@@ -430,6 +432,11 @@ export function Player({
   );
   const id = item.id;
   const learnTime = useLearning(item);
+  const subscription = usePending(
+    user,
+    "subscription:" + (details?.channel || item.channel),
+  );
+  const subscribed = subscription.value ?? details?.subscribed;
   const v = {
     ...item,
     by: details?.by || item.by,
@@ -443,20 +450,135 @@ export function Player({
     channel: details?.channel || item.channel,
     title: alt.title || details?.title || item.title,
   };
+  const sections = useSections(media, item, details?.chapters, speed, show);
+  const [chapter, setChapter] = useState("");
+  const [stopAt, stopChapter] = useState(0);
+  useEffect(() => {
+    const el = media.current;
+    if (!el) return;
+    let last: string | undefined;
+    function sync() {
+      if (!el) return;
+      const i = sections.chapters.findIndex((c) => c.time > el.currentTime);
+      const title =
+        sections.chapters[(i < 0 ? sections.chapters.length : i) - 1]?.title ||
+        "";
+      if (last !== title) {
+        setChapter(title);
+        last = title;
+      }
+      if (stopAt && sleep === -1 && el.currentTime >= stopAt) {
+        pauseIntentionally(el);
+        stopChapter(0);
+        setSleep(0);
+        notify("End of chapter");
+      }
+    }
+    sync();
+    el.addEventListener("timeupdate", sync);
+    return () => el.removeEventListener("timeupdate", sync);
+  }, [sections.chapters, media, sleep, stopAt, id]);
+  useEffect(() => {
+    const el = media.current;
+    if (!listening || !el || item.live) return;
+    const session = (
+      navigator as Navigator & {
+        audioSession?: EventTarget & { state: string };
+      }
+    ).audioSession;
+    let at = 0,
+      position = 0,
+      interrupted = false,
+      active = !el.paused;
+    const ctrl = new AbortController(),
+      opts = { signal: ctrl.signal };
+    el.addEventListener(
+      "playing",
+      () => {
+        active = true;
+        interrupted = false;
+      },
+      opts,
+    );
+    el.addEventListener(
+      "pause",
+      () => {
+        if (!interrupted && !el.ended) {
+          at = Date.now();
+          position = el.currentTime;
+        }
+        if (
+          session?.state === "interrupted" &&
+          active &&
+          !intentionalPause.current
+        )
+          interrupted = true;
+        active = false;
+      },
+      opts,
+    );
+    el.addEventListener(
+      "seeking",
+      () => {
+        at = 0;
+      },
+      opts,
+    );
+    el.addEventListener(
+      "play",
+      () => {
+        const rewind = read<number>("pauseRewind", 0);
+        if (
+          at &&
+          Date.now() - at >= 60000 &&
+          Math.abs(el.currentTime - position) < 1 &&
+          [5, 10, 15, 30].includes(rewind)
+        )
+          el.currentTime = Math.max(0, position - rewind);
+        at = 0;
+      },
+      opts,
+    );
+    function recover() {
+      if (!el || !interrupted || session?.state !== "active" || document.hidden)
+        return;
+      interrupted = false;
+      if (
+        el.paused &&
+        !el.ended &&
+        !el.error &&
+        !intentionalPause.current &&
+        !(sleepDeadline.current > 0 && Date.now() >= sleepDeadline.current)
+      )
+        void el.play().catch(() => notify("Tap Play to continue"));
+    }
+    session?.addEventListener?.(
+      "statechange",
+      () => {
+        if (session.state === "interrupted")
+          interrupted = (interrupted || active) && !intentionalPause.current;
+        else recover();
+      },
+      opts,
+    );
+    document.addEventListener("visibilitychange", recover, opts);
+    return () => ctrl.abort();
+  }, [id, media, listening, item.live]);
   useEffect(() => {
     if (!("mediaSession" in navigator) || typeof MediaMetadata === "undefined")
       return;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: v.title,
       artist: v.by,
+      album: chapter,
       artwork: [{ src: poster }],
     });
     return () => {
       navigator.mediaSession.metadata = null;
     };
-  }, [id, v.title, v.by, poster]);
+  }, [id, v.title, v.by, poster, chapter]);
   const breakMessage = useClipTime(v, media, pauseIntentionally);
-  const sections = useSections(media, item, details?.chapters, speed, show);
+
   const tools = usePlaybackTools(
     media,
     v.by,
@@ -2043,16 +2165,22 @@ export function Player({
       if (action === "subscribe") {
         const sub = details.subscribed;
         if (sub && !confirm("Unsubscribe from " + v.by + "?")) return;
-        const response = await user.actions.execute(
-          sub ? "/subscription/unsubscribe" : "/subscription/subscribe",
-          {
-            client: "TV",
-            channelIds: [v.channel],
-            params: sub ? "CgIIAhgA" : "EgIIAhgA",
-          },
-        );
-        if (!response.success || response.data.error) throw Error();
-        set({ ...details, subscribed: !sub });
+        const done = subscription.start(!sub);
+        if (!done) return;
+        try {
+          const response = await user.actions.execute(
+            sub ? "/subscription/unsubscribe" : "/subscription/subscribe",
+            {
+              client: "TV",
+              channelIds: [v.channel],
+              params: sub ? "CgIIAhgA" : "EgIIAhgA",
+            },
+          );
+          if (!accepted(response)) throw Error();
+          set({ ...details, subscribed: !sub });
+        } finally {
+          done();
+        }
       } else {
         await rateVideo(user, id, rating === action ? "INDIFFERENT" : action);
         learnFeedback(
@@ -2384,10 +2512,11 @@ export function Player({
                     /^UC[\w-]{22}$/.test(v.channel) && (
                       <button
                         className="subscribe"
-                        disabled={busy}
+                        disabled={busy || subscription.value !== undefined}
+                        aria-pressed={subscribed}
                         onClick={() => interact("subscribe")}
                       >
-                        {details.subscribed ? "Subscribed" : "Subscribe"}
+                        {subscribed ? "Subscribed" : "Subscribe"}
                       </button>
                     )}
                 </div>
@@ -2723,6 +2852,8 @@ export function Player({
             {!wide &&
               (listening ? (
                 <Listening
+                  chapter={chapter}
+                  chapters={() => show("Chapters")}
                   v={v}
                   media={media}
                   poster={poster}
@@ -2761,11 +2892,11 @@ export function Player({
                 /^UC[\w-]{22}$/.test(v.channel) && (
                   <button
                     className="subscribe"
-                    disabled={busy}
-                    aria-pressed={details.subscribed}
+                    disabled={busy || subscription.value !== undefined}
+                    aria-pressed={subscribed}
                     onClick={() => interact("subscribe")}
                   >
-                    {details.subscribed ? "Subscribed" : "Subscribe"}
+                    {subscribed ? "Subscribed" : "Subscribe"}
                   </button>
                 )}
               {!wide && actions}
@@ -2838,6 +2969,7 @@ export function Player({
       )}
       {sheet === "Comments" && !mini && (
         <Discussion
+          board={source?.board}
           id={id}
           user={user}
           media={media}
@@ -3143,9 +3275,19 @@ export function Player({
                 Sleep timer
                 <select
                   aria-label="Sleep timer"
-                  value={sleep > 0 ? "active" : sleep}
+                  value={
+                    sleep > 0 ? "active" : sleep === -1 && stopAt ? -2 : sleep
+                  }
                   onChange={(e) => {
                     const n = Number(e.target.value);
+                    stopChapter(
+                      n === -2
+                        ? sections.chapters.find(
+                            (c) => c.time > (media.current?.currentTime || 0),
+                          )?.time || 0
+                        : 0,
+                    );
+                    if (n === -2) return setSleep(-1);
                     setSleep(n > 0 ? Date.now() + n * 60000 : n);
                   }}
                 >
@@ -3155,6 +3297,11 @@ export function Player({
                     </option>
                   )}
                   <option value={0}>Off</option>
+                  {!item.live &&
+                    !item.short &&
+                    sections.chapters.length > 0 && (
+                      <option value={-2}>End of chapter</option>
+                    )}
                   {[5, 10, 15, 30, 45, 60].map((n) => (
                     <option key={n} value={n}>
                       {n} minutes

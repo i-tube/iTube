@@ -87,7 +87,24 @@ export function Queue({
   update: (items: Video[]) => void;
   close: () => void;
 }) {
-  const { user } = useContext(Context);
+  const { user, saved } = useContext(Context);
+  const channels = new Set(read<string[]>("listenChannels", []));
+  const ids = new Set([current?.id, ...items.map((x) => x.id)]);
+  const episodes = saved
+    .filter((v) => {
+      if (
+        !channels.has(v.channel) ||
+        ids.has(v.id) ||
+        v.live ||
+        v.short ||
+        v.upcoming ||
+        progress(v) >= 95
+      )
+        return false;
+      ids.add(v.id);
+      return true;
+    })
+    .slice(0, Math.max(0, 100 - items.length));
   const [drag, dragTo] = useState<{ from: number; to: number }>();
   const [undo, remember] = useState<{
     before: Video[];
@@ -107,6 +124,14 @@ export function Queue({
     <Sheet title="Queue" close={close}>
       <div className="upNext">
         <Transfer current={current} items={items} receive={receive} />
+        {episodes.length > 0 && (
+          <button
+            className="channelMore"
+            onClick={() => remove([...items, ...episodes])}
+          >
+            Append {episodes.length} saved from listening channels
+          </button>
+        )}
         {undo?.after === items && (
           <button
             className="undoQueue"
@@ -116,7 +141,9 @@ export function Queue({
               remember(undefined);
             }}
           >
-            Undo removal
+            {undo.before.length < items.length
+              ? "Undo addition"
+              : "Undo removal"}
           </button>
         )}
         {items.length ? (

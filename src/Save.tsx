@@ -1,3 +1,4 @@
+import { usePending } from "./pending";
 import { reportError } from "./diagnostics";
 import { accepted } from "./browser";
 import { NewPlaylist } from "./Playlists";
@@ -19,7 +20,8 @@ export function Save({
   const { user, saved, notify } = useContext(Context);
   const [lists, set] = useState<Awaited<ReturnType<typeof playlistOptions>>>();
   const [attempt, retry] = useState(0);
-  const [busy, wait] = useState(false);
+  const { value: busy, start } = usePending(user, "playlist:" + item.id);
+  const [target, select] = useState("");
   const [error, fail] = useState("");
   useEffect(() => {
     let active = true;
@@ -36,7 +38,9 @@ export function Save({
     };
   }, [user, item.id, attempt]);
   async function change(id: string, title: string, remove: boolean) {
-    wait(true);
+    const done = start(true);
+    if (!done) return;
+    select(id);
     fail("");
     try {
       const result = await user.actions.execute("/browse/edit_playlist", {
@@ -60,7 +64,8 @@ export function Save({
       reportError("playlist_write");
       fail("Couldn’t confirm the change. Check YouTube before retrying.");
     } finally {
-      wait(false);
+      select("");
+      done();
     }
   }
   return (
@@ -68,18 +73,21 @@ export function Save({
       <div className="list saveLists">
         <NewPlaylist video={item} done={close} />
         <h2>YouTube</h2>
-        {lists?.map(({ id, title, selected }) => (
-          <button
-            key={id}
-            disabled={busy}
-            aria-pressed={selected}
-            aria-label={(selected ? "Remove from " : "Add to ") + title}
-            onClick={() => change(id, title, selected)}
-          >
-            {selected ? <Check /> : <ListVideo />}
-            {title}
-          </button>
-        ))}
+        {lists?.map(({ id, title, selected: original }) => {
+          const selected = target === id ? !original : original;
+          return (
+            <button
+              key={id}
+              disabled={busy}
+              aria-pressed={selected}
+              aria-label={(selected ? "Remove from " : "Add to ") + title}
+              onClick={() => change(id, title, selected)}
+            >
+              {selected ? <Check /> : <ListVideo />}
+              {title}
+            </button>
+          );
+        })}
         {!lists && !error && <p role="status">Loading playlists…</p>}
         {error && <p role="alert">{error}</p>}
         {error && !lists && (

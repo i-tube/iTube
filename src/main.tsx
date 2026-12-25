@@ -343,3 +343,4 @@ if ("serviceWorker" in navigator)
       )
       .catch(() => {});
   });
+import "./upgrade.css";

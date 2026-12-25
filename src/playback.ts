@@ -340,9 +340,11 @@ function connectCDN(url: string) {
     !origin.hostname.endsWith(".googlevideo.com")
   )
     return;
-  const prior = document.querySelector<HTMLLinkElement>("link[data-itube-cdn]");
-  if (prior?.href === origin.origin + "/") return;
-  prior?.remove();
+  const prior = Array.from(
+    document.querySelectorAll<HTMLLinkElement>("link[data-itube-cdn]"),
+  );
+  if (prior.some((h) => h.href === origin.origin + "/")) return;
+  if (prior.length >= 2) prior[0].remove();
   const hint = document.createElement("link");
   hint.rel = "preconnect";
   hint.href = origin.origin;
@@ -363,8 +365,10 @@ export function prepareSelection(id: string, settled = false) {
     return;
   nextFeedRequest = Date.now() + 6000;
   void request(id)
-    .stream.then(({ url }) => {
+    .stream.then(({ url, file }) => {
       connectCDN(url);
+      const audio = file && !file.selected.combined && file.tracks[0]?.url;
+      if (audio) connectCDN(audio);
     })
     .catch(() => {});
 }
@@ -509,7 +513,7 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
             if (id) prepareSelection(id, true);
           }
         },
-        inline ? 650 : 350,
+        inline ? 650 : allowMedia() ? 200 : 350,
       );
     }
     const resize = new ResizeObserver(schedule);
@@ -651,7 +655,11 @@ export function usePreload(
       releases.clear();
     }
     function warm(id: string) {
-      if (!canPrepare() || current.paused) return;
+      if (!canPrepare() || current.paused || releases.has(id)) return;
+      if (constrained()) {
+        prepareSelection(id);
+        return;
+      }
       const image = new Image();
       image.src = thumbnails(id, true)[0];
       releases.set(id, prepareAdjacent(id));
@@ -687,6 +695,14 @@ export function usePreload(
       options,
     );
     current.addEventListener("pause", stop, options);
+    current.addEventListener("seeking", stop, options);
+    current.addEventListener(
+      "seeked",
+      () => {
+        if (!scheduled) schedule();
+      },
+      options,
+    );
     current.addEventListener(
       "waiting",
       () => {

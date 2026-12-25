@@ -82,6 +82,7 @@ export function useGestures(
       dragging = false,
       ignore = false,
       hold = 0,
+      heldPause = false,
       originalSpeed = 0,
       tap = 0;
     const signal = new AbortController();
@@ -254,7 +255,8 @@ export function useGestures(
           { duration: 210, easing: "ease-out" },
         );
     }
-    function release() {
+    function release(event?: Event) {
+      if (event?.type !== "pause") heldPause = false;
       clearTimeout(hold);
       if (originalSpeed) {
         video.playbackRate = originalSpeed;
@@ -382,6 +384,20 @@ export function useGestures(
       } else if (!video.paused && target.closest(".stage")) {
         hold = window.setTimeout(() => {
           if (video.paused || document.hidden) return;
+          if (callbacks.current.stepShort) {
+            let pause = false;
+            try {
+              pause = JSON.parse(
+                localStorage.getItem(profileKey("appearance")) || "{}",
+              ).pauseShort;
+            } catch {}
+            if (pause) {
+              ignore = heldPause = true;
+              root.setPointerCapture(e.pointerId);
+              callbacks.current.pauseIntentionally(video);
+              return;
+            }
+          }
           let rate = 2;
           try {
             rate =
@@ -546,6 +562,15 @@ export function useGestures(
     }
     function end(e: PointerEvent) {
       if (!points.delete(e.pointerId)) return;
+      if (
+        heldPause &&
+        e.type === "pointerup" &&
+        !document.hidden &&
+        video.paused &&
+        !video.ended
+      )
+        void video.play().catch(() => {});
+
       release();
       if (points.size || !start) return;
       releaseDrawer();
