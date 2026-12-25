@@ -28,6 +28,7 @@ export function useCommentState(user: Client, key: string) {
   sessions.set(user, rows);
   const state = useSyncExternalStore(subscribe, () => rows.get(key) ?? empty);
   function patch(delta: State) {
+    if (delta.busy && rows.get(key)?.busy) return false;
     const next = { ...rows.get(key), ...delta };
     rows.delete(key);
     if (rows.size >= 60) {
@@ -36,6 +37,7 @@ export function useCommentState(user: Client, key: string) {
     }
     rows.set(key, next);
     listeners.forEach((fn) => fn());
+    return true;
   }
   return [state, patch] as const;
 }

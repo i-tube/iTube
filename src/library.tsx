@@ -50,8 +50,42 @@ export function read<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
+let lastPosition = "";
+function prunePositions(key: string) {
+  const full = profileKey(key);
+  if (lastPosition === full) return;
+  const prefix = profileKey("pos:");
+  const existing = Object.keys(localStorage).filter(
+    (k) => k.startsWith(prefix) && k !== full,
+  );
+  if (existing.length >= 500) {
+    const stamp = (k: string) => {
+      try {
+        return (
+          Number(JSON.parse(localStorage.getItem(k) || "null")?.updated) || 0
+        );
+      } catch {
+        return 0;
+      }
+    };
+    const sorted = existing
+      .map((k) => ({ k, t: stamp(k) }))
+      .sort((a, b) => a.t - b.t);
+    for (const { k } of sorted.slice(0, existing.length - 499))
+      localStorage.removeItem(k);
+  }
+  lastPosition = full;
+}
 export function store(key: string, value: unknown) {
   try {
+    if (key.startsWith("pos:")) {
+      if (!value) {
+        localStorage.removeItem(profileKey(key));
+        return;
+      }
+      prunePositions(key);
+      if (typeof value === "object") value = { ...value, updated: Date.now() };
+    }
     localStorage.setItem(profileKey(key), JSON.stringify(value));
   } catch {}
 }

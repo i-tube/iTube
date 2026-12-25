@@ -127,11 +127,14 @@ export function CommentActions({
   async function send(action: Action) {
     if (busy || !row.id) return;
     const voting = action !== "reply";
-    patch({
-      busy: true,
-      error: false,
-      ...(voting ? { rating: action.startsWith("un") ? "" : action } : {}),
-    });
+    if (
+      !patch({
+        busy: true,
+        error: false,
+        ...(voting ? { rating: action.startsWith("un") ? "" : action } : {}),
+      })
+    )
+      return;
     try {
       const problem = await perform(user, id, row, action, draft?.trim() || "");
       if (problem) {
@@ -190,13 +193,17 @@ export function CommentActions({
       </div>
       {draft !== undefined && (
         <div className="inlineReply">
+          <blockquote>
+            {row.author} · {row.body.slice(0, 120)}
+          </blockquote>
+          {busy && <p role="status">Sending reply · {draft}</p>}
           <textarea
             autoFocus
             aria-label="Public reply"
             placeholder={"Reply to " + row.author}
             disabled={busy}
             maxLength={10000}
-            value={draft}
+            value={busy ? "" : draft}
             onChange={(e) => patch({ draft: e.target.value })}
           />
           <button disabled={busy} onClick={() => patch({ draft: undefined })}>

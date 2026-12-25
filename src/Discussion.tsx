@@ -1,3 +1,4 @@
+import { Frame } from "./Seek";
 import { isGuest } from "./guest";
 import { CommentActions } from "./CommentActions";
 import { reportError } from "./diagnostics";
@@ -29,6 +30,10 @@ import {
 } from "./browser";
 
 type Props = {
+  board?: Parameters<typeof Frame>[0]["board"];
+  ancestors?: string[];
+  memory?: ThreadMemory;
+
   jump?: (seconds: number) => void;
   loaded?: (rows: Row[], reply: boolean) => void;
   user: Client;
@@ -97,6 +102,34 @@ export function Body({
     </p>
   );
 }
+// Short-lived in-memory views keep YouTube continuation handles out of storage.
+type ThreadMemory = {
+  top: number;
+  sort: number;
+  until: number;
+  threads: Map<string, { rows: Row[]; next: string; preview: boolean }>;
+  expanded: Set<string>;
+  full: Set<string>;
+};
+const discussions = new WeakMap<Client, Map<string, ThreadMemory>>();
+function view(user: Client, id: string) {
+  const views = discussions.get(user) ?? new Map<string, ThreadMemory>();
+  discussions.set(user, views);
+  for (const [key, value] of views)
+    if (value.until < Date.now()) views.delete(key);
+  const state: ThreadMemory = views.get(id) ?? {
+    top: 0,
+    sort: 0,
+    until: Date.now() + 300000,
+    threads: new Map(),
+    expanded: new Set(),
+    full: new Set(),
+  };
+  views.delete(id);
+  if (views.size >= 6) views.delete(views.keys().next().value!);
+  views.set(id, state);
+  return state;
+}
 function Comment({
   row,
   props,
@@ -107,15 +140,22 @@ function Comment({
   nested: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const [expanded, toggle] = useState(false);
-  const [full, read] = useState(false);
+  const [expanded, toggle] = useState(!!props.memory?.expanded.has(row.id));
+  const [full, read] = useState(!!props.memory?.full.has(row.id));
   const [menu, open] = useState(false);
   const url =
     "https://www.youtube.com/watch?v=" +
     props.id +
     "&lc=" +
     encodeURIComponent(row.id);
-  const replies = !!(row.replyCount && row.replyToken && !nested);
+  const ancestors = props.ancestors ?? [];
+  const replies = !!(
+    row.replyCount &&
+    row.replyToken &&
+    ancestors.length < 4 &&
+    !ancestors.includes(row.id)
+  );
+
   return (
     <div ref={root} className={"comment" + (replies ? " threaded" : "")}>
       <div className="face">
@@ -162,9 +202,14 @@ function Comment({
         <small>
           <span className={row.creator ? "creator" : undefined}>
             {row.author}
-            {row.creator && nested && " · Creator"}
+            {row.creator && " · Creator"}
           </span>{" "}
-          · {row.age}
+          · {row.age}{" "}
+          {row.heart && (
+            <span className="creatorHeart" aria-label="Hearted by creator">
+              ♥
+            </span>
+          )}
         </small>
         <Body
           body={
@@ -175,15 +220,26 @@ function Comment({
           media={props.media}
         />
         {row.body.length > 300 && (
-          <button className="readMore" onClick={() => read(!full)}>
+          <button
+            className="readMore"
+            onClick={() => {
+              if (full) props.memory?.full.delete(row.id);
+              else props.memory?.full.add(row.id);
+              read(!full);
+            }}
+          >
             {full ? "Show less" : "Read more"}
           </button>
         )}
         {!isGuest(props.user) && (
           <CommentActions row={row} id={props.id} user={props.user} url={url} />
         )}
-        {expanded && row.replyToken && (
-          <Thread token={row.replyToken} parent={row.id} props={props} />
+        {replies && expanded && row.replyToken && (
+          <Thread
+            token={row.replyToken}
+            parent={row.id}
+            props={{ ...props, ancestors: [...ancestors, row.id] }}
+          />
         )}
         {replies && (
           <button
@@ -202,6 +258,8 @@ function Comment({
                     list.getBoundingClientRect().top -
                     50;
               }
+              if (expanded) props.memory?.expanded.delete(row.id);
+              else props.memory?.expanded.add(row.id);
               toggle(!expanded);
             }}
           >
@@ -224,10 +282,26 @@ function Thread({
   parent?: string;
   props: Props;
 }) {
-  const [rows, set] = useState<Row[]>([]);
-  const [preview, limit] = useState(!!parent);
-  const [next, more] = useState(token);
-  const [loading, busy] = useState(true);
+  const key = parent || "root";
+  const cached = props.memory?.threads.get(key);
+  const [rows, set] = useState<Row[]>(cached?.rows || []);
+  const [preview, limit] = useState(cached?.preview ?? !!parent);
+  const [next, more] = useState(cached?.next ?? token);
+  const [loading, busy] = useState(!cached);
+  useEffect(() => {
+    if (cached) props.loaded?.(cached.rows, !!parent);
+  }, []);
+  useLayoutEffect(() => {
+    const threads = props.memory?.threads;
+    if (!threads || !rows.length) return;
+    if (rows.length > 200) {
+      threads.delete(key);
+      return;
+    }
+    if (!threads.has(key) && threads.size >= 24) return;
+    threads.set(key, { rows, next, preview });
+  }, [rows, next, preview]);
+
   const [error, fail] = useState(false);
   useEffect(() => {
     if (!loading || !next) return;
@@ -244,7 +318,8 @@ function Thread({
           return prev.concat(
             page.items.filter((r) => {
               if (!r.id) return true;
-              if (r.id === parent || ids.has(r.id)) return false;
+              if (props.ancestors?.includes(r.id) || ids.has(r.id))
+                return false;
               ids.add(r.id);
               return true;
             }),
@@ -345,7 +420,7 @@ function Composer({
   }, [focus]);
   async function post() {
     if (pending || !draft.trim()) return;
-    patch({ busy: true, error: false });
+    if (!patch({ busy: true, error: false })) return;
     try {
       const response = await user.interact.comment(id, draft.trim());
       if (!accepted(response) || !response.data.actions?.length) throw Error();
@@ -366,7 +441,13 @@ function Composer({
         </small>
       )}
       {message && <small role="status">{message}</small>}
-      {sent && !error && <p className="sentNote">{sent}</p>}
+      {pending ? (
+        <p className="sentNote" role="status">
+          Sending · {draft}
+        </p>
+      ) : (
+        sent && !error && <p className="sentNote">{sent}</p>
+      )}
       <div>
         <textarea
           aria-label="Comment"
@@ -375,7 +456,7 @@ function Composer({
           maxLength={10000}
           disabled={pending}
           ref={input}
-          value={draft}
+          value={pending ? "" : draft}
           onChange={(e) => {
             patch({ draft: e.target.value, error: false, sent: undefined });
             e.target.style.height = "auto";
@@ -469,6 +550,16 @@ function CommentSearch({ hits, props }: { hits: Hit[]; props: Props }) {
                 else if (!el) props.jump?.(time);
               }}
             >
+              {i < 12 &&
+              props.board &&
+              props.media?.current?.duration &&
+              time <= props.media.current.duration ? (
+                <Frame
+                  board={props.board}
+                  time={time}
+                  length={props.media.current.duration}
+                />
+              ) : null}
               <strong>{label}</strong>
               <span>
                 {row.author} · {row.body}
@@ -499,7 +590,16 @@ export function Discussion({
   const [data, set] = useState(details);
   const [ready, mounted] = useState(false);
   const [error, fail] = useState(false);
-  const [sort, select] = useState(0);
+  const [memory] = useState(() => view(props.user, props.id));
+  const [sort, select] = useState(memory.sort);
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!ready || !el || !data || !memory.top) return;
+    el.scrollTop = memory.top;
+    previousScroll.current = el.scrollTop;
+  }, [data, sort, memory, ready]);
+
   const [search, find] = useState(false);
   const [hits, collect] = useState<Hit[]>([]);
   function loaded(rows: Row[], reply: boolean) {
@@ -608,6 +708,7 @@ export function Discussion({
         </div>
       )}
       <div
+        ref={list}
         hidden={search}
         className="commentList"
         key={sort}
@@ -620,6 +721,7 @@ export function Discussion({
           if (y > 0 && Math.abs(y - previousScroll.current) < 3) return;
           el.classList.toggle("scrollingDown", y > previousScroll.current);
           previousScroll.current = y;
+          if (!search) memory.top = y;
         }}
       >
         {data && data.sorts.length > 1 && (
@@ -631,6 +733,11 @@ export function Discussion({
                 onClick={() => {
                   if (sort !== i) {
                     previousScroll.current = 0;
+                    memory.top = 0;
+                    memory.sort = i;
+                    memory.threads.clear();
+                    memory.expanded.clear();
+                    memory.full.clear();
                     collect([]);
                   }
                   select(i);
@@ -642,7 +749,7 @@ export function Discussion({
           </div>
         )}
         {token ? (
-          <Thread token={token} props={{ ...props, loaded }} />
+          <Thread token={token} props={{ ...props, loaded, memory }} />
         ) : (
           <p>
             {data?.comment ||

@@ -1,3 +1,5 @@
+import { age, ChannelTools } from "./ChannelTools";
+import { startupSummary } from "./performance";
 import { SearchPins } from "./LibrarySearch";
 import { Reading, pendingQueue } from "./Reading";
 import { useRowMotion } from "./rowMotion";
@@ -348,6 +350,7 @@ function Feed({
   balance,
   hidden,
   rulesLocal,
+  changeLocal,
   rename,
   startList,
   covered,
@@ -360,6 +363,7 @@ function Feed({
   hidden: Set<string>;
   settings: boolean;
   sectionsHome: string[];
+  changeLocal: (n: ReturnType<typeof localFilters>) => void;
   rulesLocal: ReturnType<typeof localFilters>;
   rename: (name: string) => void;
   startList: (items: Video[]) => void;
@@ -715,6 +719,16 @@ function Feed({
       window.removeEventListener("online", check);
     };
   }, [visible, home, page, pendingHome, busy, error, filter]);
+  const [pages, scan] = useState(0);
+  useEffect(() => {
+    if (!pages || !visible || busy || loading.current) return;
+    if (error || !page?.token || !channel || !needle) {
+      scan(0);
+      return;
+    }
+    scan(pages - 1);
+    void load(page);
+  }, [pages, visible, busy, error, page, needle, channel]);
   const previous = useRef(refresh);
   useEffect(() => {
     if (previous.current !== refresh) {
@@ -886,6 +900,13 @@ function Feed({
               (v.title + " " + v.by).toLowerCase().includes(needle),
             )
           : raw;
+  const collaborators = new Map<string, string>();
+  if (channel)
+    for (const v of items) {
+      if (v.collaborators?.some((c) => c.id === arg))
+        for (const c of v.collaborators)
+          if (c.id !== arg) collaborators.set(c.id, c.title);
+    }
   const info = channel
     ? cache.get(channelKey)?.channelInfo || page?.channelInfo
     : undefined;
@@ -947,6 +968,18 @@ function Feed({
           .sort((a, b) => viewCount(b) - viewCount(a))
           .slice(0, 8)
       : [];
+  if (channel && (sort === "Newest" || sort === "Oldest")) {
+    const direction = sort === "Newest" ? 1 : -1;
+    list.sort((a, b) => {
+      const x = age(a.stats),
+        y = age(b.stats);
+      return x === undefined
+        ? +(y !== undefined)
+        : y === undefined
+          ? -1
+          : direction * (x - y);
+    });
+  }
   if (channel && sort === "Reverse") list.reverse();
   if (channel && sort === "Views")
     list.sort((a, b) => viewCount(b) - viewCount(a));
@@ -985,6 +1018,49 @@ function Feed({
                 <p dir="auto">{info.description}</p>
               </details>
             )}
+            <ChannelTools
+              id={arg}
+              name={info?.name || route.title || arg}
+              muted={rulesLocal.muted.some((c) => c.id === arg)}
+              mute={(on) =>
+                changeLocal({
+                  ...rulesLocal,
+                  muted: on
+                    ? [
+                        ...rulesLocal.muted,
+                        { id: arg, name: info?.name || route.title || arg },
+                      ]
+                    : rulesLocal.muted.filter((c) => c.id !== arg),
+                })
+              }
+            />
+            {collaborators.size > 0 && (
+              <details>
+                <summary>Collaborators</summary>
+                <div className="chips">
+                  {[...collaborators].map(([id, title]) => (
+                    <button key={id} onClick={() => open("Channel", id, title)}>
+                      {title}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            )}
+            {info?.related?.length ? (
+              <details>
+                <summary>Related channels</summary>
+                <div className="chips">
+                  {info.related.map((c) => (
+                    <button
+                      key={c.id}
+                      onClick={() => open("Channel", c.id, c.title)}
+                    >
+                      {c.title}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            ) : null}
           </section>
           {popular.length >= 3 && (
             <section className="resumeShelf">
@@ -1020,6 +1096,15 @@ function Feed({
             ))}
           </div>
         </>
+      )}
+      {channel && needle && page?.token && (
+        <button
+          className="channelMore"
+          disabled={busy && !pages}
+          onClick={() => scan(pages ? 0 : 4)}
+        >
+          {pages ? "Stop searching" : "Search next 4 pages"}
+        </button>
       )}
       {tab === "Subscriptions" && (
         <>
@@ -1164,7 +1249,10 @@ function Feed({
             type="search"
             aria-label={channel ? "Search channel" : "Search history"}
             value={query}
-            onChange={(e) => search(e.target.value)}
+            onChange={(e) => {
+              scan(0);
+              search(e.target.value);
+            }}
             placeholder={
               section === "Playlists"
                 ? "Search loaded playlists"
@@ -1178,6 +1266,12 @@ function Feed({
               onChange={(e) => order(e.target.value)}
             >
               <option value="Default">YouTube order</option>
+              {items.some((v) => age(v.stats) !== undefined) && (
+                <>
+                  <option>Newest</option>
+                  <option>Oldest</option>
+                </>
+              )}
               <option value="Reverse">Reverse order</option>
               <option value="Views">Most viewed</option>
             </select>
@@ -1360,9 +1454,11 @@ export function App({
   }
   const [economy, savePower] = useState(() => read("economy", false));
   const [dismissed, hide] = useState(() => snapshot("dismissed"));
+  const [hiding, pendingHide] = useState("");
   const hidden = new Set(
     dismissed.filter(([, until]) => until > Date.now()).map(([key]) => key),
   );
+  if (hiding) hidden.add(hiding);
   function dismiss(key: string) {
     const entries: [string, number][] = snapshot("dismissed")
       .filter(([id, t]) => id !== key && t > Date.now())
@@ -1372,6 +1468,7 @@ export function App({
     saveSnapshot("dismissed", entries);
   }
   const guest = isGuest(user);
+  const feedbackBusy = useRef(false);
   const [sending, send] = useState(false);
   const [route, go] = useState<Route>(begin);
   const appearance = useAppearance();
@@ -2014,6 +2111,7 @@ export function App({
               saved={saved}
               hidden={hidden}
               rulesLocal={rulesLocal}
+              changeLocal={changeLocal}
               covered={full}
               previews={inline}
               mobile={mobile}
@@ -2322,7 +2420,15 @@ export function App({
                   key={title}
                   disabled={sending}
                   onClick={async () => {
+                    if (sending || feedbackBusy.current) return;
+                    feedbackBusy.current = true;
+                    const target =
+                      title.toLowerCase().includes("channel") && menu.channel
+                        ? menu.channel
+                        : menu.id;
                     send(true);
+                    pendingHide(target);
+                    close();
                     try {
                       const r = await user.actions.execute("/feedback", {
                         client: "TV",
@@ -2333,17 +2439,14 @@ export function App({
                         r.data.feedbackResponses?.[0]?.isProcessed !== true
                       )
                         throw Error();
-                      dismiss(
-                        title.toLowerCase().includes("channel") && menu.channel
-                          ? menu.channel
-                          : menu.id,
-                      );
+                      dismiss(target);
                       notify("Feedback sent to YouTube");
                     } catch {
                       notify("Couldn’t confirm feedback on YouTube.");
                     } finally {
                       send(false);
-                      close();
+                      feedbackBusy.current = false;
+                      pendingHide("");
                     }
                   }}
                 >
@@ -2811,6 +2914,7 @@ export function App({
                             (k) =>
                               k.startsWith(prefix) ||
                               k === "itube:formatHealth" ||
+                              k === "itube:startup" ||
                               k === "itube:releaseStats" ||
                               k.startsWith("itube:logo:"),
                           ),
@@ -2846,6 +2950,7 @@ export function App({
                 <section>
                   <details className="releaseStats">
                     <summary>Playback by release</summary>
+                    <p>{startupSummary()}</p>
                     <small>
                       Saved on this device for up to five versions. Close the
                       player to include a session.

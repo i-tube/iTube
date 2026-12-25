@@ -1,0 +1,50 @@
+.inlineReply blockquote {
+  margin: 4px 0;
+  padding: 6px 12px;
+  border-left: 3px solid currentColor;
+  opacity: 0.76;
+  overflow-wrap: anywhere;
+}
+.creatorHeart {
+  color: #ff4065;
+}
+.comment .comment .comment {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+}
+.stampResult .storyFrame {
+  display: block;
+  flex: 0 0 74px;
+  margin: 0 6px 0 0;
+  aspect-ratio: 16/9;
+}
+.creatorTools .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+}
+.creatorTools select {
+  max-width: 48%;
+}
+.creatorTools small {
+  display: block;
+  line-height: 1.45;
+  opacity: 0.75;
+}
+.channelMore {
+  display: block;
+  padding: 12px 16px;
+  margin: 6px auto;
+  border-radius: 20px;
+  background: var(--hair);
+}
+.listeningChapter {
+  color: inherit;
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

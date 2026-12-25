@@ -1,5 +1,31 @@
 # Using iTube
 
+## What's new in 1.33
+
+### Faster controls and playback
+
+Subscriptions, playlist membership and recommendation feedback update immediately. A rejected change rolls back. Public comments and replies show a sending status and keep the draft if confirmation fails. If the connection drops, check YouTube before submitting again. The server may have received the first request.
+
+iTube reuses in-flight lookups and inline previews, prepares likely selections earlier when previews are off and can connect to separate picture and audio hosts. Data Saver, low battery signals and your preparation settings limit speculative work. Playback still goes directly to the media host.
+
+Open **Settings → Diagnostics → Playback by release** after closing a few videos. Median and P95 summarize up to 100 first-frame measurements for the current version on this device. P95 is the time by which 95% of these starts produced a frame. A small sample is sensitive to individual slow starts. The local sample contains milliseconds only, with no titles or video IDs. Each profile keeps up to 500 playback positions. Older entries without timestamps may be discarded first.
+
+### Shorts and discussion
+
+- Under **Appearance and gestures**, turn on **Hold to pause Shorts**. Release to continue. An interrupted gesture leaves the Short paused. With this setting off, holding uses your speed preference. Scrubbing releases adjacent preloads, then rebuilds them after seeking. Swipes follow your finger and favor the current direction. Shorts can loop when automatic advance and end-of-video sleep are off.
+- Reopen **Comments** to return to your position and expanded replies. iTube remembers up to six videos in memory for five minutes. Very large threads may reload. Nested conversations expand up to four levels where YouTube provides reply links. Creator hearts and pins appear when supplied. The quoted text above a reply is context for you and stays out of the public reply.
+- In **Find comments → Timestamps**, select a time to jump there. The first twelve matches can show storyboard previews when available.
+
+### Channels and listening
+
+Open **Channel preferences** for audio language, audio-only starts, favorites, upload alerts and feed visibility. These choices apply locally. Alerts appear in Subscriptions. Related channels and collaborators need explicit channel links. **Newest** and **Oldest** estimate order from English relative dates on loaded uploads. Unknown ages come last. Search a channel and tap **Search next 4 pages** to extend the results. Stopping lets the current request finish.
+
+Save episodes from channels set to start in audio only. Open **Queue** to append unfinished saved episodes from those channels without duplicates. Choose the listening action to play the queue as audio. Tap the chapter name in the listening player to navigate. **Sleep timer → End of chapter** stops at the next boundary or the end of the video. Under **Listening preferences**, set how much to rewind after a minute paused. A deliberate seek takes precedence.
+
+### Standalone iPhone limits
+
+An installed app has [separate storage from Safari](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/). Local state is subject to [WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/). [Inline playback and autoplay](https://webkit.org/blog/6784/new-video-policies-for-ios/) can still require a tap. iTube keeps native HLS where available and detects [Media Session controls](https://developer.mozilla.org/en-US/docs/Web/API/MediaSession/setActionHandler) individually. iOS controls what appears on the lock screen. If the browser reports an audio interruption and later reports an active session, iTube can try to resume previously playing audio in the foreground. An intentional pause takes priority. Suspension can delay timers or require you to press Play.
+
 ## What's new in 1.32
 
 ### Find your next video

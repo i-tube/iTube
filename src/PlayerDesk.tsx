@@ -229,6 +229,7 @@ export function useDeck(
   };
 }
 export function AudioSettings({ v }: { v: Video }) {
+  const [after, setAfter] = useState(() => read<number>("pauseRewind", 0));
   const [auto, change] = useState(() => listens(v));
   const [rewind, choose] = useState(() => read<number>("podcastRewind", 0));
   return (
@@ -253,6 +254,22 @@ export function AudioSettings({ v }: { v: Video }) {
         </label>
       )}
       <label className="row">
+        Rewind after a minute paused
+        <select
+          value={after}
+          onChange={(e) => {
+            setAfter(+e.target.value);
+            store("pauseRewind", +e.target.value);
+          }}
+        >
+          {[0, 5, 10, 15, 30].map((n) => (
+            <option key={n} value={n}>
+              {n ? n + " seconds" : "Off"}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="row">
         Rewind saved audio position
         <select
           value={rewind}
@@ -276,6 +293,8 @@ export function AudioSettings({ v }: { v: Video }) {
   );
 }
 export function Listening({
+  chapter,
+  chapters,
   v,
   media,
   poster,
@@ -286,6 +305,8 @@ export function Listening({
   video,
   jump,
 }: {
+  chapter: string;
+  chapters: () => void;
   v: Video;
   media: Media;
   poster: string;
@@ -300,10 +321,11 @@ export function Listening({
   useEffect(() => {
     const el = media.current!;
     function sync() {
-      update({
-        time: Math.floor(el.currentTime),
-        end: Number.isFinite(el.duration) ? el.duration : 0,
-      });
+      const time = Math.floor(el.currentTime),
+        end = Number.isFinite(el.duration) ? el.duration : 0;
+      update((old) =>
+        old.time === time && old.end === end ? old : { time, end },
+      );
     }
     sync();
     el.addEventListener("timeupdate", sync);
@@ -318,6 +340,11 @@ export function Listening({
         </small>
         <h2>{v.title}</h2>
         <p>{v.by}</p>
+        {chapter && (
+          <button className="listeningChapter" onClick={chapters}>
+            {chapter} ›
+          </button>
+        )}
         <input
           aria-label="Listening position"
           type="range"

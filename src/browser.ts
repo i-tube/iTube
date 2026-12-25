@@ -15,6 +15,7 @@ export type Video = {
   stats: string;
   channel: string;
   avatar?: Logo;
+  collaborators?: { id: string; title: string }[];
   live?: boolean;
   upcoming?: number;
   short?: boolean;
@@ -366,7 +367,24 @@ export function videos(data: unknown, layout?: HomeRow[]) {
     const badge =
       typeof overlay?.text === "string" ? overlay.text : label(overlay?.text);
     const scheduled = Number(field(v, "upcomingEventData")?.startTime) * 1000;
+    const runs =
+      v.shortBylineText?.runs || v.longBylineText?.runs || v.ownerText?.runs;
+    const creators = new Map<string, string>();
+    if (Array.isArray(runs))
+      for (const r of runs) {
+        const cid = r.navigationEndpoint?.browseEndpoint?.browseId;
+        if (
+          /^UC[-\w]{22}$/.test(cid) &&
+          typeof r.text === "string" &&
+          r.text.trim()
+        )
+          creators.set(cid, r.text.trim());
+      }
     out.set(id, {
+      collaborators:
+        creators.size > 1
+          ? [...creators].map(([id, title]) => ({ id, title }))
+          : undefined,
       id,
       title,
       upcoming:
@@ -453,6 +471,7 @@ export const sections = [
   "Playlists",
 ] as const;
 type ChannelInfo = {
+  related?: Destination[];
   featured?: string;
   handle?: string;
   name: string;
@@ -641,10 +660,12 @@ export async function browse(
   )
     throw Error();
   const context = r.data.responseContext;
-  const links =
-    search || tab === "Playlists" || channel
-      ? destinations(r.data).filter((l) => !channel || l.tab === "Playlist")
-      : [];
+  const targets =
+    search || tab === "Playlists" || channel ? destinations(r.data) : [];
+  const links = targets.filter((l) => !channel || l.tab === "Playlist");
+  const related = targets
+    .filter((l) => l.tab === "Channel" && l.id !== arg)
+    .slice(0, 20);
   const layout: HomeRow[] | undefined = tab === "Home" ? [] : undefined;
   const items =
     tab === "Playlists" ||
@@ -670,7 +691,8 @@ export async function browse(
         field(r.data, "playlistSidebarPrimaryInfoRenderer")?.isEditable ===
           true ||
         deletion),
-    channelInfo: channel && !token ? channelInfo(r.data, arg) : undefined,
+    channelInfo:
+      channel && !token ? { ...channelInfo(r.data, arg), related } : undefined,
     layout,
     client,
     fetchedAt: Date.now(),
@@ -689,7 +711,17 @@ export async function browse(
     token: continuation(r.data),
   };
 }
-export async function watch(yt: Client, id: string) {
+const reads = new WeakMap<Client, Map<string, ReturnType<typeof fetchWatch>>>();
+export function watch(yt: Client, id: string) {
+  const map = reads.get(yt) ?? new Map<string, ReturnType<typeof fetchWatch>>();
+  reads.set(yt, map);
+  const current = map.get(id);
+  if (current) return current;
+  const task = fetchWatch(yt, id).finally(() => map.delete(id));
+  map.set(id, task);
+  return task;
+}
+async function fetchWatch(yt: Client, id: string) {
   const { data } = await yt.actions.execute("/next", {
     client: "TV",
     videoId: id,
@@ -789,6 +821,7 @@ export async function comments(
     pinned: string;
     replyCount: number;
     replyToken?: string;
+    heart: boolean;
     creator: boolean;
     liked: boolean;
     disliked: boolean;
@@ -812,6 +845,10 @@ export async function comments(
         sourceToken: token,
         neutral: c.voteStatus === "INDIFFERENT" || c.voteStatus === "NONE",
         commands: commentCommands(c),
+        heart: !!(
+          c.actionButtons?.commentActionButtonsRenderer?.creatorHeart ||
+          c.creatorHeart
+        ),
         creator: !!c.authorIsChannelOwner,
         pinned: label(c.pinnedCommentBadge?.pinnedCommentBadgeRenderer?.label),
         replyCount: Number(c.replyCount) || 0,

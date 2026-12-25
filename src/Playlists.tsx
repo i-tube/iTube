@@ -1,3 +1,4 @@
+import { usePending } from "./pending";
 import { reportError } from "./diagnostics";
 import { accepted } from "./browser";
 import { useState, useContext } from "react";
@@ -16,8 +17,8 @@ export function NewPlaylist({
   done: (id: string, title: string) => void;
 }) {
   const { user, notify } = useContext(Context);
-  const [creating, create] = useState(false),
-    [busy, wait] = useState(false);
+  const [creating, create] = useState(false);
+  const { value: busy, start } = usePending(user, "createPlaylist");
   const [error, fail] = useState(false);
   return creating ? (
     <form
@@ -28,7 +29,8 @@ export function NewPlaylist({
           new FormData(e.currentTarget).get("title") || "",
         ).trim();
         if (!title || busy) return;
-        wait(true);
+        const release = start(true);
+        if (!release) return;
         fail(false);
         try {
           const r = await user.actions.execute("/playlist/create", {
@@ -51,7 +53,7 @@ export function NewPlaylist({
           reportError("playlist_write");
           fail(true);
         } finally {
-          wait(false);
+          release();
         }
       }}
     >
@@ -114,15 +116,17 @@ export function EditPlaylist({
 }) {
   const { user, notify } = useContext(Context);
   const [editing, edit] = useState(false),
-    [busy, wait] = useState(false),
     [error, fail] = useState(false);
+  const { value: busy, start } = usePending(user, "editPlaylist:" + id);
   if (!page.editable) return null;
   async function change(
     action: Record<string, string> | null,
     done: () => void,
+    rollback?: () => void,
   ) {
     if (busy) return;
-    wait(true);
+    const release = start(true);
+    if (!release) return;
     fail(false);
     try {
       const r = action
@@ -141,10 +145,11 @@ export function EditPlaylist({
       done();
       saveFeeds();
     } catch {
+      rollback?.();
       reportError("playlist_write");
       fail(true);
     } finally {
-      wait(false);
+      release();
     }
   }
   // Swap adjacent entries by moving the earlier one after its successor.
@@ -153,6 +158,10 @@ export function EditPlaylist({
     const setVideoId = playlistEntries.get(items[i]);
     const movedSetVideoIdPredecessor = playlistEntries.get(items[i + 1]);
     if (!setVideoId || !movedSetVideoIdPredecessor) return;
+    if (busy) return;
+    [items[i], items[i + 1]] = [items[i + 1], items[i]];
+    const next = { ...page, items };
+    update(next);
     void change(
       {
         action: "ACTION_MOVE_VIDEO_AFTER",
@@ -160,11 +169,9 @@ export function EditPlaylist({
         movedSetVideoIdPredecessor,
       },
       () => {
-        [items[i], items[i + 1]] = [items[i + 1], items[i]];
-        const next = { ...page, items };
         cache.set("Playlist/" + id, next);
-        update(next);
       },
+      () => update(page),
     );
   }
   return (
