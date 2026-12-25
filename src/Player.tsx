@@ -276,7 +276,7 @@ export function Player({
       listen(!listening);
     });
   }
-  const { dock, edge, fast, collapse } = useGestures(
+  const { dock, edge, fast, collapse, zoomAction, applyZoom } = useGestures(
     media,
     mini,
     minimize,
@@ -2665,6 +2665,7 @@ export function Player({
                   </button>
                 )}
                 <button
+                  className="playbackOptions"
                   aria-label={tr("Playback settings")}
                   onClick={() => show("Playback")}
                 >
@@ -2730,25 +2731,6 @@ export function Player({
               step={seek}
               forward={deck.forward || seek}
               single={() => reveal(!shown)}
-            />
-          )}
-          {!item.short && !mini && !listening && (
-            <button
-              type="button"
-              className="zoomFill"
-              aria-label={tr("Zoom to fill")}
-              hidden
-            >
-              <Maximize2 size={17} />
-              {tr(" Fill")}
-            </button>
-          )}
-          {!item.short && !mini && !listening && (
-            <button
-              type="button"
-              className="zoomReset"
-              aria-label={tr("Reset video zoom")}
-              hidden
             />
           )}
           {disconnected && !mini && !error && (
@@ -3202,6 +3184,19 @@ export function Player({
             <div className="list">
               {!item.short && (
                 <>
+                  {!listening && zoomAction && (
+                    <button
+                      onClick={() => {
+                        applyZoom();
+                        show("");
+                      }}
+                    >
+                      {zoomAction === "fill" ? <Maximize2 /> : <Minimize2 />}
+                      {zoomAction === "fill"
+                        ? tr("Zoom to fill")
+                        : tr("Reset video zoom")}
+                    </button>
+                  )}
                   {!listening && (
                     <LockPlayback enabled={locked} change={lockPlayback} />
                   )}

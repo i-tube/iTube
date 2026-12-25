@@ -1,5 +1,5 @@
 import { profileKey } from "./profileStorage";
-import { videoZoom } from "./zoom";
+import { videoZoom, type ZoomAction } from "./zoom";
 import { liftDrawer, settleDrawer } from "./videoDrawer";
 import { revealShort, pageShort, pullBackdrop, spring } from "./motion";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -36,6 +36,10 @@ export function useGestures(
   stepShort?: (step: number) => void,
   navigate?: (next: boolean) => void,
 ) {
+  const [zoomAction, setZoomAction] = useState<ZoomAction>(null);
+  const controller = useRef<ReturnType<typeof videoZoom> | undefined>(
+    undefined,
+  );
   const dock = useRef<HTMLDivElement>(null);
   const corner = useRef({ right: true, bottom: true });
   const placed = useRef<Position | null>(null);
@@ -70,7 +74,7 @@ export function useGestures(
       stage = root.querySelector<HTMLElement>(".stage")!;
     const zoom =
       !mini && !stepShort && video instanceof HTMLVideoElement
-        ? videoZoom(stage, video)
+        ? videoZoom(stage, video, setZoomAction)
         : undefined;
     const points = new Map<number, Point>();
     let start: Point | undefined,
@@ -271,7 +275,7 @@ export function useGestures(
     // Mobile browsers may omit the compatibility click after a touch on
     // the gesture surface. Activate the original button on release and
     // cancel only that touch's synthesized click. Leave keyboard and mouse alone.
-    const controls = ".zoomReset,.zoomFill,.transport button";
+    const controls = ".playerTop .playbackOptions,.transport button";
     let tapControl: HTMLButtonElement | null = null;
     function controlAt(target: EventTarget | null) {
       return target instanceof Element
@@ -816,13 +820,8 @@ export function useGestures(
         once: true,
       });
     }
+    controller.current = zoom;
     if (zoom) {
-      stage
-        .querySelector(".zoomReset")
-        ?.addEventListener("click", zoom.reset, opts);
-      stage
-        .querySelector(".zoomFill")
-        ?.addEventListener("click", zoom.fill, opts);
       zoom.draw();
       video.addEventListener("resize", zoom.draw, opts);
     }
@@ -838,6 +837,7 @@ export function useGestures(
     window.addEventListener("pageshow", reset, opts);
     return () => {
       size.disconnect();
+      controller.current = undefined;
       zoom?.reset();
       signal.abort();
       releaseDrawer();
@@ -858,5 +858,8 @@ export function useGestures(
       dock.current?.querySelector(".stage")?.getBoundingClientRect() ?? null;
     callbacks.current.minimize();
   }
-  return { dock, edge, fast, collapse };
+  function applyZoom() {
+    if (zoomAction) controller.current?.[zoomAction]();
+  }
+  return { dock, edge, fast, collapse, zoomAction, applyZoom };
 }

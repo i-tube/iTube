@@ -3546,24 +3546,6 @@ main.readingHome::before {
   color: var(--dim);
 }
 
-.zoomFill[hidden],.zoomReset[hidden] {
-  display: none;
-}
-.zoomReset:not([hidden]) {
-  position: absolute;
-  top: 24%;
-  z-index: 6;
-  background: #101010c9;
-  color: white;
-  padding: 8px 14px;
-  min-height: 36px;
-  border-radius: 22px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.quiet :is(.zoomReset,.zoomFill) {
-  visibility: hidden;
-}
 .speedControls input,
 .list .row input[type="range"] {
   accent-color: var(--red);
@@ -4042,23 +4024,8 @@ nav:has(button:nth-child(4):last-child) {
 }
 
 /* Keep the picture and controls legible across both color schemes. */
-.zoomFill:not([hidden]) {
-  position: absolute;
-  top: 24%;
-  z-index: 6;
-  padding: 6px 14px;
-  min-height: 38px;
-  border-radius: 22px;
-  gap: 6px;
-  background: #101010c9;
-  color: white;
-  font-size: 14px;
-}
 .cinema .filmTitle { flex: 1; padding-inline: 0 10px; }
 .cinema .playerTop button:not(.filmTitle) { flex-shrink: 0; }
-@media (max-height: 360px) {
-  .cinema :is(.zoomFill,.zoomReset):not([hidden]) { top: 18%; }
-}
 .reel .frameCover { object-fit: cover; }
 @media (min-aspect-ratio: 3/4) {
   .reel .frameCover { object-fit: contain; background: black; }

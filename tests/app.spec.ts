@@ -1778,7 +1778,9 @@ test("pinch fills the player and landscape swipe opens recommendations", async (
   await send("touchMove", [285, 150], [565, 150]);
   await send("touchEnd");
   // The rendered 16:9 picture must reach both landscape edges.
-  await expect(page.getByLabel("Reset video zoom")).toContainText("Fill");
+  await expect(
+    page.getByRole("button", { name: "Reset video zoom" }),
+  ).toHaveCount(0);
   const scale = await page
     .locator("video")
     .evaluate((v) => new DOMMatrix(getComputedStyle(v).transform).a);
@@ -5515,8 +5517,8 @@ test("pinch zoom, pan and rotate preserve the player and its clock", async ({
     type: "touchEnd",
     touchPoints: [],
   });
-  const reset = page.getByLabel("Reset video zoom");
-  await expect(reset).toBeVisible();
+  const reset = page.getByRole("button", { name: "Reset video zoom" });
+  await expect(reset).toHaveCount(0);
   const transform = () => clip.evaluate((v) => v.style.transform);
   await expect.poll(transform).toContain("scale(2.");
   const initial = await transform();
@@ -5536,6 +5538,7 @@ test("pinch zoom, pan and rotate preserve the player and its clock", async ({
     ),
   ).toBe(true);
   await expect(clip).toHaveJSProperty("currentTime", 28);
+  await page.getByLabel("Playback settings").click();
   await reset.click();
   await expect.poll(transform).toBe("");
 });
@@ -6553,10 +6556,18 @@ test("landscape fill and reset preserve the playback position", async ({
   const { tick } = await fixture(page, "Off");
   await tick(34);
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.getByLabel("Zoom to fill").click();
+  await expect(page.getByRole("button", { name: "Zoom to fill" })).toHaveCount(
+    0,
+  );
+  await page.getByLabel("Playback settings").click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Zoom to fill" })
+    .click();
   const video = page.locator(".watch video");
   await expect(video).toHaveCSS("transform", /matrix/);
-  await page.getByLabel("Reset video zoom").click();
+  await page.getByLabel("Playback settings").click();
+  await page.getByRole("button", { name: "Reset video zoom" }).click();
   await expect(video).toHaveCSS("transform", "none");
   await expect(video).toHaveJSProperty("currentTime", 34);
 });
@@ -7644,16 +7655,20 @@ test.describe("fullscreen touch", () => {
           };
         });
         await page.setViewportSize({ width: 844, height: 390 });
-        const fill = page.getByLabel("Zoom to fill"),
-          reset = page.getByLabel("Reset video zoom");
+        const fill = page.getByRole("button", { name: "Zoom to fill" }),
+          reset = page.getByRole("button", { name: "Reset video zoom" });
         const toggle = page.locator(".transport button").nth(1);
-        await tap(fill);
-        await expect(reset).toBeVisible();
+        const settings = page.getByLabel("Playback settings");
+        await expect(fill).toHaveCount(0);
+        await tap(settings);
+        await fill.tap();
+        await expect(reset).toHaveCount(0);
         await expect(video).toHaveCSS("transform", /matrix/);
         await tap(toggle);
         await expect(toggle).toHaveAttribute("aria-label", "Play");
-        await tap(reset);
-        await expect(fill).toBeVisible();
+        await tap(settings);
+        await reset.tap();
+        await expect(fill).toHaveCount(0);
         await expect(video).toHaveCSS("transform", "none");
         await tap(toggle);
         await expect(toggle).toHaveAttribute("aria-label", "Pause");
