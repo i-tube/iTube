@@ -48,3 +48,50 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.clipExcerpt {
+  max-height: 28dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: rgba(12, 12, 16, 0.85);
+  padding: 10px 12px;
+  border-radius: 16px;
+  touch-action: pan-y;
+  color: white;
+}
+.clipExcerpt p {
+  margin: 0;
+  white-space: pre-line;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.clipExcerpt button {
+  display: block;
+  min-height: 44px;
+  text-align: left;
+  color: inherit;
+  font-weight: 600;
+}
+.shortTitle[aria-expanded="true"] {
+  -webkit-line-clamp: 4;
+}
+.album .thumb.mosaic {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: 1fr 1fr;
+  gap: 2px;
+  overflow: hidden;
+}
+.album .thumb.mosaic img {
+  position: static;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  min-height: 0;
+}
+.studio .batch {
+  flex-wrap: wrap;
+}
+.studio .batch button {
+  min-height: 44px;
+}

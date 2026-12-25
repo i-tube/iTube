@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { ClipLibrary } from "./ClipTools";
 import { TranscriptLibrary } from "./Sections";
 import { Studio } from "./Studio";
@@ -50,10 +51,10 @@ export function FilterOptions({
   const [word, type] = useState("");
   return (
     <>
-      <h3>Home and subscriptions</h3>
+      <h3>{tr("Home and subscriptions")}</h3>
       <section>
         <label className="row">
-          Hide watched videos
+          {tr("Hide watched videos")}
           <input
             type="checkbox"
             role="switch"
@@ -62,11 +63,12 @@ export function FilterOptions({
           />
         </label>
         <small>
-          Hide videos at least 90% watched. Filter titles by phrase or mute a
-          channel from a video’s menu. Only on this device.
+          {tr(
+            "Hide videos at least 90% watched. Filter titles by phrase or mute a channel from a video’s menu. Only on this device.",
+          )}
         </small>
         <details className="feedChoices">
-          <summary>Home recommendations</summary>
+          <summary>{tr("Home recommendations")}</summary>
           {(
             [
               ["mixes", "Hide mixes"],
@@ -76,7 +78,7 @@ export function FilterOptions({
             ] as const
           ).map(([key, title]) => (
             <label key={key} className="row">
-              {title}
+              {tr(title)}
               <input
                 type="checkbox"
                 role="switch"
@@ -86,8 +88,9 @@ export function FilterOptions({
             </label>
           ))}
           <small>
-            Only applies to All on Home. If every video repeats, keep the full
-            selection.
+            {tr(
+              "Only applies to All on Home. If every video repeats, keep the full selection.",
+            )}
           </small>
         </details>
         <form
@@ -101,13 +104,13 @@ export function FilterOptions({
           }}
         >
           <input
-            aria-label="Filter title phrase"
-            placeholder="Word or phrase"
+            aria-label={tr("Filter title phrase")}
+            placeholder={tr("Word or phrase")}
             maxLength={70}
             value={word}
             onChange={(e) => type(e.target.value)}
           />
-          <button disabled={!word.trim()}>Add</button>
+          <button disabled={!word.trim()}>{tr("Add")}</button>
         </form>
         {f.words.map((w) => (
           <button
@@ -116,7 +119,8 @@ export function FilterOptions({
               change({ ...f, words: f.words.filter((x) => x !== w) })
             }
           >
-            Remove “{w}”
+            {tr("Remove “")}
+            {w}”
           </button>
         ))}
         {f.muted.map((c) => (
@@ -126,7 +130,8 @@ export function FilterOptions({
               change({ ...f, muted: f.muted.filter((x) => x !== c) })
             }
           >
-            Unmute {c.name}
+            {tr("Unmute ")}
+            {c.name}
           </button>
         ))}
       </section>
@@ -180,28 +185,28 @@ export function SaveMoment({
               m.note === note.trim(),
           )
         )
-          return notify("Couldn’t save on this device");
+          return notify(tr("Couldn’t save on this device"));
         done();
-        notify("Saved to You → Moments");
+        notify(tr("Saved to You → Moments"));
       }}
     >
       <strong>
         {video.title} · {clock(at)}
       </strong>
       <input
-        placeholder="Collection (optional)"
+        placeholder={tr("Collection (optional)")}
         maxLength={70}
         value={collection}
         onChange={(e) => group(e.target.value)}
       />
       <textarea
-        aria-label="Moment note"
+        aria-label={tr("Moment note")}
         maxLength={300}
         value={note}
         onChange={(e) => set(e.target.value)}
-        placeholder="Add a private note (optional)"
+        placeholder={tr("Add a private note (optional)")}
       />
-      <button className="primaryLocal">Save moment</button>
+      <button className="primaryLocal">{tr("Save moment")}</button>
     </form>
   );
 }
@@ -213,16 +218,18 @@ function Moments() {
     <>
       {!rows.length && (
         <p>
-          Open playback settings and tap Save moment to bookmark a timestamp.
+          {tr(
+            "Open playback settings and tap Save moment to bookmark a timestamp.",
+          )}
         </p>
       )}
       {rows.some((m) => m.collection) && (
         <select
-          aria-label="Moment collection"
+          aria-label={tr("Moment collection")}
           value={group}
           onChange={(e) => select(e.target.value)}
         >
-          <option value="">All collections</option>
+          <option value="">{tr("All collections")}</option>
           {[...new Set(rows.map((m) => m.collection).filter(Boolean))].map(
             (c) => (
               <option key={c}>{c}</option>
@@ -337,24 +344,29 @@ function Smart({ history, start }: { history: Video[]; start: Start }) {
                 pick(k);
               }}
             >
-              {k}
+              {tr(k)}
             </button>
           ),
         )}
       </div>
       <small>
         {!remote
-          ? "From recent history and resume points"
+          ? tr("From recent history and resume points")
           : guest
-            ? "From followed channels in public Home"
-            : "From loaded subscription pages · Set favorites in Organize channels"}
+            ? tr("From followed channels in public Home")
+            : tr(
+                "From loaded subscription pages · Set favorites in Organize channels",
+              )}
       </small>
       {!!videos.length && (
         <div className="personalChips">
           <button onClick={() => start(videos)}>
-            Play all · {videos.length}
+            {tr("Play all · ")}
+            {videos.length}
           </button>
-          <button onClick={() => start(shuffled(videos))}>Shuffle</button>
+          <button onClick={() => start(shuffled(videos))}>
+            {tr("Shuffle")}
+          </button>
         </div>
       )}
       {videos.map((v) => (
@@ -369,14 +381,14 @@ function Smart({ history, start }: { history: Video[]; start: Start }) {
         </button>
       ))}
       {remote && loading ? (
-        <p>Loading uploads…</p>
+        <p>{tr("Loading uploads…")}</p>
       ) : remote && error ? (
-        <p role="alert">Couldn’t refresh uploads. Reopen to retry.</p>
+        <p role="alert">{tr("Couldn’t refresh uploads. Reopen to retry.")}</p>
       ) : !videos.length ? (
-        <p>No matching videos yet.</p>
+        <p>{tr("No matching videos yet.")}</p>
       ) : null}
       {remote && token && !loading && !error && token !== request && (
-        <button onClick={() => load(token)}>Load more uploads</button>
+        <button onClick={() => load(token)}>{tr("Load more uploads")}</button>
       )}
     </>
   );
@@ -417,7 +429,9 @@ function Viewing() {
     const d = new Date();
     d.setDate(d.getDate() + i - 6);
     return {
-      label: d.toLocaleDateString(undefined, { weekday: "short" }),
+      label: d.toLocaleDateString(document.documentElement.lang, {
+        weekday: "short",
+      }),
       day: rows.find((x) => x.date === dayKey(d)),
     };
   });
@@ -434,15 +448,15 @@ function Viewing() {
   const max = Math.max(1, ...week.map((d) => d.day?.seconds || 0));
   return (
     <>
-      <strong>Last 7 days</strong>
+      <strong>{tr("Last 7 days")}</strong>
       <div className="timeTotals">
         <div>
           {clock(total)}
-          <small>Watch time</small>
+          <small>{tr("Watch time")}</small>
         </div>
         <div>
           {clock(saved)}
-          <small>SponsorBlock saved</small>
+          <small>{tr("SponsorBlock saved")}</small>
         </div>
       </div>
       {week.map(({ label, day }) => (
@@ -454,7 +468,7 @@ function Viewing() {
           <small>{clock(day?.seconds || 0)}</small>
         </div>
       ))}
-      {!!channels.size && <strong>Most watched channels</strong>}
+      {!!channels.size && <strong>{tr("Most watched channels")}</strong>}
       {[...channels]
         .sort((a, b) => b[1] - a[1])
         .slice(0, 5)
@@ -465,7 +479,7 @@ function Viewing() {
           </div>
         ))}
       <label className="row">
-        Track viewing on this device
+        {tr("Track viewing on this device")}
         <input
           role="switch"
           type="checkbox"
@@ -477,18 +491,19 @@ function Viewing() {
         />
       </label>
       <small>
-        Estimated from playback outside feed previews. Up to 30 active days kept
-        for this profile on this device.
+        {tr(
+          "Estimated from playback outside feed previews. Up to 30 active days kept for this profile on this device.",
+        )}
       </small>
       <button
         onClick={() => {
-          if (confirm("Clear viewing statistics for this profile?")) {
+          if (confirm(tr("Clear viewing statistics for this profile?"))) {
             store("viewing", []);
             set([]);
           }
         }}
       >
-        Clear viewing statistics
+        {tr("Clear viewing statistics")}
       </button>
     </>
   );

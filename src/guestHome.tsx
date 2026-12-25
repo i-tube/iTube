@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useState } from "react";
 import {
   accepted,
@@ -35,7 +36,7 @@ export function FollowButton({ video }: { video: Video }) {
     <button
       className="subscribe"
       aria-pressed={active}
-      title="Follow on this device"
+      title={tr("Follow on this device")}
       onClick={() => {
         const rest = follows().filter((f) => f.id !== video.channel);
         store(
@@ -45,7 +46,7 @@ export function FollowButton({ video }: { video: Video }) {
         show(follows().some((f) => f.id === video.channel));
       }}
     >
-      {active ? "Following" : "Follow"}
+      {active ? tr("Following") : tr("Follow")}
     </button>
   );
 }
@@ -58,7 +59,7 @@ export function Following({
   if (!list.length) return null;
   return (
     <>
-      <h2>Following on this device</h2>
+      <h2>{tr("Following on this device")}</h2>
       {list.map((f) => (
         <div key={f.id} className="row">
           <button onClick={() => open("Channel", f.id, f.name)}>
@@ -71,7 +72,7 @@ export function Following({
               set(next);
             }}
           >
-            Unfollow
+            {tr("Unfollow")}
           </button>
         </div>
       ))}
@@ -241,19 +242,22 @@ export function GuestImport({
   return (
     <div className="list">
       <small>
-        Only import your own guest data from this installation. Guest history
-        stays separate. Original guest data is kept.
+        {tr(
+          "Only import your own guest data from this installation. Guest history stays separate. Original guest data is kept.",
+        )}
       </small>
       {done ? (
         <button onClick={() => location.reload()}>
-          Import complete · Reload iTube
+          {tr("Import complete · Reload iTube")}
         </button>
       ) : (
         <>
           <fieldset disabled={busy} className="guestChoices">
             {!!videos.length && (
               <label className="row">
-                Merge {videos.length} local bookmarks
+                {tr("Merge ")}
+                {videos.length}
+                {tr(" local bookmarks")}
                 <input
                   type="checkbox"
                   checked={book}
@@ -263,7 +267,7 @@ export function GuestImport({
             )}
             {!!prefs.length && (
               <label className="row">
-                Copy missing playback and layout preferences
+                {tr("Copy missing playback and layout preferences")}
                 <input
                   type="checkbox"
                   checked={settings}
@@ -271,7 +275,7 @@ export function GuestImport({
                 />
               </label>
             )}
-            {!!channels.length && <strong>Subscribe on YouTube</strong>}
+            {!!channels.length && <strong>{tr("Subscribe on YouTube")}</strong>}
             {channels.map((f) => (
               <label key={f.id} className="row">
                 {f.name}
@@ -289,15 +293,15 @@ export function GuestImport({
               </label>
             ))}
           </fieldset>
-          <small role="status">{message}</small>
+          <small role="status">{tr(message)}</small>
           <button
             disabled={busy || !(book || settings || selected.length)}
             onClick={apply}
           >
-            {busy ? "Importing…" : "Import selected"}
+            {busy ? tr("Importing…") : tr("Import selected")}
           </button>
           <button disabled={busy} onClick={close}>
-            Cancel
+            {tr("Cancel")}
           </button>
         </>
       )}

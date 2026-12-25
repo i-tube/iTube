@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useContext, useEffect, useState, type RefObject } from "react";
 import { read, store, Context, Thumbnail } from "./library";
 import type { Video } from "./browser";
@@ -29,10 +30,10 @@ export function ClipLibrary() {
             set([]);
           }}
         >
-          Clear local Shorts history
+          {tr("Clear local Shorts history")}
         </button>
       )}
-      {!rows.length && <p>No clips here yet.</p>}
+      {!rows.length && <p>{tr("No clips here yet.")}</p>}
       {rows.map((v) => (
         <button
           className="miniRow"
@@ -55,14 +56,14 @@ export function ClipSettings() {
         const key = i ? "clipLimit" : "clipBreak";
         return (
           <label className="row" key={key}>
-            {label}
+            {tr(label)}
             <select
               defaultValue={read(key, 0)}
               onChange={(e) => store(key, +e.target.value)}
             >
               {[0, 5, 10, 15, 20, 30, 45, 60, 90].map((t) => (
                 <option key={t} value={t}>
-                  {t ? t + " min" : "Off"}
+                  {t ? t + " min" : tr("Off")}
                 </option>
               ))}
             </select>
@@ -70,8 +71,9 @@ export function ClipSettings() {
         );
       })}
       <small>
-        Counts active Shorts playback on this device. A daily limit pauses
-        playback until tomorrow or until you change the limit.
+        {tr(
+          "Counts active Shorts playback on this device. A daily limit pauses playback until tomorrow or until you change the limit.",
+        )}
       </small>
     </div>
   );
@@ -160,7 +162,7 @@ export function ClipActions({
     );
   return (
     <details className="lab">
-      <summary>Favorites & related videos</summary>
+      <summary>{tr("Favorites & related videos")}</summary>
       <button
         onClick={() => {
           store(
@@ -172,10 +174,13 @@ export function ClipActions({
           mark(!marked);
         }}
       >
-        {marked ? "Remove from Shorts favorites" : "Favorite Short"}
+        {marked ? tr("Remove from Shorts favorites") : tr("Favorite Short")}
       </button>
       {video.channel && (
-        <button onClick={() => channel(video)}>More from {video.by}</button>
+        <button onClick={() => channel(video)}>
+          {tr("More from ")}
+          {video.by}
+        </button>
       )}
       {items.slice(0, 8).map((x) => (
         <button key={x.id} className="miniRow" onClick={() => play(x)}>

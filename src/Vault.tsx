@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useState } from "react";
 import { profilePrefix } from "./profileStorage";
 const utf = new TextEncoder();
@@ -47,12 +48,20 @@ async function unlock(input: Blob, pass: string) {
   );
 }
 export function Vault({
+  sync,
   snapshot,
   receive,
 }: {
+  sync: (
+    url: string,
+    data: File | undefined,
+    choice: string,
+    send: (blob: Blob) => Promise<void>,
+  ) => Promise<string>;
   snapshot: () => Blob;
   receive: (v?: File) => Promise<void>;
 }) {
+  const [choice, choose] = useState("ask");
   const [pass, pw] = useState(""),
     [url, setUrl] = useState(""),
     [user, name] = useState(""),
@@ -60,7 +69,10 @@ export function Vault({
     [tag, etag] = useState(""),
     [busy, set] = useState(false),
     [status, tell] = useState("");
-  async function run(action: "export" | "put" | "get" | "file", file?: File) {
+  async function run(
+    action: "export" | "put" | "get" | "file" | "sync",
+    file?: File,
+  ) {
     const profile = profilePrefix();
     if (busy) return;
     set(true);
@@ -73,7 +85,7 @@ export function Vault({
         a.download = "itube-private.bin";
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-        tell("Keep the passphrase separate from this file.");
+        tell(tr("Keep the passphrase separate from this file."));
         return;
       }
       let data = file,
@@ -95,16 +107,37 @@ export function Vault({
           signal: AbortSignal.timeout(6000),
         });
         if (!config.ok || (await config.text()) !== dest.origin) {
-          tell("WebDAV origin not enabled by this host.");
+          tell(tr("WebDAV origin not enabled by this host."));
           return;
         }
         const put = action === "put";
         if (
           put &&
           tag &&
-          !confirm("Replace the remote backup you just opened?")
+          !confirm(tr("Replace the remote backup you just opened?"))
         )
           return;
+        const write = async (blob: Blob) => {
+          const body = await seal(blob, pass);
+          if (profilePrefix() !== profile || document.hidden) throw Error();
+          const r = await fetch(dest, {
+            method: "PUT",
+            credentials: "omit",
+            redirect: "error",
+            cache: "no-store",
+            referrerPolicy: "no-referrer",
+            signal: AbortSignal.timeout(25000),
+            headers: {
+              ...(user
+                ? { Authorization: "Basic " + btoa(user + ":" + token) }
+                : {}),
+              ...(version ? { "If-Match": version } : { "If-None-Match": "*" }),
+            },
+            body,
+          });
+          if (r.status === 412) throw Error("conflict");
+          if (!r.ok) throw Error();
+        };
         const response = await fetch(dest, {
           method: put ? "PUT" : "GET",
           credentials: "omit",
@@ -126,15 +159,21 @@ export function Vault({
         });
         if (response.status === 412) {
           tell(
-            "Remote copy exists or changed. Download it before replacing it.",
+            tr(
+              "Remote copy exists or changed. Download it before replacing it.",
+            ),
           );
+          return;
+        }
+        if (action === "sync" && response.status === 404) {
+          tell(await sync(dest.href, undefined, choice, write));
           return;
         }
         if (!response.ok) throw Error();
         version = response.headers.get("ETag") || "";
         if (put) {
           etag("");
-          tell("Uploaded encrypted backup.");
+          tell(tr("Uploaded encrypted backup."));
           return;
         }
         if (Number(response.headers.get("Content-Length")) > 5243000)
@@ -152,15 +191,29 @@ export function Vault({
           chunks.push(new Uint8Array(value));
         }
         data = new File(chunks, "remote");
+        if (action === "sync") {
+          if (!/^"[^"]+"$/.test(version)) {
+            tell(tr("Sync requires a strong ETag from WebDAV."));
+            return;
+          }
+          tell(await sync(dest.href, await unlock(data, pass), choice, write));
+          return;
+        }
       }
       const plain = await unlock(data!, pass);
       if (profile !== profilePrefix()) throw Error();
       await receive(plain);
       etag(version.startsWith('"') ? version : "");
-      tell("Check the restore preview below.");
-    } catch {
+      tell(tr("Check the restore preview below."));
+    } catch (e) {
+      if (e instanceof Error && e.message === "conflict") {
+        tell(tr("Remote changes detected. Sync again."));
+        return;
+      }
       tell(
-        "Couldn’t open or save. Check the passphrase, file and WebDAV access.",
+        tr(
+          "Couldn’t open or save. Check the passphrase, file and WebDAV access.",
+        ),
       );
     } finally {
       set(false);
@@ -168,25 +221,26 @@ export function Vault({
   }
   return (
     <details className="lab">
-      <summary>Encrypted backup & WebDAV</summary>
+      <summary>{tr("Encrypted backup & WebDAV")}</summary>
       <p>
-        Use 12 or more characters. Lost passphrases cannot be recovered. The
-        same groups as local backup are included.
+        {tr(
+          "Use 12 or more characters. Lost passphrases cannot be recovered. The same groups as local backup are included.",
+        )}
       </p>
       <fieldset disabled={busy}>
         <input
-          aria-label="Backup passphrase"
-          placeholder="Backup passphrase"
+          aria-label={tr("Backup passphrase")}
+          placeholder={tr("Backup passphrase")}
           type="password"
           autoComplete="new-password"
           value={pass}
           onChange={(e) => pw(e.target.value)}
         />
         <button disabled={pass.length < 12} onClick={() => run("export")}>
-          Export encrypted file
+          {tr("Export encrypted file")}
         </button>
         <label>
-          Open encrypted file
+          {tr("Open encrypted file")}
           <input
             type="file"
             disabled={pass.length < 12}
@@ -197,25 +251,25 @@ export function Vault({
           />
         </label>
         <details onChange={() => etag("")}>
-          <summary>Sync manually via WebDAV</summary>
+          <summary>{tr("Sync manually via WebDAV")}</summary>
           <p>
-            Requires a host-approved HTTPS origin and CORS. Use a private file
-            URL and an app password for this server only. Credentials stay in
-            this panel.
+            {tr(
+              "Requires a host-approved HTTPS origin and CORS. Use a private file URL and an app password for this server only. Credentials stay in this panel.",
+            )}
           </p>
           <input
             placeholder="https://…/itube.bin"
-            aria-label="WebDAV file"
+            aria-label={tr("WebDAV file")}
             type="url"
             onChange={(e) => setUrl(e.target.value)}
           />
           <input
-            placeholder="WebDAV user"
+            placeholder={tr("WebDAV user")}
             autoComplete="off"
             onChange={(e) => name(e.target.value)}
           />
           <input
-            placeholder="App password"
+            placeholder={tr("App password")}
             type="password"
             autoComplete="off"
             onChange={(e) => secret(e.target.value)}
@@ -224,17 +278,37 @@ export function Vault({
             disabled={pass.length < 12 || !url}
             onClick={() => run("get")}
           >
-            Download for review
+            {tr("Download for review")}
           </button>
           <button
             disabled={pass.length < 12 || !url}
             onClick={() => run("put")}
           >
-            {tag ? "Update remote copy" : "Upload new copy"}
+            {tag ? tr("Update remote copy") : tr("Upload new copy")}
+          </button>
+          <h3>{tr("Device sync")}</h3>
+          <p>
+            {tr(
+              "Use a separate private file per account, distinct from your backup. Sync settings, saved videos, moments, queue and playback progress. The most recently updated position wins.",
+            )}
+          </p>
+          <label>
+            {tr("Conflicts")}
+            <select value={choice} onChange={(e) => choose(e.target.value)}>
+              <option value="ask">{tr("Stop and ask")}</option>
+              <option value="local">{tr("Keep this device")}</option>
+              <option value="server">{tr("Keep server changes")}</option>
+            </select>
+          </label>
+          <button
+            disabled={pass.length < 12 || !url}
+            onClick={() => run("sync")}
+          >
+            {tr("Sync changes")}
           </button>
         </details>
       </fieldset>
-      <small role="status">{busy ? "Working…" : status}</small>
+      <small role="status">{busy ? tr("Working…") : tr(status)}</small>
     </details>
   );
 }

@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 export function Skeletons({
   count = 3,
   shorts = false,
@@ -13,7 +14,7 @@ export function Skeletons({
           className={"placeholderCard" + (shorts ? " portrait" : "")}
           aria-hidden={i > 0}
           role={i ? undefined : "status"}
-          aria-label={i ? undefined : "Loading videos"}
+          aria-label={i ? undefined : tr("Loading videos")}
         >
           <div className="skeleton" />
           {!shorts && (

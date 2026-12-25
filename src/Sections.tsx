@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useRef, useEffect, useState, useContext, type RefObject } from "react";
 import { read, store, Context } from "./library";
 import type { Video } from "./browser";
@@ -13,11 +14,12 @@ export function TranscriptLibrary() {
   return (
     <div className="lab">
       <p>
-        Use Index transcript while reading a video. Up to 12 recent selections
-        are kept on this device.
+        {tr(
+          "Use Index transcript while reading a video. Up to 12 recent selections are kept on this device.",
+        )}
       </p>
       <input
-        placeholder="Search indexed transcripts"
+        placeholder={tr("Search indexed transcripts")}
         type="search"
         value={query}
         onChange={(e) => search(e.target.value)}
@@ -41,7 +43,7 @@ export function TranscriptLibrary() {
               store("transcriptIndex", next);
             }}
           >
-            Forget transcript
+            {tr("Forget transcript")}
           </button>
         </div>
       ))}
@@ -77,7 +79,7 @@ export function Passage({
   }
   return (
     <details className="lab">
-      <summary>Passages & transcript library</summary>
+      <summary>{tr("Passages & transcript library")}</summary>
       <button
         onClick={() => {
           const next = [
@@ -94,7 +96,7 @@ export function Passage({
           );
         }}
       >
-        Index transcript
+        {tr("Index transcript")}
       </button>
       {suggest && (
         <button
@@ -113,18 +115,21 @@ export function Passage({
                 });
             });
             if (result.length > 1) suggest(result);
-            else tell("Not enough distinct sections.");
+            else tell(tr("Not enough distinct sections."));
           }}
         >
-          Suggest chapters from pauses
+          {tr("Suggest chapters from pauses")}
         </button>
       )}
-      <button onClick={() => choose(current())}>Start passage here</button>
+      <button onClick={() => choose(current())}>
+        {tr("Start passage here")}
+      </button>
       {first !== undefined && lines[first] && (
         <>
           <small>
-            From {clock(lines[first].start)} · Tap another line to set the other
-            end.
+            {tr("From ")}
+            {clock(lines[first].start)}
+            {tr(" · Tap another line to set the other end.")}
           </small>
           <button
             onClick={() => {
@@ -136,7 +141,7 @@ export function Passage({
               });
             }}
           >
-            Save passage
+            {tr("Save passage")}
           </button>
           <button
             onClick={() => {
@@ -144,11 +149,11 @@ export function Passage({
               range(part[0].start, part.at(-1)!.end);
             }}
           >
-            Loop passage
+            {tr("Loop passage")}
           </button>
         </>
       )}
-      <small role="status">{message}</small>
+      <small role="status">{tr(message)}</small>
     </details>
   );
 }
@@ -207,7 +212,7 @@ export function useSections(
   }, [chapters, media, rules, v.id, v.live, v.short, v.sectionEnd, speed]);
   const controls = chapters.length > 0 && (
     <details className="lab">
-      <summary>Chapter preferences</summary>
+      <summary>{tr("Chapter preferences")}</summary>
       {chapters.map((c, i) => {
         const key = v.id + ":" + c.time;
         return (
@@ -224,8 +229,10 @@ export function useSections(
                 store("chapterRules", next);
               }}
             >
-              <option value="">Normal</option>
-              {i + 1 < chapters.length && <option value="0">Skip</option>}
+              <option value="">{tr("Normal")}</option>
+              {i + 1 < chapters.length && (
+                <option value="0">{tr("Skip")}</option>
+              )}
               {[0.75, 1, 1.25, 1.5, 1.75, 2].map((n) => (
                 <option key={n} value={n}>
                   {n}×

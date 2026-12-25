@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { reportError } from "./diagnostics";
 import { accepted } from "./browser";
 import { useContext, useState, useEffect } from "react";
@@ -151,27 +152,27 @@ export function Inbox({
     <>
       <button
         className="inboxBell"
-        aria-label="Notifications"
+        aria-label={tr("Notifications")}
         onClick={() => toggle(true)}
       >
         <Bell />
         {unseen > 0 && <b>{unseen > 9 ? "9+" : unseen}</b>}
       </button>
       {visible && (
-        <Sheet title="Notifications" close={() => toggle(false)}>
+        <Sheet title={tr("Notifications")} close={() => toggle(false)}>
           <div className="list inbox">
             {error ? (
               <p role="alert">
-                This YouTube session couldn’t load notifications.
+                {tr("This YouTube session couldn’t load notifications.")}
               </p>
             ) : !rows ? (
-              <p role="status">Loading notifications…</p>
+              <p role="status">{tr("Loading notifications…")}</p>
             ) : !rows.length ? (
-              <p>No notifications yet.</p>
+              <p>{tr("No notifications yet.")}</p>
             ) : (
               groups?.map(({ unread, items }) => (
                 <section key={String(unread)}>
-                  <h3>{unread ? "Unread · " + items.length : "Earlier"}</h3>
+                  <h3>{unread ? "Unread · " + items.length : tr("Earlier")}</h3>
                   {items.map((n) => (
                     <div className="noticeRow" key={n.id}>
                       <button
@@ -185,7 +186,7 @@ export function Inbox({
                       >
                         <span
                           className="noticeDot"
-                          aria-label={n.unread ? "Unread" : undefined}
+                          aria-label={n.unread ? tr("Unread") : undefined}
                           data-unread={n.unread}
                         />
                         <span>
@@ -206,7 +207,7 @@ export function Inbox({
                             openChannel(n.channel!);
                           }}
                         >
-                          View channel
+                          {tr("View channel")}
                         </button>
                       )}
                     </div>
@@ -217,7 +218,7 @@ export function Inbox({
             {(rows || error) && (
               <button onClick={() => retry((x) => x + 1)}>
                 <RotateCw />
-                Refresh notifications
+                {tr("Refresh notifications")}
               </button>
             )}
             <a
@@ -225,7 +226,7 @@ export function Inbox({
               rel="noreferrer"
               href="https://www.youtube.com/feed/notifications"
             >
-              Open notifications on YouTube
+              {tr("Open notifications on YouTube")}
             </a>
           </div>
         </Sheet>

@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useContext, useState, useEffect, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { FolderSearch } from "lucide-react";
@@ -28,14 +29,14 @@ export function SectionOptions({
 }) {
   return (
     <>
-      <h3>Home shelves</h3>
+      <h3>{tr("Home shelves")}</h3>
       <section>
         {names.map((name) => (
           <label className="row" key={name}>
             {guest && name === "Watch later"
-              ? "Saved videos"
+              ? tr("Saved videos")
               : guest && name === "Favorite channels"
-                ? "Followed channels"
+                ? tr("Followed channels")
                 : name}
             <input
               role="switch"
@@ -52,11 +53,12 @@ export function SectionOptions({
           </label>
         ))}
         <small>
-          Shown above recommendations in the order enabled. Empty shelves stay
-          hidden.
+          {tr(
+            "Shown above recommendations in the order enabled. Empty shelves stay hidden.",
+          )}
           {guest
-            ? " Recent uploads come from public Home."
-            : " Uploads and favorites use Subscriptions."}
+            ? tr(" Recent uploads come from public Home.")
+            : tr(" Uploads and favorites use Subscriptions.")}
         </small>
       </section>
     </>
@@ -183,7 +185,7 @@ export function HomeShelves({
       })}
       {problem && (
         <button className="more" onClick={retry}>
-          Retry Home shelves
+          {tr("Retry Home shelves")}
         </button>
       )}
     </>
@@ -252,14 +254,14 @@ function Matches({
   for (const [label, videos] of Object.entries(groups))
     for (const video of videos) add({ video, label });
   return (
-    <Sheet title="Search library" close={close}>
+    <Sheet title={tr("Search library")} close={close}>
       <div className="personal">
         <div className="phrase">
           <input
-            aria-label="Search library"
+            aria-label={tr("Search library")}
             type="search"
             value={q}
-            placeholder="Title, channel, note or transcript"
+            placeholder={tr("Title, channel, note or transcript")}
             onChange={(e) => {
               edit(e.target.value);
               show(30);
@@ -277,21 +279,23 @@ function Matches({
                   show(30);
                 }}
               >
-                {s}
+                {tr(s)}
               </button>
             ),
           )}
         </div>
         <small>
-          Search loaded results, playlists, notes and indexed transcripts.
+          {tr(
+            "Search loaded results, playlists, notes and indexed transcripts.",
+          )}
         </small>
         {!guest && (!more || problem || busy) && (
           <button disabled={busy} onClick={() => (more ? retry() : load(true))}>
             {busy
-              ? "Loading…"
+              ? tr("Loading…")
               : problem
-                ? "Retry library"
-                : "Include recent YouTube library"}
+                ? tr("Retry library")
+                : tr("Include recent YouTube library")}
           </button>
         )}
         {Array.from(found.values())
@@ -317,9 +321,9 @@ function Matches({
               </span>
             </button>
           ))}
-        {!found.size && <p>No matches in loaded items</p>}
+        {!found.size && <p>{tr("No matches in loaded items")}</p>}
         {found.size > limit && (
-          <button onClick={() => show(limit + 30)}>More matches</button>
+          <button onClick={() => show(limit + 30)}>{tr("More matches")}</button>
         )}
       </div>
     </Sheet>
@@ -337,7 +341,7 @@ export function SearchLibrary({
     <>
       <button onClick={() => toggle(true)}>
         <FolderSearch size={20} />
-        Search library
+        {tr("Search library")}
       </button>
       {open &&
         createPortal(
@@ -377,25 +381,25 @@ export function SearchPins({
   if (query)
     return (
       <button aria-pressed={!!pinned} onClick={() => toggle(pinned)}>
-        {pinned ? "Unsave search" : "Save search"}
+        {pinned ? tr("Unsave search") : tr("Save search")}
       </button>
     );
   const recent = read<Video[]>("foundVideos", []);
   if (!pins.length && !recent.length) return null;
   return (
     <details className="lab">
-      <summary>Saved searches & discoveries</summary>
+      <summary>{tr("Saved searches & discoveries")}</summary>
       {pins.map((p) => (
         <div className="inboxRow" key={JSON.stringify(p)}>
           <button onClick={() => run(p.term, p.selection)}>
             {p.term} · {p.selection?.replaceAll("|", " · ") || "All"}
           </button>
-          <button onClick={() => toggle(p)}>Remove</button>
+          <button onClick={() => toggle(p)}>{tr("Remove")}</button>
         </div>
       ))}
       {!!recent.length && (
         <>
-          <small>Recent search results</small>
+          <small>{tr("Recent search results")}</small>
           {recent.map((v) => (
             <div className="inboxRow" key={v.id}>
               <button onClick={() => play(v)}>{v.title}</button>
@@ -408,7 +412,7 @@ export function SearchPins({
               set([...pins]);
             }}
           >
-            Clear discoveries
+            {tr("Clear discoveries")}
           </button>
         </>
       )}

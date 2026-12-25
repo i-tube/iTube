@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useContext, useRef, useState, useEffect } from "react";
 import { Play, Shuffle, Grid2x2 } from "lucide-react";
 import { Context, Avatar } from "./library";
@@ -21,12 +22,15 @@ export function Channels({
   }
   if (!channels.size) return null;
   return (
-    <section className="sourceStrip" aria-label="Channels in subscriptions">
+    <section
+      className="sourceStrip"
+      aria-label={tr("Channels in subscriptions")}
+    >
       <button aria-pressed={!selection} onClick={() => select("")}>
         <span className="allSources">
           <Grid2x2 />
         </span>
-        All
+        {tr("All")}
       </button>
       {[...channels].map(([id, v]) => (
         <button
@@ -36,7 +40,7 @@ export function Channels({
         >
           <div className="sourceFace">
             <Avatar name={v.by} url={v.avatar || cachedLogo(v)} />
-            {v.live && <b>LIVE</b>}
+            {v.live && <b>{tr("LIVE")}</b>}
           </div>
           <span>{v.by}</span>
         </button>
@@ -100,7 +104,7 @@ export function PlaylistPlay({
       start(random ? shuffled(items) : items);
     } catch {
       if (job.current === seq)
-        notify("Couldn’t load the full playlist. Queue unchanged.");
+        notify(tr("Couldn’t load the full playlist. Queue unchanged."));
     } finally {
       if (job.current === seq) wait(false);
     }
@@ -114,15 +118,17 @@ export function PlaylistPlay({
             wait(false);
           }}
         >
-          Cancel loading playlist
+          {tr("Cancel loading playlist")}
         </button>
       ) : (
         <>
           <button disabled={loading} onClick={() => void begin(false)}>
-            <Play size={18} fill="currentColor" /> Play all
+            <Play size={18} fill="currentColor" />
+            {tr(" Play all")}
           </button>
           <button disabled={loading} onClick={() => void begin(true)}>
-            <Shuffle size={18} /> Shuffle
+            <Shuffle size={18} />
+            {tr(" Shuffle")}
           </button>
         </>
       )}

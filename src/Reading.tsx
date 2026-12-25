@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useEffect, useState } from "react";
 import { profileKey } from "./profileStorage";
 import type { Video } from "./browser";
@@ -124,19 +125,25 @@ export function Reading({ offline = false }: { offline?: boolean }) {
       className="lab reading"
       onToggle={(e) => expand(e.currentTarget.open)}
     >
-      <summary>Offline library · {items.length}</summary>
+      <summary>
+        {tr("Offline library · ")}
+        {items.length}
+      </summary>
       <small>
-        {Math.round(JSON.stringify(items).length / 1000)} / 1200 k characters
-        {space}. Save descriptions and transcripts separately. Video playback
-        requires a connection.
+        {Math.round(JSON.stringify(items).length / 1000)}
+        {tr(" / 1200 k characters")}
+        {space}
+        {tr(
+          ". Save descriptions and transcripts separately. Video playback requires a connection.",
+        )}
       </small>
       <select
-        aria-label="Offline collection"
+        aria-label={tr("Offline collection")}
         value={folder}
         onChange={(e) => pick(e.target.value)}
       >
-        <option value="">All offline reading</option>
-        <option value="saved">Saved videos</option>
+        <option value="">{tr("All offline reading")}</option>
+        <option value="saved">{tr("Saved videos")}</option>
         {folders.map((f) => (
           <option key={f.id} value={f.id}>
             {f.name}
@@ -174,12 +181,12 @@ export function Reading({ offline = false }: { offline?: boolean }) {
                           ? queue.filter((x) => x.id !== v.id)
                           : [...queue, v];
                         if (write("offlineQueue", next)) change(next);
-                        else alert("Storage full");
+                        else alert(tr("Storage full"));
                       }}
                     >
                       {queued
-                        ? "Cancel queued addition"
-                        : "Add to queue on reconnect"}
+                        ? tr("Cancel queued addition")
+                        : tr("Add to queue on reconnect")}
                     </button>
                   )}
                   {chapters?.map((c) => (
@@ -200,7 +207,7 @@ export function Reading({ offline = false }: { offline?: boolean }) {
                         if (write("reading", next)) set(next);
                       }}
                     >
-                      Remove offline copy
+                      {tr("Remove offline copy")}
                     </button>
                   )}
                 </>

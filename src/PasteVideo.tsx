@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { ClipboardPaste, ListPlus, Play } from "lucide-react";
 import { pasteDetails } from "./logos";
 import { useEffect, useRef, useState } from "react";
@@ -123,21 +124,23 @@ export function usePasteVideo(
     active: !!paste,
     button: (
       <button
-        aria-label="Paste YouTube link"
-        title="Paste YouTube link"
+        aria-label={tr("Paste YouTube link")}
+        title={tr("Paste YouTube link")}
         onClick={readClipboard}
       >
         <ClipboardPaste size={22} />
       </button>
     ),
     sheet: paste && (
-      <Sheet title="Paste YouTube link" close={() => set(undefined)}>
+      <Sheet title={tr("Paste YouTube link")} close={() => set(undefined)}>
         <div className="pasteVideo">
           {data ? (
             <>
               {links.length > 1 && (
                 <button className="queueAll" onClick={() => queue(links)}>
-                  Queue all {links.length} videos
+                  {tr("Queue all ")}
+                  {links.length}
+                  {tr(" videos")}
                 </button>
               )}
               {data.lists.map((id) => (
@@ -149,7 +152,8 @@ export function usePasteVideo(
                     playlist(id);
                   }}
                 >
-                  Open playlist · {id}
+                  {tr("Open playlist · ")}
+                  {id}
                 </button>
               ))}
               {links.map((link) => (
@@ -180,16 +184,16 @@ export function usePasteVideo(
                       }}
                     >
                       <Play size={18} fill="currentColor" />
-                      Play now
+                      {tr("Play now")}
                     </button>
                     <button onClick={() => queue([link])}>
                       <ListPlus size={21} />
-                      Add to queue
+                      {tr("Add to queue")}
                     </button>
                   </div>
                   {link.video.short && (
                     <small>
-                      Queued Shorts play once in the regular player.
+                      {tr("Queued Shorts play once in the regular player.")}
                     </small>
                   )}
                 </section>
@@ -199,13 +203,17 @@ export function usePasteVideo(
             <>
               <p role="status">
                 {paste === "manual"
-                  ? "Clipboard unavailable. Touch and hold the field to paste a link."
-                  : "No YouTube link found. Paste a video, Short, live or playlist link below."}
+                  ? tr(
+                      "Clipboard unavailable. Touch and hold the field to paste a link.",
+                    )
+                  : tr(
+                      "No YouTube link found. Paste a video, Short, live or playlist link below.",
+                    )}
               </p>
               <input
                 type="url"
-                aria-label="YouTube link"
-                placeholder="Paste YouTube link"
+                aria-label={tr("YouTube link")}
+                placeholder={tr("Paste YouTube link")}
                 value=""
                 autoComplete="off"
                 autoCapitalize="none"

@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { Reading } from "./Reading";
 import { useState } from "react";
 import { snapshot } from "./session";
@@ -24,9 +25,9 @@ export function Offline({ loading }: { loading: boolean }) {
     <main className="restoring" aria-busy={loading}>
       <div className="brand">
         <img src="/icon.svg" alt="" />
-        iTube
+        {tr("iTube")}
         <small role="status">
-          {loading ? "Connecting…" : "Offline · Saved pages"}
+          {loading ? tr("Connecting…") : tr("Offline · Saved pages")}
         </small>
       </div>
       {!loading && (
@@ -44,8 +45,8 @@ export function Offline({ loading }: { loading: boolean }) {
             ))}
           </div>
           <p className="offlineHint">
-            Reconnect to play videos and refresh these pages.{" "}
-            <button onClick={() => location.reload()}>Retry</button>
+            {tr("Reconnect to play videos and refresh these pages.")}{" "}
+            <button onClick={() => location.reload()}>{tr("Retry")}</button>
           </p>
         </>
       )}

@@ -1,3 +1,5 @@
+import { tr } from "./locale";
+import { language } from "./locale";
 import { Copy } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { read, store } from "./library";
@@ -71,19 +73,34 @@ export function useAppearance() {
       <>
         <section>
           <label className="row">
-            Theme
+            {tr("Interface language")}
             <select
-              aria-label="Theme"
-              value={prefs.theme}
-              onChange={(e) => change({ theme: e.target.value })}
+              aria-label={tr("Interface language")}
+              value={language()}
+              onChange={(e) => {
+                localStorage.setItem("itube:language", e.target.value);
+                location.reload();
+              }}
             >
-              <option value="light dark">System</option>
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
+              <option value="system">{tr("System")}</option>
+              <option value="en">{tr("English")}</option>
+              <option value="de">{tr("Deutsch")}</option>
             </select>
           </label>
           <label className="row">
-            Compact feed
+            {tr("Theme")}
+            <select
+              aria-label={tr("Theme")}
+              value={prefs.theme}
+              onChange={(e) => change({ theme: e.target.value })}
+            >
+              <option value="light dark">{tr("System")}</option>
+              <option value="dark">{tr("Dark")}</option>
+              <option value="light">{tr("Light")}</option>
+            </select>
+          </label>
+          <label className="row">
+            {tr("Compact feed")}
             <input
               type="checkbox"
               role="switch"
@@ -92,7 +109,7 @@ export function useAppearance() {
             />
           </label>
           <label className="row">
-            Reduce transparency
+            {tr("Reduce transparency")}
             <input
               type="checkbox"
               role="switch"
@@ -101,7 +118,7 @@ export function useAppearance() {
             />
           </label>
           <label className="row">
-            Show History before Shorts
+            {tr("Show History before Shorts")}
             <input
               type="checkbox"
               role="switch"
@@ -110,7 +127,7 @@ export function useAppearance() {
             />
           </label>
           <label className="row">
-            Hold to pause Shorts
+            {tr("Hold to pause Shorts")}
             <input
               type="checkbox"
               role="switch"
@@ -119,14 +136,14 @@ export function useAppearance() {
             />
           </label>
           <label className="row">
-            Hold to speed up
+            {tr("Hold to speed up")}
             <select
               value={prefs.hold}
               onChange={(e) => change({ hold: Number(e.target.value) })}
             >
               {[0, 1.5, 2, 2.5].map((x) => (
                 <option key={x} value={x}>
-                  {x ? x + "×" : "Off"}
+                  {x ? x + "×" : tr("Off")}
                 </option>
               ))}
             </select>
@@ -142,18 +159,25 @@ function ShortcutGuide() {
   const [message, set] = useState("");
   return (
     <>
-      <h3>Apple Shortcuts</h3>
+      <h3>{tr("Apple Shortcuts")}</h3>
       <section>
         <ol>
-          <li>Create a shortcut that accepts URLs from the Share Sheet.</li>
           <li>
-            Add <b>URL Encode</b> with Shortcut Input.
+            {tr("Create a shortcut that accepts URLs from the Share Sheet.")}
           </li>
           <li>
-            Add <b>URL</b>. Paste the prefix below and append the encoded input.
+            {tr("Add ")}
+            <b>{tr("URL Encode")}</b>
+            {tr(" with Shortcut Input.")}
           </li>
           <li>
-            Finish with <b>Open URLs</b>.
+            {tr("Add ")}
+            <b>{tr("URL")}</b>
+            {tr(". Paste the prefix below and append the encoded input.")}
+          </li>
+          <li>
+            {tr("Finish with ")}
+            <b>{tr("Open URLs")}</b>.
           </li>
         </ol>
         <code>{prefix}</code>
@@ -169,12 +193,14 @@ function ShortcutGuide() {
           }}
         >
           <Copy size={18} />
-          Copy prefix
+          {tr("Copy prefix")}
         </button>
-        {message && <small role="status">{message}</small>}
+        {message && <small role="status">{tr(message)}</small>}
       </section>
       <small className="shortcutNote">
-        iOS may open Safari. To stay in iTube, paste a YouTube link into Search.
+        {tr(
+          "iOS may open Safari. To stay in iTube, paste a YouTube link into Search.",
+        )}
       </small>
     </>
   );
@@ -190,7 +216,7 @@ export function LockPlayback({
   return (
     <>
       <label className="row">
-        Keep playing when locked
+        {tr("Keep playing when locked")}
         <input
           type="checkbox"
           role="switch"
@@ -200,8 +226,12 @@ export function LockPlayback({
       </label>
       <small>
         {"audioSession" in navigator
-          ? "Keeps the video stream and requests background audio. Uses video data and may pause other apps. iOS can still suspend playback."
-          : "This browser manages background playback automatically and doesn’t support audio session requests."}
+          ? tr(
+              "Keeps the video stream and requests background audio. Uses video data and may pause other apps. iOS can still suspend playback.",
+            )
+          : tr(
+              "This browser manages background playback automatically and doesn’t support audio session requests.",
+            )}
       </small>
     </>
   );

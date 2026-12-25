@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useCommentState } from "./commentState";
 import { reportError } from "./diagnostics";
 import { accepted, comments } from "./browser";
@@ -162,7 +163,7 @@ export function CommentActions({
     <>
       <div className="commentTools">
         <button
-          aria-label="Like comment"
+          aria-label={tr("Like comment")}
           aria-pressed={rating === "like"}
           disabled={busy || !row.id}
           onClick={() => send(rating === "like" ? "unlike" : "like")}
@@ -171,7 +172,7 @@ export function CommentActions({
           {count}
         </button>
         <button
-          aria-label="Dislike comment"
+          aria-label={tr("Dislike comment")}
           aria-pressed={rating === "dislike"}
           disabled={busy || !row.id}
           onClick={() => send(rating === "dislike" ? "undislike" : "dislike")}
@@ -179,7 +180,7 @@ export function CommentActions({
           <ThumbsDown size={17} />
         </button>
         <button
-          aria-label="Reply"
+          aria-label={tr("Reply")}
           disabled={busy || !row.id}
           onClick={() => {
             patch({
@@ -196,10 +197,15 @@ export function CommentActions({
           <blockquote>
             {row.author} · {row.body.slice(0, 120)}
           </blockquote>
-          {busy && <p role="status">Sending reply · {draft}</p>}
+          {busy && (
+            <p role="status">
+              {tr("Sending reply · ")}
+              {draft}
+            </p>
+          )}
           <textarea
             autoFocus
-            aria-label="Public reply"
+            aria-label={tr("Public reply")}
             placeholder={"Reply to " + row.author}
             disabled={busy}
             maxLength={10000}
@@ -207,19 +213,19 @@ export function CommentActions({
             onChange={(e) => patch({ draft: e.target.value })}
           />
           <button disabled={busy} onClick={() => patch({ draft: undefined })}>
-            Cancel
+            {tr("Cancel")}
           </button>
           <button
             disabled={busy || !draft.trim()}
             onClick={() => send("reply")}
           >
-            Post public reply
+            {tr("Post public reply")}
           </button>
         </div>
       )}
       {sent && (
         <div className="sentNote">
-          <small role="status">Reply sent to YouTube.</small>
+          <small role="status">{tr("Reply sent to YouTube.")}</small>
           <p>{sent}</p>
         </div>
       )}
@@ -229,7 +235,7 @@ export function CommentActions({
             ? failures[error]
             : failures.comment_unconfirmed}{" "}
           <a href={url} target="_blank" rel="noreferrer">
-            Check on YouTube
+            {tr("Check on YouTube")}
           </a>
         </small>
       )}

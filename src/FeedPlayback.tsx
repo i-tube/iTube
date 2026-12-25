@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { supportsMedia } from "./directMedia";
 import {
   feedScroller,
@@ -424,7 +425,7 @@ export function FeedPlayback({
         <>
           <div className="previewButtons">
             <button
-              aria-label={paused ? "Resume preview" : "Pause preview"}
+              aria-label={paused ? tr("Resume preview") : tr("Pause preview")}
               onClick={() => {
                 const v = media.current!;
                 if (v.paused) void v.play().catch(() => fail(true));
@@ -435,7 +436,7 @@ export function FeedPlayback({
             </button>
             {track && (
               <button
-                aria-label="Preview captions"
+                aria-label={tr("Preview captions")}
                 aria-pressed={cc}
                 onClick={() => {
                   captions.current = !cc;
@@ -447,7 +448,7 @@ export function FeedPlayback({
               </button>
             )}
             <button
-              aria-label={muted ? "Unmute preview" : "Mute preview"}
+              aria-label={muted ? tr("Unmute preview") : tr("Mute preview")}
               onClick={toggleSound}
             >
               {muted ? <VolumeX /> : <Volume2 />}
@@ -468,7 +469,7 @@ export function FeedPlayback({
                 />
               </span>
               <input
-                aria-label="Seek preview"
+                aria-label={tr("Seek preview")}
                 aria-valuetext={clock(time)}
                 type="range"
                 min={0}

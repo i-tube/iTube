@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { SaveReading } from "./Reading";
 import { Passage } from "./Sections";
 import {
@@ -130,10 +131,10 @@ export function useCaptions(
   ];
   const controls = (
     <details className="captionOptions">
-      <summary>Caption preferences</summary>
+      <summary>{tr("Caption preferences")}</summary>
       {validChannel(channel) && (
         <label className="row">
-          Remember captions for this channel
+          {tr("Remember captions for this channel")}
           <input
             type="checkbox"
             role="switch"
@@ -149,7 +150,7 @@ export function useCaptions(
         </label>
       )}
       <label className="row">
-        Show captions
+        {tr("Show captions")}
         <input
           type="checkbox"
           role="switch"
@@ -158,12 +159,12 @@ export function useCaptions(
         />
       </label>
       <label className="row">
-        Preferred language
+        {tr("Preferred language")}
         <select
           value={pref.language}
           onChange={(e) => change({ language: e.target.value })}
         >
-          <option value="">Automatic</option>
+          <option value="">{tr("Automatic")}</option>
           {languages.map((lang) => (
             <option key={lang} value={lang}>
               {lang.toUpperCase()}
@@ -172,12 +173,12 @@ export function useCaptions(
         </select>
       </label>
       <label className="row">
-        Second caption language
+        {tr("Second caption language")}
         <select
           value={pref.second || ""}
           onChange={(e) => change({ second: e.target.value, visible: true })}
         >
-          <option value="">Off</option>
+          <option value="">{tr("Off")}</option>
           {languages
             .filter((lang) => lang !== cc?.language)
             .map((lang) => (
@@ -188,44 +189,46 @@ export function useCaptions(
         </select>
       </label>
       <label className="row">
-        Text size
+        {tr("Text size")}
         <select
           value={pref.size}
           onChange={(e) => change({ size: e.target.value })}
         >
-          <option value="">Automatic</option>
-          <option value="14px">Small</option>
-          <option value="18px">Medium</option>
-          <option value="24px">Large</option>
+          <option value="">{tr("Automatic")}</option>
+          <option value="14px">{tr("Small")}</option>
+          <option value="18px">{tr("Medium")}</option>
+          <option value="24px">{tr("Large")}</option>
         </select>
       </label>
       <label className="row">
-        Background
+        {tr("Background")}
         <select
           value={pref.background}
           onChange={(e) => change({ background: e.target.value })}
         >
-          <option value="">Automatic</option>
-          <option value="#000">Black</option>
-          <option value="#0009">Translucent</option>
-          <option value="transparent">None</option>
+          <option value="">{tr("Automatic")}</option>
+          <option value="#000">{tr("Black")}</option>
+          <option value="#0009">{tr("Translucent")}</option>
+          <option value="transparent">{tr("None")}</option>
         </select>
       </label>
       <label className="row">
-        Caption position
+        {tr("Caption position")}
         <select
           value={pref.position || ""}
           onChange={(e) =>
             change({ position: e.target.value as Preferences["position"] })
           }
         >
-          <option value="">Automatic</option>
-          <option value="raised">Above controls</option>
-          <option value="top">Top</option>
+          <option value="">{tr("Automatic")}</option>
+          <option value="raised">{tr("Above controls")}</option>
+          <option value="top">{tr("Top")}</option>
         </select>
       </label>
       <small>
-        Available tracks and styling depend on the stream and system player.
+        {tr(
+          "Available tracks and styling depend on the stream and system player.",
+        )}
       </small>
     </details>
   );
@@ -474,18 +477,20 @@ export function Transcript({
               search("");
             }}
           >
-            Follow playback
+            {tr("Follow playback")}
           </button>
           <button disabled={!activeLine} onClick={() => edit(activeLine)}>
-            Save current line
+            {tr("Save current line")}
           </button>
         </div>
       )}
-      {excerpt && <button onClick={() => edit(undefined)}>Cancel</button>}
+      {excerpt && (
+        <button onClick={() => edit(undefined)}>{tr("Cancel")}</button>
+      )}
 
       {!!choices.length && (
         <label className="row">
-          Transcript language
+          {tr("Transcript language")}
           <select
             value={translation}
             onChange={(e) => {
@@ -493,7 +498,7 @@ export function Transcript({
               translate(e.target.value);
             }}
           >
-            <option value="">Default</option>
+            <option value="">{tr("Default")}</option>
             {choices.map((c) => (
               <option key={c.token} value={c.token}>
                 {c.name}
@@ -505,8 +510,8 @@ export function Transcript({
       {translation && !translated.length && (
         <small role="status">
           {unavailable
-            ? "Translation unavailable. Showing default."
-            : "Loading translation…"}
+            ? tr("Translation unavailable. Showing default.")
+            : tr("Loading translation…")}
         </small>
       )}
       {source.length > 0 && (
@@ -525,19 +530,19 @@ export function Transcript({
       )}
       <div className="transcript list">
         <input
-          aria-label="Search transcript"
+          aria-label={tr("Search transcript")}
           type="search"
-          placeholder="Search transcript"
+          placeholder={tr("Search transcript")}
           value={query}
           onChange={(e) => search(e.target.value)}
         />
         {!hits.length && (
           <p role="status">
             {source.length
-              ? "No matching lines"
+              ? tr("No matching lines")
               : busy
-                ? "Loading transcript…"
-                : "No readable transcript available for this video."}
+                ? tr("Loading transcript…")
+                : tr("No readable transcript available for this video.")}
           </p>
         )}
         <div

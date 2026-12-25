@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useEffect, useState, type RefObject } from "react";
 import { browse, type Video, field, type Client } from "./browser";
 import { calendar } from "./calendar";
@@ -44,7 +45,7 @@ export function LiveTimeline({
       {end > start + 5 && (
         <>
           <details className="dvrOffsets">
-            <summary aria-label="Behind live edge">
+            <summary aria-label={tr("Behind live edge")}>
               −{clock(Math.max(0, end - (drag ?? now)))}
             </summary>
             <div>
@@ -62,7 +63,7 @@ export function LiveTimeline({
             </div>
           </details>
           <input
-            aria-label="Live DVR"
+            aria-label={tr("Live DVR")}
             type="range"
             min={start}
             max={end}
@@ -78,7 +79,7 @@ export function LiveTimeline({
         </>
       )}
       <button disabled={!end || end - now < 3} onClick={() => jump(Infinity)}>
-        {end - now >= 3 ? "Go live" : "● LIVE"}
+        {end - now >= 3 ? tr("Go live") : tr("● LIVE")}
       </button>
     </div>
   );
@@ -179,20 +180,20 @@ export function LiveChat({ id, user }: { id: string; user: Client }) {
   return (
     <>
       <button className="chatButton" onClick={() => toggle(true)}>
-        Live chat
+        {tr("Live chat")}
       </button>
       {open && (
-        <Sheet title="Live chat" close={() => toggle(false)}>
+        <Sheet title={tr("Live chat")} close={() => toggle(false)}>
           <div className="list">
             <a
               href={"https://www.youtube.com/watch?v=" + id}
               target="_blank"
               rel="noreferrer"
             >
-              Join chat on YouTube ↗
+              {tr("Join chat on YouTube ↗")}
             </a>
-            <small>Read only · Latest first</small>
-            {status && <p>{status}</p>}
+            <small>{tr("Read only · Latest first")}</small>
+            {status && <p>{tr(status)}</p>}
             {lines.map((l, i) => (
               <div key={i} dir="auto">
                 {l}
@@ -254,7 +255,10 @@ export function LiveGuide({
   );
   return (
     <section className="lab">
-      <h2>Live now · {list.filter((v) => v.live).length}</h2>
+      <h2>
+        {tr("Live now · ")}
+        {list.filter((v) => v.live).length}
+      </h2>
       <small>
         {loading ||
           list.filter((v) => v.live && followed.has(v.channel)).length +
@@ -262,10 +266,11 @@ export function LiveGuide({
       </small>
       {!!upcoming.length && (
         <>
-          <h3>Starting soon</h3>
+          <h3>{tr("Starting soon")}</h3>
           {upcoming.map((v) => (
             <button key={v.id} onClick={() => calendar(v)}>
-              {v.title} · {clock((v.upcoming! - now) / 1000)} · Add to calendar
+              {v.title} · {clock((v.upcoming! - now) / 1000)}
+              {tr(" · Add to calendar")}
             </button>
           ))}
         </>
@@ -363,7 +368,7 @@ export function ReplayChat({
       } catch {
         if (alive) {
           cursor = "";
-          tell("Replay unavailable here.");
+          tell(tr("Replay unavailable here."));
         }
       } finally {
         pending = false;
@@ -381,10 +386,10 @@ export function ReplayChat({
   return (
     <>
       <button className="chatButton" onClick={() => toggle(true)}>
-        Chat replay
+        {tr("Chat replay")}
       </button>
       {open && (
-        <Sheet title="Chat replay" close={() => toggle(false)}>
+        <Sheet title={tr("Chat replay")} close={() => toggle(false)}>
           <div className="list">
             {status || (!lines.length && "No messages at this point.")}
             {lines.map((l, i) => (

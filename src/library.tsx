@@ -1,3 +1,5 @@
+import { tr } from "./locale";
+import { localStats } from "./locale";
 import { signal } from "./DiscoveryLab";
 import { ChevronLeft } from "lucide-react";
 import { isGuest } from "./guest";
@@ -102,6 +104,7 @@ export const Context = createContext<{
   play: (v: Video, list?: Page, previewTime?: number) => void;
   menu: (v: Video) => void;
   channel: (v: Video) => void;
+  batch: (action: "save" | "queue" | "remove", rows: Video[]) => void;
   saved: Video[];
   save: (v: Video) => void;
   share: (v: Video, time?: number) => void;
@@ -186,7 +189,7 @@ export function Card({
       notify(liked ? "Like removed" : "Liked on YouTube");
     } catch {
       reportError("action");
-      notify("Couldn’t update your rating.");
+      notify(tr("Couldn’t update your rating."));
     }
   }
   const pct = progress(v);
@@ -253,10 +256,10 @@ export function Card({
           data-preview={!scheduled && !v.short && !v.live ? v.id : undefined}
         >
           <Thumbnail id={v.id} short={v.short} alternative={alt.image} />
-          {v.short && <b className="shortTag">Shorts</b>}
+          {v.short && <b className="shortTag">{tr("Shorts")}</b>}
           {(v.live || v.duration) && (
             <b className={v.live ? "live" : ""}>
-              {v.live ? "LIVE" : v.duration}
+              {v.live ? tr("LIVE") : v.duration}
             </b>
           )}
           {pct > 0 && <i style={{ width: pct + "%" }} />}
@@ -267,7 +270,7 @@ export function Card({
       </button>
       {reason && (
         <details className="why">
-          <summary>Why this video?</summary>
+          <summary>{tr("Why this video?")}</summary>
           {reason}
           <div className="labRow">
             {(["More like this", "Less like this"] as const).map((label, i) => (
@@ -281,7 +284,7 @@ export function Card({
                   );
                 }}
               >
-                {label}
+                {tr(label)}
               </button>
             ))}
           </div>
@@ -289,7 +292,8 @@ export function Card({
       )}
       {scheduled && (
         <button className="calendar" onClick={() => calendar(v)}>
-          Add reminder · {new Date(v.upcoming!).toLocaleString()}
+          {tr("Add reminder · ")}
+          {new Date(v.upcoming!).toLocaleString(document.documentElement.lang)}
         </button>
       )}
       {preview && (
@@ -309,14 +313,14 @@ export function Card({
           <Avatar name={v.by} url={v.avatar || logo} />
           <span className="byline">
             <span>{v.by}</span>
-            <span>{v.stats}</span>
+            <span>{localStats(v.stats)}</span>
           </span>
         </button>
         {!compact && (
           <>
             {!isGuest(user) && (
               <button
-                aria-label="Like video"
+                aria-label={tr("Like video")}
                 aria-pressed={rating === undefined ? undefined : liked}
                 disabled={busy}
                 onClick={rate}
@@ -324,18 +328,21 @@ export function Card({
                 <ThumbsUp />
               </button>
             )}
-            <button aria-label="Open comments" onClick={() => discuss(true)}>
+            <button
+              aria-label={tr("Open comments")}
+              onClick={() => discuss(true)}
+            >
               <MessageSquareText />
             </button>
             <button
-              aria-label={marked ? "Manage saved video" : "Save video"}
+              aria-label={marked ? tr("Manage saved video") : tr("Save video")}
               onClick={() => save(v)}
             >
               {marked ? <BookmarkCheck /> : <Bookmark />}
             </button>
           </>
         )}
-        <button aria-label="Video options" onClick={() => menu(v)}>
+        <button aria-label={tr("Video options")} onClick={() => menu(v)}>
           <Ellipsis />
         </button>
       </div>
@@ -403,7 +410,7 @@ export function Sheet({
   }, []);
   return (
     <dialog
-      aria-label={title}
+      aria-label={tr(title)}
       ref={ref}
       onCancel={close}
       onClick={(e) => {
@@ -413,14 +420,14 @@ export function Sheet({
       <div className="sheet">
         <header>
           {back && (
-            <button aria-label="Back to settings" onClick={back}>
+            <button aria-label={tr("Back to settings")} onClick={back}>
               <ChevronLeft />
             </button>
           )}
           <strong tabIndex={-1} autoFocus>
-            {title}
+            {tr(title)}
           </strong>
-          <button aria-label="Close" onClick={close}>
+          <button aria-label={tr("Close")} onClick={close}>
             <X />
           </button>
         </header>
@@ -435,43 +442,47 @@ export function SkipPreferences() {
   return (
     <>
       <label className="row">
-        SponsorBlock
+        {tr("SponsorBlock")}
         <select
-          aria-label="SponsorBlock"
+          aria-label={tr("SponsorBlock")}
           value={mode}
           onChange={(e) => setMode(e.target.value as SkipMode)}
         >
-          <option value="Auto">Custom</option>
-          <option value="Ask">Ask for all</option>
-          <option value="Off">Off</option>
+          <option value="Auto">{tr("Custom")}</option>
+          <option value="Ask">{tr("Ask for all")}</option>
+          <option value="Off">{tr("Off")}</option>
         </select>
       </label>
       {mode !== "Off" && (
         <details className="rules">
-          <summary>Categories &amp; highlights</summary>
+          <summary>{tr("Categories & highlights")}</summary>
           {mode === "Ask" && (
             <small>
-              Ask for all overrides automatic skips. Off categories stay off.
+              {tr(
+                "Ask for all overrides automatic skips. Off categories stay off.",
+              )}
             </small>
           )}
           {(Object.keys(categories) as Category[]).map((k) => (
             <label key={k} className="row">
               <span>
                 <i style={{ background: categories[k][1] }} />
-                {categories[k][0]}
+                {tr(categories[k][0])}
               </span>
               <select
                 value={rules[k]}
                 onChange={(e) => setRules({ ...rules, [k]: e.target.value })}
               >
                 {["Auto", "Ask", "Off"].map((m) => (
-                  <option key={m}>{m}</option>
+                  <option key={m} value={m}>
+                    {tr(m)}
+                  </option>
                 ))}
               </select>
             </label>
           ))}
           <label className="row">
-            Jump to highlight
+            {tr("Jump to highlight")}
             <input
               type="checkbox"
               role="switch"

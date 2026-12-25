@@ -236,6 +236,7 @@ export function restoreStrips(route: Route) {
 }
 export function clearPreviews() {
   previews.clear();
+  clearReels();
   origin = undefined;
 }
 function backPreview(route: Route, parent: HTMLElement = document.body) {
@@ -481,10 +482,35 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
 
 // Finish the drag over the new player. There is only ever one playing video.
 // A low-resolution copy of the outgoing frame fills the trailing edge.
+const frames = new Map<string, { time: number; frame?: HTMLCanvasElement }>();
+export function clearReels() {
+  frames.clear();
+}
+export function keepReel(id: string, video: HTMLVideoElement) {
+  if (
+    !video.currentTime ||
+    video.ended ||
+    video.duration - video.currentTime < 0.75
+  ) {
+    frames.delete(id);
+    return;
+  }
+  frames.delete(id);
+  if (frames.size >= 3) frames.delete(frames.keys().next().value!);
+  frames.set(id, { time: video.currentTime, frame: captureFrame(video, 360) });
+}
+export function reelTime(id: string) {
+  return frames.get(id)?.time;
+}
 export function revealShort(preview: HTMLElement) {
   if (!preview.style.backgroundImage)
     preview.style.backgroundImage = 'url("' + preview.dataset.poster + '")';
   if (preview.firstChild) return;
+  const saved = frames.get(preview.dataset.clip!)?.frame;
+  if (saved) {
+    preview.append(saved);
+    return;
+  }
   const video = readyShort(preview.dataset.clip!);
   const frame = video && captureFrame(video, 480);
   if (frame) preview.append(frame);

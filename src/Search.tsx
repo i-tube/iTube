@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useEffect, useRef, useState } from "react";
 import { read, Thumbnail } from "./library";
 import { History, ArrowUpLeft, ChevronLeft, Search } from "lucide-react";
@@ -136,14 +137,18 @@ export function SearchBox({
         choose(suggestions[active] || ref.current!.value);
       }}
     >
-      <button type="button" aria-label="Back" onClick={() => history.back()}>
+      <button
+        type="button"
+        aria-label={tr("Back")}
+        onClick={() => history.back()}
+      >
         <ChevronLeft />
       </button>
       <input
         name="q"
         ref={ref}
-        aria-label="Search YouTube"
-        placeholder="Search YouTube"
+        aria-label={tr("Search YouTube")}
+        placeholder={tr("Search YouTube")}
         type="search"
         enterKeyHint="search"
         autoComplete="off"
@@ -177,7 +182,7 @@ export function SearchBox({
           }
         }}
       />
-      <button aria-label="Submit search">
+      <button aria-label={tr("Submit search")}>
         <Search />
       </button>
       {shared && (
@@ -185,13 +190,20 @@ export function SearchBox({
           <div>
             <button type="submit">
               <Thumbnail id={shared.id} short={shared.short} />
-              <strong>Open {shared.short ? "Short" : "video"} in iTube</strong>
+              <strong>
+                {tr("Open ")}
+                {shared.short ? tr("Short") : tr("video")}
+                {tr(" in iTube")}
+              </strong>
             </button>
           </div>
         </div>
       )}
       {!shared && !!query.trim() && !!suggestions.length && (
-        <div className="recent suggestions" aria-label="Search suggestions">
+        <div
+          className="recent suggestions"
+          aria-label={tr("Search suggestions")}
+        >
           {suggestions.map((s, i) => (
             <div key={s} className={i === active ? "selected" : ""}>
               <button type="button" onClick={() => choose(s)}>

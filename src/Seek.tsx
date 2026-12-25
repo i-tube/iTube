@@ -1,3 +1,4 @@
+import { tr } from "./locale";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { categories, type Marks } from "./sponsor";
 import { clock, type Chapter } from "./chapters";
@@ -69,7 +70,8 @@ export function SeekZones({
         >
           {flash * side > 0 && (
             <b>
-              {side > 0 ? "⏩" : "⏪"} {Math.abs(flash)}s
+              {side > 0 ? "⏩" : "⏪"} {Math.abs(flash)}
+              {tr("s")}
             </b>
           )}
         </button>
@@ -336,23 +338,25 @@ export function Timeline({
           ) : (
             board && <Frame board={board} time={display} length={length} />
           )}
-          {!preview.fine && board && <small>Pull up for precise seeking</small>}
+          {!preview.fine && board && (
+            <small>{tr("Pull up for precise seeking")}</small>
+          )}
           <strong>
             {clock(display)}
             {preview.fine && "." + (Math.round(display * 10) % 10)}
             {preview.precise
-              ? " · Extra fine"
+              ? tr(" · Extra fine")
               : preview.fine
-                ? " · Fine"
+                ? tr(" · Fine")
                 : current && current.time > 0 && current.time === display
-                  ? " · Chapter"
+                  ? tr(" · Chapter")
                   : ""}
           </strong>
           {preview.fine && (
             <small>
               {preview.precise
-                ? "Slide for tenths of a second"
-                : "Pull higher for extra precision"}
+                ? tr("Slide for tenths of a second")
+                : tr("Pull higher for extra precision")}
             </small>
           )}
           {current && (
@@ -396,7 +400,7 @@ export function Timeline({
           )}
         </div>
         <input
-          aria-label="Seek"
+          aria-label={tr("Seek")}
           type="range"
           min={0}
           step={0.1}
@@ -460,7 +464,7 @@ export function Timeline({
       <div className="timing">
         <button
           className="timeDisplay"
-          aria-label="Toggle remaining time"
+          aria-label={tr("Toggle remaining time")}
           aria-pressed={left}
           onClick={() => toggleLeft(!left)}
         >
@@ -469,7 +473,7 @@ export function Timeline({
             : clock(position) + " / " + clock(length)}
         </button>
         {!!chapters.length && (
-          <button aria-label="Chapters" onClick={open}>
+          <button aria-label={tr("Chapters")} onClick={open}>
             {current?.title || "Chapters"} ›
           </button>
         )}
@@ -482,7 +486,8 @@ export function Timeline({
                 media.current!.currentTime = highlight;
               }}
             >
-              Highlight {clock(highlight)}
+              {tr("Highlight ")}
+              {clock(highlight)}
             </button>
           )}
       </div>

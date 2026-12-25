@@ -1,3 +1,5 @@
+import { tr } from "./locale";
+import { syncProfile } from "./sync";
 import { Vault } from "./Vault";
 import { useRef, useState } from "react";
 import { z } from "zod";
@@ -17,6 +19,8 @@ const video = z.object({
   duration: text.default(""),
   channel: text.default(""),
   progress: n.default(0),
+  queueStart: n.optional(),
+  sectionEnd: n.optional(),
   short: flag.optional(),
   live: flag.optional(),
   upcoming: n.optional(),
@@ -51,12 +55,16 @@ const settings = z
         exclude: text,
         min: n,
         max: n,
+        kind: z.enum(["Any", "Videos", "Shorts", "Continue"]).optional(),
         unplayed: flag,
       }),
     ),
     localRank: flag,
     discoveryBalance: n.max(100),
     listenChannels: z.array(channel),
+    pauseRewind: z.literal([0, 5, 10, 15, 30]),
+    freshPull: flag,
+    smartAll: flag,
     podcastRewind: z.literal([0, 5, 10, 15, 30]),
     forwardStep: z.literal([0, 5, 10, 15, 30, 60]),
     frameControls: flag,
@@ -122,6 +130,7 @@ const settings = z
     "quality:Default": quality,
     appearance: z.object({
       theme: z.enum(["light dark", "dark", "light"]),
+      pauseShort: flag.optional(),
       compact: flag,
       historyFirst: flag,
       solid: flag.optional(),
@@ -225,18 +234,22 @@ export default function Backup() {
       if (seq === request.current) set(data);
     } catch {
       if (seq === request.current)
-        fail("Choose a valid iTube backup up to 5 MB. No changes made.");
+        fail(tr("Choose a valid iTube backup up to 5 MB. No changes made."));
     }
   }
   return (
     <>
-      <h3>Local backup</h3>
-      <Vault snapshot={snapshot} receive={select} />
+      <h3>{tr("Local backup")}</h3>
+      <Vault
+        sync={syncProfile(settings, video)}
+        snapshot={snapshot}
+        receive={select}
+      />
       <section>
         <p>
-          Save this profile’s preferences, bookmarks, moments, filters and
-          viewing totals. The file is unencrypted. Sign-in, watch history and
-          diagnostic permissions stay out.
+          {tr(
+            "Save this profile’s preferences, bookmarks, moments, filters and viewing totals. The file is unencrypted. Sign-in, watch history and diagnostic permissions stay out.",
+          )}
         </p>
         <button
           onClick={() => {
@@ -245,15 +258,17 @@ export default function Backup() {
               fail("");
             } catch {
               fail(
-                "Nothing to export or incompatible data. Check this profile’s saved items and size.",
+                tr(
+                  "Nothing to export or incompatible data. Check this profile’s saved items and size.",
+                ),
               );
             }
           }}
         >
-          Export backup
+          {tr("Export backup")}
         </button>
         <label className="row">
-          Restore backup
+          {tr("Restore backup")}
           <input
             type="file"
             accept=".json,application/json"
@@ -267,11 +282,11 @@ export default function Backup() {
         {pending && (
           <>
             <p>
-              Replace the included groups in this profile and reload?{" "}
-              {pending.saved?.length ?? 0} bookmarks ·{" "}
-              {pending.moments?.length ?? 0} moments ·{" "}
-              {Object.keys(pending).length} groups. Export your current data
-              first.
+              {tr("Replace the included groups in this profile and reload?")}{" "}
+              {pending.saved?.length ?? 0}
+              {tr(" bookmarks ·")} {pending.moments?.length ?? 0}
+              {tr(" moments ·")} {Object.keys(pending).length}
+              {tr(" groups. Export your current data first.")}
             </p>
             <button
               onClick={() => {
@@ -279,16 +294,18 @@ export default function Backup() {
                   if (owner !== profilePrefix()) throw Error();
                   apply(pending);
                 } catch {
-                  fail("Restore failed. Check available storage.");
+                  fail(tr("Restore failed. Check available storage."));
                 }
               }}
             >
-              Replace and reload
+              {tr("Replace and reload")}
             </button>
-            <button onClick={() => set(undefined)}>Cancel restore</button>
+            <button onClick={() => set(undefined)}>
+              {tr("Cancel restore")}
+            </button>
           </>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{tr(error)}</p>}
       </section>
     </>
   );
