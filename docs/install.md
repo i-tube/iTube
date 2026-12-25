@@ -9,7 +9,7 @@ iTube serves a web app and its relay from one container. It needs no database, p
 ```sh
 docker run -d --name itube --restart unless-stopped \
   --read-only --cap-drop ALL \
-  -p 127.0.0.1:8080:8080 ghcr.io/i-tube/itube:1.34.0
+  -p 127.0.0.1:8080:8080 ghcr.io/i-tube/itube:1.34.1
 curl -I http://127.0.0.1:8080/
 ```
 
@@ -53,7 +53,7 @@ Use Helm 3.8 or newer and a configured Kubernetes context. The default Service i
 
 ```sh
 helm upgrade --install itube oci://ghcr.io/i-tube/charts/itube \
-  --version 1.34.0 --namespace itube --create-namespace --wait
+  --version 1.34.1 --namespace itube --create-namespace --wait
 kubectl -n itube port-forward service/itube 8080:8080
 ```
 
@@ -77,11 +77,11 @@ Each [release](https://github.com/i-tube/iTube/releases) includes a multi-platfo
 
 ```sh
 sha256sum -c SHA256SUMS
-skopeo copy oci-archive:itube-1.34.0.oci.tar:1.34.0 docker-daemon:itube:1.34.0
-docker run --rm -p 127.0.0.1:8080:8080 itube:1.34.0
+skopeo copy oci-archive:itube-1.34.1.oci.tar:1.34.1 docker-daemon:itube:1.34.1
+docker run --rm -p 127.0.0.1:8080:8080 itube:1.34.1
 ```
 
-To use a local chart and a registry you control, copy the image with `skopeo copy --all oci-archive:itube-1.34.0.oci.tar:1.34.0 docker://registry.example.org/itube:1.34.0`. Then run `helm upgrade --install itube ./itube-1.34.0.tgz --set image.repository=registry.example.org/itube`.
+To use a local chart and a registry you control, copy the image with `skopeo copy --all oci-archive:itube-1.34.1.oci.tar:1.34.1 docker://registry.example.org/itube:1.34.1`. Then run `helm upgrade --install itube ./itube-1.34.1.tgz --set image.repository=registry.example.org/itube`.
 
 ## HTTPS and iPhone
 
