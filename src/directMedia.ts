@@ -7,6 +7,7 @@ type Format = {
   has_audio: boolean;
   has_video: boolean;
   bitrate: number;
+  content_length?: number;
   width?: number;
   height?: number;
   fps?: number;
@@ -104,6 +105,7 @@ export function selectFile(
     .map((f) => ({
       height: Math.min(f.height!, f.width!),
       fps: f.fps,
+      bytes: f.content_length,
       url: f.url!,
       combined: f.has_audio,
       format:

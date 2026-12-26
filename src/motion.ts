@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { cache, keyFor, previousRoute, type Route } from "./navigation";
-import { installedFeed } from "./feedScroll";
+import { feedY, feedScroller, installedFeed } from "./feedScroll";
 import { readyShort } from "./handoff";
 import { thumbnails } from "./thumbnails";
 
@@ -76,7 +76,12 @@ function fly(
     ],
     { duration: 285, easing: "cubic-bezier(.24,.78,.28,1)" },
   );
-  animation.onfinish = animation.oncancel = () => el.remove();
+  const interrupt = () => animation.cancel();
+  document.addEventListener("pointerdown", interrupt, true);
+  animation.onfinish = animation.oncancel = () => {
+    document.removeEventListener("pointerdown", interrupt, true);
+    el.remove();
+  };
 }
 let origin:
   | {
@@ -185,6 +190,8 @@ export function returnToCard(id: string) {
 const strips =
   "main .chips,main .mixStrip,main .liveStrip,main .shortRow,main .historyStrip,main .postGallery";
 type Preview = {
+  y: number;
+  anchor?: { id: string; top: number };
   offsets: { name: string; left: number }[];
   width: number;
   tiles: {
@@ -200,6 +207,8 @@ const previews = new Map<string, Preview>();
 export function captureFeed(route: Route) {
   if (!document.querySelector("main")) return;
   const tiles = [];
+  let anchor: Preview["anchor"];
+  let nearest = Infinity;
   for (const el of document.querySelectorAll<HTMLElement>(
     "main .card,main .clipOpen,main .historyStrip button",
   )) {
@@ -207,6 +216,14 @@ export function captureFeed(route: Route) {
     const box = thumb.getBoundingClientRect();
     if (box.top > innerHeight) break;
     if (box.bottom < -90 || box.right <= 0 || box.left >= innerWidth) continue;
+    const id =
+      el.dataset.prepare ||
+      el.closest<HTMLElement>("[data-short-id]")?.dataset.shortId;
+    const distance = Math.abs((box.bottom + box.top - innerHeight) / 2);
+    if (id && distance < nearest && box.bottom > 0 && box.top < innerHeight) {
+      anchor = { id, top: box.top };
+      nearest = distance;
+    }
     const img = thumb.querySelector("img");
     tiles.push({
       box,
@@ -224,7 +241,63 @@ export function captureFeed(route: Route) {
     document.querySelectorAll<HTMLElement>(strips),
     (el) => ({ name: el.className, left: el.scrollLeft }),
   );
-  previews.set(keyFor(route), { width: innerWidth, tiles, offsets });
+  previews.set(keyFor(route), {
+    anchor,
+    y: feedY(),
+    width: innerWidth,
+    tiles,
+    offsets,
+  });
+}
+// Only correct the saved visit, never a new visit or a user's own scroll.
+export function restoreAnchor(key: string, y: number) {
+  const view = previews.get(key);
+  if (!view?.anchor || y < 40 || Math.abs(y - view.y) > 2) return;
+  const { id, top } = view.anchor;
+  const selector =
+    'main [data-prepare="' +
+    CSS.escape(id) +
+    '"] .thumb,main [data-short-id="' +
+    CSS.escape(id) +
+    '"] .clipOpen';
+  const scroller = feedScroller();
+  function align() {
+    const el = document.querySelector(selector);
+    if (!el) return;
+    const delta = el.getBoundingClientRect().top - top;
+    if (Math.abs(delta) > 1) scroller.scrollTo(0, feedY() + delta);
+  }
+  align();
+  // A history traversal may apply a viewport correction after layout.
+  let frame = requestAnimationFrame(() => {
+    align();
+    frame = requestAnimationFrame(align);
+  });
+  const observer = new ResizeObserver(align);
+  const main = document.querySelector("main");
+  if (main) observer.observe(main);
+  const controller = new AbortController();
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    observer.disconnect();
+    controller.abort();
+  };
+  const timer = setTimeout(stop, 900);
+  for (const event of [
+    "pointerdown",
+    "touchstart",
+    "wheel",
+    "keydown",
+    "resize",
+    "pagehide",
+  ])
+    window.addEventListener(event, stop, {
+      capture: true,
+      passive: true,
+      signal: controller.signal,
+    });
+  return stop;
 }
 export function restoreStrips(route: Route) {
   const view = previews.get(keyFor(route));
@@ -357,6 +430,8 @@ export function useEdgeBack(full: boolean, route: Route, short: boolean) {
       page!.style.removeProperty("translate");
       settling = false;
     }
+    const turn = matchMedia("(orientation: landscape)");
+    turn.addEventListener("change", reset, { signal });
     function finish(cancel: boolean) {
       if (!start) return;
       document.removeEventListener("touchmove", move);

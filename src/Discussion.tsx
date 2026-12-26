@@ -1,4 +1,4 @@
-import { tr } from "./locale";
+import { tr, german } from "./locale";
 import { localStats } from "./locale";
 import { Frame } from "./Seek";
 import { isGuest } from "./guest";
@@ -106,7 +106,7 @@ export function Body({
 }
 // Short-lived in-memory views keep YouTube continuation handles out of storage.
 type ThreadMemory = {
-  top: number;
+  positions: Map<number, number>;
   sort: number;
   until: number;
   threads: Map<string, { rows: Row[]; next: string; preview: boolean }>;
@@ -120,7 +120,7 @@ function view(user: Client, id: string) {
   for (const [key, value] of views)
     if (value.until < Date.now()) views.delete(key);
   const state: ThreadMemory = views.get(id) ?? {
-    top: 0,
+    positions: new Map(),
     sort: 0,
     until: Date.now() + 300000,
     threads: new Map(),
@@ -145,6 +145,44 @@ function Comment({
   const [expanded, toggle] = useState(!!props.memory?.expanded.has(row.id));
   const [full, read] = useState(!!props.memory?.full.has(row.id));
   const [menu, open] = useState(false);
+  const [translated, setTranslation] = useState("");
+  const [translating, setTranslating] = useState(false);
+  const [translationError, setTranslationError] = useState(false);
+  const [original, showOriginal] = useState(true);
+  const hold = useRef<{ x: number; y: number; timer: number } | undefined>(
+    undefined,
+  );
+  function release() {
+    clearTimeout(hold.current?.timer);
+    hold.current = undefined;
+  }
+  useEffect(() => release, []);
+  async function translate() {
+    open(false);
+    if (translated) {
+      showOriginal(!original);
+      return;
+    }
+    if (translating) return;
+    setTranslating(true);
+    setTranslationError(false);
+    try {
+      const result = await props.user.interact.translate(
+        row.body,
+        german ? "de" : "en",
+        { video_id: props.id, comment_id: row.id },
+      );
+      const text = result.translated_content;
+      if (!result.success || typeof text !== "string" || !text.trim())
+        throw Error();
+      setTranslation(text);
+      showOriginal(false);
+    } catch {
+      setTranslationError(true);
+    } finally {
+      setTranslating(false);
+    }
+  }
   const url =
     "https://www.youtube.com/watch?v=" +
     props.id +
@@ -183,13 +221,30 @@ function Comment({
                 try {
                   await navigator.clipboard.writeText(url);
                 } catch {
-                  window.prompt("Copy link", url);
+                  window.prompt(tr("Copy link"), url);
                 }
                 open(false);
               }}
             >
               {tr("Copy link")}
             </button>
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(row.body);
+                } catch {
+                  window.prompt(tr("Copy text"), row.body);
+                }
+                open(false);
+              }}
+            >
+              {tr("Copy text")}
+            </button>
+            {!isGuest(props.user) && (
+              <button disabled={translating} onClick={translate}>
+                {original ? tr("Translate with YouTube") : tr("Show original")}
+              </button>
+            )}
             <a href={url} target="_blank" rel="noreferrer">
               {tr("View on YouTube")}
             </a>
@@ -204,9 +259,9 @@ function Comment({
         <small>
           <span className={row.creator ? "creator" : undefined}>
             {row.author}
-            {row.creator && " · Creator"}
+            {row.creator && tr(" · Creator")}
           </span>{" "}
-          · {localStats(row.age)}{" "}
+          {row.age && <>· {localStats(row.age)}</>}{" "}
           {row.heart && (
             <span
               className="creatorHeart"
@@ -216,15 +271,62 @@ function Comment({
             </span>
           )}
         </small>
-        <Body
-          body={
-            full || row.body.length <= 300
-              ? row.body
-              : row.body.slice(0, 280) + "…"
-          }
-          media={props.media}
-        />
-        {row.body.length > 300 && (
+        <div
+          className="commentText"
+          onPointerDown={(e) => {
+            release();
+            if (
+              e.button !== 0 ||
+              !e.isPrimary ||
+              (e.target as Element).closest("a,button")
+            )
+              return;
+            hold.current = {
+              x: e.clientX,
+              y: e.clientY,
+              timer: window.setTimeout(() => {
+                release();
+                open(true);
+              }, 480),
+            };
+          }}
+          onPointerMove={(e) => {
+            const h = hold.current;
+            if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 9)
+              release();
+          }}
+          onPointerCancel={release}
+          onPointerLeave={release}
+          onPointerUp={release}
+          onContextMenu={(e) => {
+            if (!(e.target as Element).closest("a,button")) {
+              e.preventDefault();
+              release();
+              open(true);
+            }
+          }}
+        >
+          <Body
+            body={
+              !original
+                ? translated
+                : full || row.body.length <= 300
+                  ? row.body
+                  : row.body.slice(0, 280) + "…"
+            }
+            media={props.media}
+          />
+        </div>
+        {translating && <small role="status">{tr("Translating…")}</small>}
+        {translationError && (
+          <small role="status">{tr("Translation unavailable")}</small>
+        )}
+        {translated && (
+          <button className="readMore" onClick={() => showOriginal(!original)}>
+            {original ? tr("Show translation") : tr("Show original")}
+          </button>
+        )}
+        {original && row.body.length > 300 && (
           <button
             className="readMore"
             onClick={() => {
@@ -270,7 +372,8 @@ function Comment({
           >
             {expanded
               ? tr("Hide replies")
-              : row.replyCount + (row.replyCount === 1 ? " reply" : " replies")}
+              : row.replyCount +
+                (row.replyCount === 1 ? tr(" reply") : tr(" replies"))}
             <ChevronDown size={16} />
           </button>
         )}
@@ -287,7 +390,7 @@ function Thread({
   parent?: string;
   props: Props;
 }) {
-  const key = parent || "root";
+  const key = (props.memory?.sort ?? 0) + ":" + (parent || "root");
   const cached = props.memory?.threads.get(key);
   const [rows, set] = useState<Row[]>(cached?.rows || []);
   const [preview, limit] = useState(cached?.preview ?? !!parent);
@@ -613,8 +716,9 @@ export function Discussion({
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = list.current;
-    if (!ready || !el || !data || !memory.top) return;
-    el.scrollTop = memory.top;
+    const top = memory.positions.get(sort);
+    if (!ready || !el || !data || !top) return;
+    el.scrollTop = top;
     previousScroll.current = el.scrollTop;
   }, [data, sort, memory, ready]);
 
@@ -655,22 +759,47 @@ export function Discussion({
     mounted(true);
     const dock = media?.current?.closest(".dock");
     const attached = dock && !dock.closest(".reel");
-    if (!attached) {
-      el.showModal();
-      return () => el.close();
-    }
-    el.show();
+    if (attached) el.show();
+    else el.showModal();
+    const viewport = window.visualViewport;
     function measure() {
-      const y = dock!.getBoundingClientRect().bottom;
-      el.style.height = Math.max(innerHeight - y, innerHeight * 0.4) + "px";
+      if (attached && dock)
+        el.style.height =
+          Math.max(
+            innerHeight - dock.getBoundingClientRect().bottom,
+            innerHeight * 0.4,
+          ) + "px";
+      const field = el.querySelector<HTMLElement>("textarea:focus,input:focus");
+      if (
+        field &&
+        viewport &&
+        viewport.scale === 1 &&
+        innerHeight - viewport.height > 110
+      ) {
+        el.style.maxHeight = Math.max(120, viewport.height - 12) + "px";
+        el.style.bottom =
+          Math.max(0, innerHeight - viewport.height - viewport.offsetTop) +
+          "px";
+        field.scrollIntoView({ block: "nearest" });
+      } else {
+        el.style.removeProperty("max-height");
+        el.style.removeProperty("bottom");
+      }
     }
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(dock);
+    if (dock) observer.observe(dock);
+    const events = new AbortController();
+    const opts = { signal: events.signal };
+    viewport?.addEventListener("resize", measure, opts);
+    viewport?.addEventListener("scroll", measure, opts);
+    el.addEventListener("focusin", measure, opts);
+    el.addEventListener("focusout", measure, opts);
     window.addEventListener("resize", measure);
     return () => {
       el.close();
       observer.disconnect();
+      events.abort();
       window.removeEventListener("resize", measure);
     };
   }, [media]);
@@ -740,7 +869,7 @@ export function Discussion({
           if (y > 0 && Math.abs(y - previousScroll.current) < 3) return;
           el.classList.toggle("scrollingDown", y > previousScroll.current);
           previousScroll.current = y;
-          if (!search) memory.top = y;
+          if (!search) memory.positions.set(sort, y);
         }}
       >
         {data && data.sorts.length > 1 && (
@@ -752,11 +881,7 @@ export function Discussion({
                 onClick={() => {
                   if (sort !== i) {
                     previousScroll.current = 0;
-                    memory.top = 0;
                     memory.sort = i;
-                    memory.threads.clear();
-                    memory.expanded.clear();
-                    memory.full.clear();
                     collect([]);
                   }
                   select(i);

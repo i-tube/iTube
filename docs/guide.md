@@ -1,5 +1,19 @@
 # Using iTube
 
+## What's new in 1.35
+
+- **Playback.** With feed previews off, iTube can prepare one likely selection after scrolling stops. In addition to stream lookups and native HLS preparation, an eligible direct video file can load early if its declared size is at most 2 MiB. Separate audio starts on selection. This limit applies to the video file, not to HLS or playing previews. **Limit preload data** keeps speculative preparation to lookups on Safari by default. **Battery saver** disables it. Prepared streams still expire.
+- **Navigation.** Going back now restores the visible card when earlier rows change height. Touching the feed stops automatic adjustments. A new touch interrupts the thumbnail animation, and rotating cancels an unfinished back swipe.
+- **Seeking.** The preview shows the target and how far you are moving. Drag up for fine control and farther up for tenths. To cancel, drag down away from the bar or near the top edge of the player until **Release to cancel** appears. Move back to the bar to continue instead. Preview images depend on YouTube storyboards.
+- **Shorts.** Reverse your swipe before lifting your finger to cancel it. A new flick interrupts the previous animation. On suitable connections, fast swipes request the next batch of recommendations earlier. Reverse navigation prioritizes the previous clip.
+- **Discussion.** Hold comment text or use **⋯** to copy text or a link. When signed in, choose **Translate with YouTube** to send that comment and its video and comment IDs to YouTube for translation into the interface language. **Show original** restores the original text. Availability depends on YouTube. Top and Newest retain separate positions and loaded threads for the current discussion. Reply and comment inputs follow changes to the keyboard area.
+- **Discovery.** With **Local recommendations** on, ranked views spread out familiar topics and creators within a page. Videos at least 90% complete move down, including local progress. **Something new** skips opened and partially watched videos. **Look deeper on refresh** can continue past pages of finished videos.
+- **Interface.** Updated German labels and explanations, touch targets, comment actions and the subscription inbox. The screen checks cover phone widths from 320 to 430 CSS pixels.
+
+### Installed iPhone app
+
+[Home Screen apps](https://webkit.org/blog/17333/) run outside a normal browser tab. [WebKit media policies](https://webkit.org/blog/6784/new-video-policies-for-ios/) can still require a tap for audible playback. iTube does not start detached players to force a preload. The app uses [visual viewport measurements](https://developer.mozilla.org/en-US/docs/Web/API/VisualViewport) for the keyboard and handles [browser gesture cancellation](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/touch-action). If iOS takes over a gesture, the preview may close without applying it.
+
 ## What's new in 1.34
 
 - **Home.** Enable **Look deeper on refresh** to check up to four additional pages when a manual refresh keeps returning familiar videos. This uses more data. With **Local recommendations** enabled, you can also hide repeatedly ignored videos on **All**. Turn off **Mobile Home layout** to keep YouTube’s order.

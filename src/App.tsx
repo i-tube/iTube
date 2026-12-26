@@ -74,6 +74,7 @@ import {
   returnToCard,
   captureFeed,
   restoreStrips,
+  restoreAnchor,
   clearPreviews,
   fromCard,
 } from "./motion";
@@ -88,6 +89,7 @@ import {
   clearPrepared,
   limitedPreload,
   canPrepare,
+  clipLookahead,
   shortStep,
   canLoadAhead,
 } from "./playback";
@@ -546,6 +548,7 @@ function Feed({
             !read("economy", false) &&
             !(navigator as Navigator & { connection?: { saveData?: boolean } })
               .connection?.saveData,
+          progress,
         );
       if (prev) {
         next.links = [
@@ -688,10 +691,15 @@ function Feed({
   useLayoutEffect(() => {
     if (covered) return;
     const scroller = feedScroller();
-    scroller.scrollTo(0, scrolls.get(key) || 0);
+    const y = scrolls.get(key) || 0;
+    scroller.scrollTo(0, y);
+    const stop = restoreAnchor(key, y);
     const track = () => rememberScroll(key);
     scroller.addEventListener("scroll", track, { passive: true });
-    return () => scroller.removeEventListener("scroll", track);
+    return () => {
+      stop?.();
+      scroller.removeEventListener("scroll", track);
+    };
   }, [covered, key]);
   const lastAttempt = useRef(0);
   useEffect(() => {
@@ -1712,6 +1720,7 @@ export function App({
     scrolls.delete(keyFor(next));
     filters.delete(keyFor(next));
     if (!full) {
+      rememberScroll(keyFor(route));
       captureFeed(route);
     }
     navigate(next, full);
@@ -1947,7 +1956,7 @@ export function App({
       !prepare ||
       !full ||
       shortIndex < 0 ||
-      current.items[shortIndex + (current.token ? 2 : 1)]
+      current.items[shortIndex + clipLookahead(!!current.token)]
     )
       return;
     const timer = setTimeout(() => {

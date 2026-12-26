@@ -95,3 +95,131 @@
 .studio .batch button {
   min-height: 44px;
 }
+
+/* Keep touch actions clear of nearby timestamps and the reply rail. */
+.commentText {
+  -webkit-touch-callout: none;
+}
+.comment .commentOptions {
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding: 4px 10px;
+  margin: 4px 0 8px;
+}
+.commentOptions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-align: start;
+  font-size: 14px;
+  font-weight: 550;
+  padding: 0;
+}
+
+.discussion .comment .readMore {
+  min-height: 36px;
+  font-size: 14px;
+}
+.scrub .seekDelta {
+  font-weight: 500;
+  color: #d5d5d8;
+}
+.scrub:has([role="status"]) {
+  padding-block: 8px;
+}
+.scrub [role="status"] {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.scrub:has([role="status"]) :is(.storyStrip, .storyFrame) {
+  display: none;
+}
+.comment .commentMenu {
+  min-height: 44px;
+  min-width: 44px;
+  margin: -8px -6px 0 0;
+}
+.commentSort {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.commentSort button {
+  flex-shrink: 0;
+}
+.commentText {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.commentText p {
+  text-wrap: pretty;
+  font-size: clamp(14px, 0.94rem, 17px);
+  line-height: 1.42;
+}
+.reel .shortInfo .author span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reel .shortActions {
+  max-width: 68px;
+}
+.reel .shortActions button {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  padding-inline: 1px;
+}
+.reel .shortInfo {
+  right: max(80px, calc(env(safe-area-inset-right) + 80px));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .commentOptions,
+  .clipExcerpt {
+    animation: optionsEnter 155ms ease-out;
+  }
+  @keyframes optionsEnter {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}
+
+.subTools > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: none;
+  min-height: 44px;
+  padding: 6px 2px;
+  font-size: 15px;
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+.subTools > details > summary::-webkit-details-marker {
+  display: none;
+}
+.subTools > details > summary::after {
+  content: "";
+  margin-inline: auto 8px;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-bottom: 2px solid var(--dim);
+  border-right: 2px solid var(--dim);
+  transform: rotate(45deg);
+}
+.subTools > details[open] > summary::after {
+  transform: rotate(225deg);
+}
+.subTools > .row > button {
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.subTools > .row > select {
+  min-width: 0;
+  max-width: 52%;
+  text-overflow: ellipsis;
+}

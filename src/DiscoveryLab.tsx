@@ -1,7 +1,7 @@
 import { tr } from "./locale";
 import { useContext, useEffect, useMemo, useState } from "react";
 import type { Video, Page } from "./browser";
-import { read, store, Context } from "./library";
+import { read, store, Context, progress } from "./library";
 
 export const lenses = [
   "For you",
@@ -97,8 +97,8 @@ function scores(data: Model) {
     const value =
       x.vote * 4 +
       (x.opened && !x.skip ? 0.3 : 0) +
-      (x.finished ? 2 : 0) +
-      (x.skip ? -1.5 : Math.min(3, x.seconds / 90));
+      (x.finished && x.vote >= 0 ? 2 : 0) +
+      (x.skip ? -1.5 : x.vote < 0 ? 0 : Math.min(3, x.seconds / 90));
     weights.set(
       x.channel,
       (weights.get(x.channel) || 0) + value * Math.pow(0.985, index),
@@ -131,6 +131,14 @@ export function useDiscovery(
     () => new Set(data.events.filter((x) => x.finished).map((x) => x.id)),
     [data],
   );
+  // Freeze local completion state for the current feed generation so a
+  // playback tick cannot move the card beneath a minimised player.
+  const positions = useMemo(() => new Map<string, number>(), [data]);
+  const position = (v: Video) => {
+    if (!positions.has(v.id)) positions.set(v.id, progress(v));
+    return positions.get(v.id)!;
+  };
+  const completed = (v: Video) => finished.has(v.id) || position(v) >= 90;
   function why(v: Video) {
     const weight = weights.get(channel(v));
     const reason =
@@ -143,7 +151,7 @@ export function useDiscovery(
     return (
       tr(reason) +
       (topic ? tr(" Shared interest · ") + topic + "." : "") +
-      (finished.has(v.id) ? tr(" Already finished.") : "") +
+      (completed(v) ? tr(" Already finished.") : "") +
       (seen.has(v.id) ? tr(" Shown before.") : "")
     );
   }
@@ -186,7 +194,10 @@ export function useDiscovery(
         (lens === "Rediscover"
           ? !weights.has(channel(v)) && !v.progress
           : lens === "Something new"
-            ? !weights.has(channel(v)) && !seen.has(v.id)
+            ? !weights.has(channel(v)) &&
+              !seen.has(v.id) &&
+              !position(v) &&
+              !opened.has(v.id)
             : lens === "Long-form"
               ? lengthOf(v) >= 1200
               : lens === "Quick watch"
@@ -215,7 +226,7 @@ export function useDiscovery(
           value:
             affinity +
             (match(v) ? 1.8 : 0) -
-            (finished.has(v.id) ? 8 : 0) -
+            (completed(v) ? 12 : 0) -
             Math.min(6, (data.ignored?.[v.id] || 0) * 2) -
             (seen.has(v.id) ? 5 : 0) -
             i * 0.18,
@@ -224,6 +235,28 @@ export function useDiscovery(
       .sort((a, b) => a.group - b.group || b.value - a.value)
       .map((x) => x.v);
     if (!limit) return sorted;
+    // Break adjacent runs of the same creator or recurring topic without
+    // pulling later pages ahead of the current one or promoting finished items.
+    const topicById = new Map(sorted.map((v) => [v.id, match(v)]));
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1],
+        here = sorted[i];
+      const repeats = (v: Video) =>
+        (!!channel(prev) && channel(prev) === channel(v)) ||
+        (!!topicById.get(prev.id) &&
+          topicById.get(prev.id) === topicById.get(v.id));
+      if (!repeats(here)) continue;
+      const j = sorted
+        .slice(i + 1, i + 5)
+        .findIndex(
+          (v) =>
+            batch.get(v.id) === batch.get(here.id) &&
+            !repeats(v) &&
+            !completed(v) &&
+            !seen.has(v.id),
+        );
+      if (j >= 0) sorted.splice(i, 0, ...sorted.splice(i + 1 + j, 1));
+    }
     const result: Video[] = [];
     for (let i = 0; i < sorted.length; i++) {
       const creator = channel(sorted[i]);
@@ -236,6 +269,7 @@ export function useDiscovery(
           .findIndex(
             (c) =>
               batch.get(c.id) === batch.get(sorted[i].id) &&
+              (!completed(c) || completed(sorted[i])) &&
               result.slice(-5).filter((p) => channel(c) === channel(p)).length <
                 limit,
           );

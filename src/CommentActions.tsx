@@ -206,7 +206,7 @@ export function CommentActions({
           <textarea
             autoFocus
             aria-label={tr("Public reply")}
-            placeholder={"Reply to " + row.author}
+            placeholder={tr("Reply to") + " " + row.author}
             disabled={busy}
             maxLength={10000}
             value={busy ? "" : draft}
