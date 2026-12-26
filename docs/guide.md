@@ -1,5 +1,16 @@
 # Using iTube
 
+## What's new in 1.37
+
+Open **Queue → Plan queue** with at least two waiting videos.
+
+- Search by title or channel. Filter by watch progress, Shorts, remaining time or unknown length. Select individual videos or all matches. Selections stay checked when you change filters.
+- Pick a time budget and tap **Select what fits** to replace the selection. This walks matches in order and skips videos that exceed the remaining time, live streams, upcoming videos and unknown lengths. Estimates include saved speeds, positions and linked start times. Playback stalls and skips can change actual timing.
+- Move the selection to either end or remove it. Moving preserves relative order. Planning alone never interrupts playback or sets a stop timer.
+- Sort the entire queue by remaining duration with unknowns last, or alternate channels when possible. Undo the latest reorder, shuffle or removal before the queue changes again or the sheet closes.
+
+Planning is local to your current profile. No YouTube playlist changes are made. Keep a backup of important queues because [WebKit can evict site data](https://webkit.org/blog/14403/updates-to-storage-policy/).
+
 ## What's new in 1.36
 
 ### Find something to watch

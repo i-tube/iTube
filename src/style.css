@@ -4414,3 +4414,12 @@ nav:has(button:nth-child(4):last-child) {
     transition: background-color 0.15s ease;
   }
 }
+
+.queuePlan { display:grid; gap:10px; padding:12px; background:var(--soft); border-radius:18px; grid-template-columns:minmax(0,1fr); }
+.queuePlan > div:not(.planList,.queueTime) {display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:center}
+.queuePlan :is(button,select,input[type=search]) {border:0;border-radius:16px;min-height:44px;background:var(--bg);color:inherit;padding:8px 12px;font-size:16px;max-width:100%}
+.queuePlan button:disabled {opacity:.5}
+.queuePlan small {color:var(--dim);display:block}
+.planList {max-height:34dvh;overflow:auto;overscroll-behavior:contain}
+.planList label {display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:52px;padding:6px 0;overflow-wrap:anywhere}
+.planList input {width:20px;height:20px;accent-color:#e90042}

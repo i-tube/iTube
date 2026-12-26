@@ -5992,7 +5992,7 @@ test("readable caption tracks offer styling, search, highlighting and seeking", 
     "true",
   );
 });
-test("playlist queue supports drag and automatic repeat", async ({ page }) => {
+async function openPlaylistQueue(page: Page, names: string[]) {
   await fixture(page, "Off", false, "", false);
   await page.route("**/relay", (r) => {
     const { url, body } = r.request().postDataJSON();
@@ -6000,9 +6000,11 @@ test("playlist queue supports drag and automatic repeat", async ({ page }) => {
       return r.fallback();
     return r.fulfill({
       json: {
-        contents: ["One", "Two", "Three"].map((name, i) => ({
+        contents: names.map((name, i) => ({
           playlistVideoRenderer: {
             title: { simpleText: name },
+            shortBylineText: { simpleText: i < 3 ? "Lake" : "Ocean" },
+            lengthText: { simpleText: ["", "8:00", "6:00", "2:00", ""][i] },
             videoId: String(i).repeat(11),
           },
         })),
@@ -6015,6 +6017,51 @@ test("playlist queue supports drag and automatic repeat", async ({ page }) => {
   await page.getByLabel("Minimize").click();
   const queue = page.getByRole("button", { name: "Queue", exact: true });
   await queue.click();
+  return queue;
+}
+test("release 137 · plan a queue within a time budget and undo edits", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await openPlaylistQueue(page, ["Now", "Two", "Three", "Four", "Five"]);
+  const rows = page.locator(".queueItem strong");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Plan queue");
+  const plan = page.locator(".queuePlan");
+  expect(await plan.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await page.getByLabel("Find in queue").fill("ocean");
+  await expect(plan.getByRole("checkbox")).toHaveCount(2);
+  await page.getByLabel("Filter queue").selectOption("Unknown duration");
+  await click("Select matches");
+  await expect(plan.getByRole("checkbox", { checked: true })).toHaveCount(1);
+  await page.getByLabel("Find in queue").fill("");
+  await page.getByLabel("Filter queue").selectOption("All");
+  await page.getByLabel("Time available").selectOption("10");
+  await click("Select what fits");
+  await expect(plan.locator(".queueTime")).toContainText("10:00");
+  await click("Move to front");
+  await expect(rows).toHaveText(["Two", "Four", "Three", "Five"]);
+  await click("Undo reorder");
+  await click("Plan queue");
+  await click("Shortest first");
+  await expect(rows).toHaveText(["Four", "Three", "Two", "Five"]);
+  await click("Undo reorder");
+  await click("Plan queue");
+  await click("Space out channels");
+  await expect(rows).toHaveText(["Two", "Four", "Three", "Five"]);
+  await click("Plan queue");
+  await page.getByLabel("Find in queue").fill("Lake");
+  await click("Select matches");
+  await click("Remove selected");
+  await expect(rows).toHaveText(["Four", "Five"]);
+  await click("Undo removal");
+  await expect(rows).toHaveCount(4);
+});
+test("playlist queue supports drag and automatic repeat", async ({ page }) => {
+  const queue = await openPlaylistQueue(page, ["One", "Two", "Three"]);
   await page.getByLabel("Repeat queue").click();
   await page.getByLabel("Drag Two").hover();
   const a = await page.getByLabel("Drag Two").boundingBox(),
