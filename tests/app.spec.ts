@@ -5290,6 +5290,53 @@ test.describe("playback resilience", () => {
 });
 test.describe("native stream recovery", () => {
   test.use({ serviceWorkers: "block" });
+  for (const mode of [
+    "play rejection",
+    "error event first",
+    "persistent rejection",
+  ])
+    test("frozen native resume with " + mode, async ({ page }) => {
+      await page.clock.install();
+      const { tick } = await fixture(page, "Off");
+      const video = page.locator("video");
+      await tick(87);
+      const requests = lookups(page);
+      await video.evaluate((v, mode) => {
+        let attempts = 0;
+        const play = v.play.bind(v);
+        Object.defineProperty(v, "error", {
+          get: () => (v.dataset.rejected ? { code: 4, message: "" } : null),
+        });
+        v.play = async () => {
+          v.currentTime = 0; // WebKit dropped the old timeline on source change.
+          v.dataset.attempts = String(++attempts);
+          if (attempts === 1 || mode === "persistent rejection") {
+            v.dataset.rejected = "yes";
+            if (mode === "error event first")
+              v.dispatchEvent(new Event("error"));
+            throw new DOMException("Source unavailable", "NotSupportedError");
+          }
+          delete v.dataset.rejected;
+          v.dispatchEvent(new Event("loadedmetadata"));
+          await play();
+        };
+        window.dispatchEvent(new Event("pagehide"));
+        window.dispatchEvent(new Event("pageshow"));
+      }, mode);
+      await page.clock.fastForward(4100);
+      await expect(video).toHaveAttribute("data-attempts", "1");
+      await page.clock.fastForward(500);
+      await expect(video).toHaveAttribute("data-attempts", "2");
+      if (mode === "persistent rejection") {
+        await expect(page.locator(".failure")).toBeVisible();
+        await page.clock.fastForward(35000);
+        await expect(video).toHaveAttribute("data-attempts", "2");
+      } else {
+        await expect(video).toHaveJSProperty("currentTime", 87);
+        await expect(page.locator(".failure")).toHaveCount(0);
+      }
+      expect(requests).toEqual(["abcdefghijk", "abcdefghijk"]);
+    });
   for (const mode of ["unreachable", "slow", "resumed", "paused"])
     test("stalled HLS with " + mode + " relay or player", async ({ page }) => {
       await page.clock.install();
