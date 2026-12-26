@@ -1094,5 +1094,12 @@
   "Reorder entire queue": "Ganze Warteschlange sortieren",
   "Shortest first": "Kürzeste zuerst",
   "Longest first": "Längste zuerst",
-  "Space out channels": "Kanäle abwechseln"
+  "Space out channels": "Kanäle abwechseln",
+  "Chapter options": "Kapiteloptionen",
+  "Chapter progress": "Kapitelfortschritt",
+  "Find chapter": "Kapitel suchen",
+  "Title or timestamp": "Titel oder Zeitstempel",
+  "Time outside video": "Zeit außerhalb des Videos",
+  "Stop repeating": "Wiederholung beenden",
+  "left": "übrig"
 }

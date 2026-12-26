@@ -9,7 +9,7 @@ import { listenPosition, saveListen, podcastRate } from "./Podcasts";
 import { useClipTime, ClipActions, ClipSettings } from "./ClipTools";
 import { useSections } from "./Sections";
 import { AudioSettings, Listening, listens, useDeck } from "./PlayerDesk";
-import { Frame } from "./Seek";
+import { ChapterList } from "./ChapterList";
 import { useMemo } from "react";
 import { SegmentEditor, channelRules } from "./SegmentEditor";
 import { useLearning, signal as learnFeedback } from "./DiscoveryLab";
@@ -3161,28 +3161,18 @@ export function Player({
               params={details?.transcript}
             />
           ) : sheet === "Chapters" ? (
-            <div className="list chapters">
-              {sections.chapters.map((c) => (
-                <button
-                  key={c.time}
-                  onClick={() => {
-                    media.current!.currentTime = c.time;
-                    show("");
-                  }}
-                >
-                  {source?.board &&
-                    Number.isFinite(media.current?.duration) && (
-                      <Frame
-                        board={source.board}
-                        time={c.time}
-                        length={media.current!.duration}
-                      />
-                    )}
-                  <time>{clock(c.time)}</time>
-                  {c.title}
-                </button>
-              ))}
-            </div>
+            <ChapterList
+              chapters={sections.chapters}
+              video={v}
+              media={media}
+              board={source?.board}
+              close={() => show("")}
+              share={(at) => share(v, at)}
+              repeat={tools.range}
+              looping={tools.looping}
+              stop={tools.stopLoop}
+              live={!!(source?.live || item.live)}
+            />
           ) : sheet === "Description" ? (
             <section className="copy">
               <h2>{v.title}</h2>
