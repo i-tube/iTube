@@ -20,6 +20,8 @@ export type Video = {
   upcoming?: number;
   short?: boolean;
   sectionEnd?: number;
+  podcast?: string;
+  language?: string;
   queueStart?: number;
 };
 export type Client = Innertube;
@@ -381,6 +383,10 @@ export function videos(data: unknown, layout?: HomeRow[]) {
           creators.set(cid, r.text.trim());
       }
     out.set(id, {
+      language:
+        typeof v.defaultAudioLanguage === "string"
+          ? v.defaultAudioLanguage
+          : undefined,
       collaborators:
         creators.size > 1
           ? [...creators].map(([id, title]) => ({ id, title }))
@@ -469,6 +475,8 @@ export const sections = [
   "Shorts",
   "Live",
   "Playlists",
+  "Podcasts",
+  "Community",
 ] as const;
 type ChannelInfo = {
   related?: Destination[];
@@ -500,7 +508,9 @@ function channelInfo(data: any, id: string): ChannelInfo {
       const section =
         sections.find(
           (s) => s.toLowerCase() === key || s.toLowerCase() === title,
-        ) || (["streams", "livestreams"].includes(key) ? "Live" : undefined);
+        ) ||
+        (["posts", "community"].includes(key) ? "Community" : undefined) ||
+        (["streams", "livestreams"].includes(key) ? "Live" : undefined);
       if (
         section &&
         endpoint?.browseId === id &&
@@ -552,6 +562,7 @@ function channelInfo(data: any, id: string): ChannelInfo {
   };
 }
 export type Page = {
+  following?: boolean;
   recommendationBreaks?: number[];
   channelInfo?: ChannelInfo;
   editable?: boolean;
@@ -666,7 +677,8 @@ export async function browse(
   const related = targets
     .filter((l) => l.tab === "Channel" && l.id !== arg)
     .slice(0, 20);
-  const layout: HomeRow[] | undefined = tab === "Home" ? [] : undefined;
+  const layout: HomeRow[] | undefined =
+    tab === "Home" || channel ? [] : undefined;
   const items =
     tab === "Playlists" ||
     (search && ["Channels", "Playlists"].includes(selection))
@@ -983,7 +995,9 @@ export const searchTypes = new Map<string, number[]>([
   ["Shorts", [16, 9]],
   ["Channels", [16, 2]],
   ["Playlists", [16, 3]],
+  ["Last hour", [8, 1]],
   ["Today", [8, 2]],
+  ["This year", [8, 5]],
   ["This week", [8, 3]],
   ["This month", [8, 4]],
   ["Live", [64, 1]],

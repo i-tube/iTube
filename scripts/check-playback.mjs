@@ -1,6 +1,7 @@
 // A clean guest context. Never print browser exceptions, URLs or response bodies.
 import { chromium, webkit } from "playwright";
 const name = process.argv[2];
+const prepared = process.argv.includes("--prepared");
 const browser = await { chromium, webkit }[name].launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
 });
@@ -12,6 +13,7 @@ let phase = "launch",
   relayed = false;
 try {
   const page = await browser.newPage({
+    locale: "en-US",
     viewport: { width: 390, height: 844 },
     serviceWorkers: "allow",
   });
@@ -21,7 +23,7 @@ try {
     await page.addInitScript(() =>
       Object.defineProperty(navigator, "standalone", { value: true }),
     );
-  await page.addInitScript(() => {
+  await page.addInitScript((prepare) => {
     window.media403Errors = 0;
     // Detached audio elements do not bubble error events to the document.
     const m = HTMLMediaElement.prototype;
@@ -40,9 +42,9 @@ try {
         desc.set.call(this, value);
       },
     });
-    for (const name of ["previews", "prepare"])
+    for (const name of ["previews", prepare ? "lookupOnly" : "prepare"])
       localStorage.setItem("itube:profile:guest:" + name, "false");
-  });
+  }, prepared);
   page.on("request", (r) => {
     const u = new URL(r.url());
     if (u.hostname.endsWith(".googlevideo.com")) media = true;
@@ -104,9 +106,7 @@ try {
   );
   await search.click();
   phase = "public search";
-  await page
-    .getByLabel("Search YouTube")
-    .fill("Me at the zoo jawed");
+  await page.getByLabel("Search YouTube").fill("Me at the zoo jawed");
   await page.getByLabel("Submit search").click();
   const clip = page.locator('article .card[data-prepare="jNQXAC9IVRw"]');
   await clip.first().waitFor();
@@ -141,6 +141,7 @@ try {
       { once: true, capture: true },
     );
   });
+  if (prepared) await page.waitForTimeout(2800);
   await clip.first().click();
   phase = "playback";
   await page.waitForFunction(() => {
@@ -164,11 +165,22 @@ try {
     callback: "requestVideoFrameCallback" in HTMLVideoElement.prototype,
   }));
   console.log("Player mount and compositor frame (ms)", timing);
+  const budgetMs = prepared
+    ? name === "webkit"
+      ? 10000
+      : 2500
+    : name === "webkit"
+      ? 15000
+      : 6000;
+  console.log(
+    "First frame budget (ms)",
+    budgetMs,
+    prepared ? "preloading enabled" : "cold",
+  );
   if (!Number.isFinite(timing.mount) || timing.mount > 3000) throw Error();
   if (
     timing.callback &&
-    (!Number.isFinite(timing.frame) ||
-      timing.frame > (name === "webkit" ? 15000 : 6000))
+    (!Number.isFinite(timing.frame) || timing.frame > budgetMs)
   )
     throw Error();
   phase = "direct connection";

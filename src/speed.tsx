@@ -17,6 +17,7 @@ export function useSpeed(
   live: boolean,
   duration: string,
   canAnalyze: boolean,
+  showSpeed?: number,
 ) {
   const [presets, update] = useState(() =>
     read("speedPresets", { regular: 1, long: 1, short: 1 }),
@@ -36,10 +37,10 @@ export function useSpeed(
     return () => v.removeEventListener("durationchange", measure);
   }, [media]);
   const kind = short ? "short" : seconds >= 1800 ? "long" : "regular";
-  const preset = live ? 1 : presets[kind];
+  const preset = live ? 1 : (showSpeed ?? presets[kind]);
   const quiet = useQuiet(media, canAnalyze && !live && !short);
   const key = /^UC[\w-]{22}$/.test(channel) ? channel : "";
-  const [value, set] = useState(() => saved(key) ?? preset);
+  const [value, set] = useState(() => showSpeed ?? saved(key) ?? preset);
   const [remember, enable] = useState(() => saved(key) !== undefined);
   const manual = useRef(false);
   const speed = useRef(value);
@@ -48,12 +49,12 @@ export function useSpeed(
     const rate = saved(key);
     enable(rate !== undefined);
     if (!manual.current) {
-      speed.current = rate ?? preset;
+      speed.current = showSpeed ?? rate ?? preset;
       set(speed.current);
       media.current!.defaultPlaybackRate = media.current!.playbackRate =
         speed.current;
     }
-  }, [key, media, preset]);
+  }, [key, media, preset, showSpeed]);
   function persist(rate?: number) {
     if (!key) return;
     const values = read<Rates>("channelSpeeds", {});

@@ -5,6 +5,7 @@ import { observeStart, networkPhases } from "./reliability";
 import { usePending } from "./pending";
 import { accepted } from "./browser";
 import { SaveReading } from "./Reading";
+import { listenPosition, saveListen, podcastRate } from "./Podcasts";
 import { useClipTime, ClipActions, ClipSettings } from "./ClipTools";
 import { useSections } from "./Sections";
 import { AudioSettings, Listening, listens, useDeck } from "./PlayerDesk";
@@ -135,7 +136,7 @@ type Props = {
   lockPlayback: (enabled: boolean) => void;
   startListening: boolean;
   stepShort: (step: number) => void;
-  search: () => void;
+  search: (term?: string) => void;
   item: Video;
   mini: boolean;
   minimize: () => void;
@@ -293,6 +294,8 @@ export function Player({
     firstShort,
     item.short ? swipeClip : undefined,
     (forward) => {
+      if (item.short && forward && !sheet && !mini && (v.channel || v.by))
+        return channel(v);
       if (sheet || mini || listening || !wide) return;
       if (forward) skipNext ? skipNext() : show("More videos");
       else if (previousVideo) previousVideo(false);
@@ -421,6 +424,7 @@ export function Player({
     if (saveDefaults(creator, patch)) updatePreferences(defaults(creator));
     else notify(tr("Couldn’t save channel preferences."));
   }
+  const showSpeed = useMemo(() => podcastRate(item.podcast), [item.podcast]);
   const { speed, controls: speedControls } = useSpeed(
     media,
     creator,
@@ -433,6 +437,7 @@ export function Player({
         (!source.file
           ? navigator.vendor !== "Apple Computer, Inc."
           : source.file.selected.combined)),
+    listening ? showSpeed : undefined,
   );
   const id = item.id;
   const learnTime = useLearning(item);
@@ -689,8 +694,9 @@ export function Player({
         return;
       const t = video.currentTime;
       if (force || Date.now() - lastSave > 4000) {
-        store("pos:" + id, { time: t, length: video.duration });
-        if (!item.short && video.duration > 0) {
+        if (listening && item.podcast) saveListen(id, t, video.duration);
+        else store("pos:" + id, { time: t, length: video.duration });
+        if (!item.short && !(listening && item.podcast) && video.duration > 0) {
           const previous = localList("resume");
           const keep =
             t >= 10 && t < video.duration - 10 && t / video.duration < 0.98;
@@ -969,8 +975,11 @@ export function Player({
         snapshot();
         return;
       }
-      const pos = read<Position | null>("pos:" + id, null);
-      const remote = (item.progress * video.duration) / 100;
+      const podcast = !!item.podcast && listening;
+      const pos = podcast
+        ? listenPosition(id)
+        : read<Position | null>("pos:" + id, null);
+      const remote = podcast ? 0 : (item.progress * video.duration) / 100;
       const t = pos?.time ?? remote;
       if (
         !guest &&
@@ -1490,6 +1499,33 @@ export function Player({
         if (retryAllowed.current) recover();
         return;
       }
+      if (intentionalPause.current || video.seeking || refreshing) return;
+      // A handoff can strand the first request before metadata. Allow a
+      // healthy decoder to finish if data arrives during the grace period.
+      if (
+        !started &&
+        activeStream &&
+        !video.readyState &&
+        retryAllowed.current
+      ) {
+        clearTimeout(foregroundCheck);
+        foregroundCheck = window.setTimeout(() => {
+          if (
+            alive &&
+            !started &&
+            !video.readyState &&
+            !video.ended &&
+            !video.seeking &&
+            !intentionalPause.current &&
+            !document.hidden &&
+            !suspended &&
+            navigator.onLine &&
+            retryAllowed.current
+          )
+            recover();
+        }, 6000);
+        return;
+      }
       if (started && !video.paused && !video.seeking)
         probe(waiting && video.readyState < 3 ? 1800 : 4000);
     }
@@ -1693,7 +1729,14 @@ export function Player({
         if (!alive) return;
         if (!Hls.isSupported()) return broken("hls");
         engine = "hls.js";
-        hls = reused?.hls ?? new Hls({ backBufferLength: 30 });
+        hls =
+          reused?.hls ??
+          new Hls({
+            backBufferLength: 30,
+            ...(qualityPreference(owner) === "auto"
+              ? { startLevel: 0, capLevelToPlayerSize: true }
+              : {}),
+          });
         if (reused) {
           Object.assign(hls.config, {
             backBufferLength: 30,
@@ -2090,6 +2133,14 @@ export function Player({
     };
   }, [media]);
   function ended() {
+    if (
+      item.podcast &&
+      listening &&
+      sound.current &&
+      Number.isFinite(sound.current.duration) &&
+      sound.current.duration > 0
+    )
+      saveListen(id, sound.current.duration, sound.current.duration);
     learnFeedback(item, "finish");
     if (sleep === -1 || (sleep > 0 && Date.now() >= sleep)) {
       setSleep(0);
@@ -2357,7 +2408,7 @@ export function Player({
             <button aria-label={tr("Back to feed")} onClick={minimize}>
               <ChevronLeft />
             </button>
-            <button aria-label={tr("Search")} onClick={search}>
+            <button aria-label={tr("Search")} onClick={() => search()}>
               <Search />
             </button>
             <button
@@ -2592,7 +2643,12 @@ export function Player({
                   </section>
                 )}
                 {details?.music && (
-                  <span className="soundtrack">♫ {details.music}</span>
+                  <button
+                    className="soundtrack"
+                    onClick={() => search(details.music)}
+                  >
+                    ♫ {details.music}
+                  </button>
                 )}
               </div>
             </>

@@ -103,21 +103,7 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
   const visible = source
     ? filtered.filter((v) => sourceId(v) === source)
     : filtered;
-  const runs = new Map<string, { v: Video; n: number }[]>();
-  for (const v of visible) {
-    const m =
-      /^(.+?)\s*[-–·:|]*\s*(?:episode|ep\.?|part|teil|folge|#|s\d+e)\s*(\d+)\b/i.exec(
-        v.title,
-      );
-    if (!m || !sourceId(v)) continue;
-    const key = sourceId(v) + " · " + m[1].trim().toLowerCase();
-    runs.set(key, [...(runs.get(key) || []), { v, n: Number(m[2]) }]);
-  }
-  const sequences = [...runs].filter(([, rows]) =>
-    rows
-      .sort((a, b) => a.n - b.n)
-      .some((r, i) => i > 0 && r.n === rows[i - 1].n + 1),
-  );
+  const sequences = episodeSeries(visible);
   const unread = visible.filter((v) => !seen.has(v.id) && !progress(v));
   function update(v: Video) {
     if (seen.has(v.id))
@@ -196,7 +182,11 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
                   ))}
                 </select>
               )}
-              {(runs.get(series)?.map((r) => r.v) || visible).map((v) => (
+              {(
+                sequences
+                  .find(([key]) => key === series)?.[1]
+                  ?.map((r) => r.v) || visible
+              ).map((v) => (
                 <div className="inboxRow" key={v.id}>
                   <button onClick={() => play(v)}>{v.title}</button>
                   {progress(v) ? (
@@ -271,4 +261,23 @@ export function useSubscriptions(items: Video[] | undefined, source: string) {
       </section>
     ),
   };
+}
+
+export function episodeSeries(visible: Video[]) {
+  const runs = new Map<string, { v: Video; n: number }[]>();
+  for (const v of visible) {
+    const m =
+      /^(.+?)\s*[-–·:|]*\s*(?:episode|ep\.?|part|teil|folge|#|s\d+e)\s*(\d+)\b/i.exec(
+        v.title,
+      );
+    if (!m || !sourceId(v)) continue;
+    const key = sourceId(v) + " · " + m[1].trim().toLowerCase();
+    runs.set(key, [...(runs.get(key) || []), { v, n: Number(m[2]) }]);
+  }
+  const sequences = [...runs].filter(([, rows]) =>
+    rows
+      .sort((a, b) => a.n - b.n)
+      .some((r, i) => i > 0 && r.n === rows[i - 1].n + 1),
+  );
+  return sequences;
 }

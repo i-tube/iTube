@@ -1,3 +1,8 @@
+import { episodeSeries as series } from "./Subscriptions";
+import { topics as titleTopics } from "./DiscoveryLab";
+import { PodcastLibrary, FollowShow } from "./Podcasts";
+import { ShortFeeds } from "./ShortFeeds";
+import { LocalMatches, languageMatch } from "./Find";
 import { tr } from "./locale";
 import { BatchStudio } from "./Studio";
 import { clearReels, reelTime } from "./motion";
@@ -251,11 +256,11 @@ function Profile({
       <div className="identity">
         <Avatar name={profile?.name || "You"} url={profile?.url} />
         <div>
-          <h1>{guest ? tr("Guest") : profile?.name || "Your library"}</h1>
+          <h1>{guest ? tr("Guest") : profile?.name || tr("Your library")}</h1>
           <small>
             {guest
               ? tr("Only on this device")
-              : profile?.handle || "Connected to YouTube"}
+              : profile?.handle || tr("Connected to YouTube")}
           </small>
         </div>
       </div>
@@ -273,6 +278,7 @@ function Profile({
         </a>
       )}
       {guest && <Following open={open} />}
+      <PodcastLibrary start={start} />
       <ContinueWatching history={history} />
       <button className="historyTitle" onClick={() => open("History")}>
         {tr("History ")}
@@ -385,6 +391,8 @@ function Feed({
   covered: boolean;
   refresh: number;
 }) {
+  const { play } = useContext(Context);
+  const [shortMode, pickShortMode] = useState("Home");
   const { tab, arg } = route,
     key = keyFor(route);
   const guest = isGuest(user);
@@ -394,7 +402,13 @@ function Feed({
   const section = route.selection || "Featured";
   const [query, search] = useState("");
   const [selectedSource, selectSource] = useState("");
-  const [sort, order] = useState("Default");
+  const [languageFilter, languagePick] = useState("");
+  const [topicWord, setTopicWord] = useState("");
+  const [sort, order] = useState(() =>
+    channel
+      ? read<Record<string, string>>("channelOrder", {})[arg] || "Default"
+      : "Default",
+  );
   const needle = query.trim().toLowerCase();
   const channelKey = "Channel/" + arg;
   useHomeHeader(tab === "Home");
@@ -426,7 +440,13 @@ function Feed({
   const [manual, pause] = useState(false);
   const [selectedFilter, choose] = useState(() => filters.get(key) || "All");
   const filter =
-    !localRank && lenses.includes(selectedFilter) ? "All" : selectedFilter;
+    (!localRank && lenses.includes(selectedFilter)) ||
+    (selectedFilter === "Mixes" &&
+      (rulesLocal.mixes || !page?.layout?.some((r) => r.kind === "mix"))) ||
+    (selectedFilter === "Community" &&
+      !page?.layout?.some((r) => r.kind === "post"))
+      ? "All"
+      : selectedFilter;
   const ranked =
     localRank && tab === "Home" && !route.selection && lenses.includes(filter);
   useEffect(() => {
@@ -911,16 +931,62 @@ function Feed({
   const raw = freshRows.length ? freshRows : eligible;
   const explore =
     guest && home && !page?.layout?.length && !busy && !error && !!page;
+  const titleGroups = new Map<string, number>();
+  if (home && !page?.topics?.length)
+    for (const v of raw.slice(0, 60))
+      if (!hidden.has(v.id) && !hidden.has(v.channel))
+        for (const t of titleTopics(v))
+          titleGroups.set(t, (titleGroups.get(t) || 0) + 1);
+  const dynamic = [...titleGroups]
+    .filter(([, n]) => n >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([t]) => t);
+  const activeTopic =
+    home && filter === "All" && dynamic.includes(topicWord) ? topicWord : "";
+  const known = new Set(
+    filter !== "Discover"
+      ? []
+      : [
+          ...snapshot("resume"),
+          ...(cache.get("History/")?.items ?? []),
+          ...read<Video[]>("history", []),
+          ...saved,
+        ]
+          .map((v) => v.channel || v.by)
+          .filter(Boolean),
+  );
+  if (home && filter === "Discover" && localRank) {
+    for (const entry of read<{
+      events: { channel: string; opened?: boolean }[];
+    }>("discoveryModel", { events: [] }).events)
+      if (entry.opened) known.add(entry.channel);
+  }
   const items =
     tab === "Home"
-      ? rank(raw.filter((v) => !hidden.has(v.id) && !hidden.has(v.channel)))
-      : selectedSource
-        ? raw.filter((v) => sourceId(v) === selectedSource)
-        : needle
-          ? raw.filter((v) =>
-              (v.title + " " + v.by).toLowerCase().includes(needle),
-            )
-          : raw;
+      ? rank(
+          raw.filter(
+            (v) =>
+              !hidden.has(v.id) &&
+              !hidden.has(v.channel) &&
+              (!activeTopic || titleTopics(v).includes(activeTopic)) &&
+              (filter !== "Discover" ||
+                (!v.short &&
+                  !progress(v) &&
+                  !!(v.channel || v.by) &&
+                  !known.has(v.channel || v.by) &&
+                  !known.has(v.channel || v.by?.trim().toLowerCase()))),
+          ),
+        )
+      : tab === "Search"
+        ? raw.filter((v) => languageMatch(v, languageFilter))
+        : selectedSource
+          ? raw.filter((v) => sourceId(v) === selectedSource)
+          : needle
+            ? raw.filter((v) =>
+                (v.title + " " + v.by).toLowerCase().includes(needle),
+              )
+            : raw;
   const collaborators = new Map<string, string>();
   if (channel)
     for (const v of items) {
@@ -932,7 +998,7 @@ function Feed({
     ? cache.get(channelKey)?.channelInfo || page?.channelInfo
     : undefined;
   const links =
-    channel && section !== "Playlists"
+    channel && section !== "Playlists" && section !== "Podcasts"
       ? []
       : page?.links?.filter((l) => l.title.toLowerCase().includes(needle));
   const shelf =
@@ -942,8 +1008,16 @@ function Feed({
     (filter === "All" || filter === "Shorts");
   const clips = shelf ? items.filter((v) => v.short) : [];
   const onlyShorts = shelf && filter === "Shorts";
-  const structured =
-    tab === "Home" && filter === "All" ? page?.layout : undefined;
+  const extraRows = home && ["Community", "Mixes"].includes(filter);
+  const structured = extraRows
+    ? page?.layout?.filter(
+        (r) => r.kind === (filter === "Mixes" ? "mix" : "post"),
+      )
+    : channel && section === "Community"
+      ? page?.layout?.filter((r) => r.kind === "post")
+      : tab === "Home" && filter === "All" && !activeTopic
+        ? page?.layout
+        : undefined;
   const channelItems = channel
     ? items.filter(
         (v) =>
@@ -970,6 +1044,7 @@ function Feed({
       : channelItems;
   const list = (shelf ? items.filter((v) => !v.short) : liveRows).filter(
     (v) =>
+      filter === "Discover" ||
       ranked ||
       filter === "All" ||
       (filter === "Shorts"
@@ -1098,26 +1173,52 @@ function Feed({
             role="group"
             aria-label={tr("Channel sections")}
           >
-            {sections.map((s) => (
-              <button
-                key={s}
-                aria-pressed={section === s}
-                onClick={() => {
-                  if (section !== s)
-                    open(
-                      "Channel",
-                      arg,
-                      route.title,
-                      s === "Featured" ? undefined : s,
-                    );
-                }}
-              >
-                {tr(s)}
-              </button>
-            ))}
+            {sections
+              .filter(
+                (s) =>
+                  !["Community", "Podcasts"].includes(s) ||
+                  !!info?.params[s] ||
+                  (s === "Community" &&
+                    page?.layout?.some((r) => r.kind === "post")),
+              )
+              .map((s) => (
+                <button
+                  key={s}
+                  aria-pressed={section === s}
+                  onClick={() => {
+                    if (section !== s)
+                      open(
+                        "Channel",
+                        arg,
+                        route.title,
+                        s === "Featured" ? undefined : s,
+                      );
+                  }}
+                >
+                  {tr(s)}
+                </button>
+              ))}
           </div>
         </>
       )}
+      {channel &&
+        ["Featured", "Videos"].includes(section) &&
+        series(list).map(([key, rows]) => (
+          <details key={key} className="lab">
+            <summary>
+              {tr("Episode series")} · {key.split(" · ").slice(1).join(" · ")} (
+              {rows.length})
+            </summary>
+            <button onClick={() => startList(rows.map((r) => r.v))}>
+              {tr("Play in order")}
+            </button>
+            {rows.map(({ v, n }) => (
+              <button key={v.id} onClick={() => play(v)}>
+                {n} · {v.title}
+              </button>
+            ))}
+          </details>
+        ))}
       {channel && needle && page?.token && (
         <button
           className="channelMore"
@@ -1201,19 +1302,29 @@ function Feed({
           {[
             "All",
             ...(localRank && home ? lenses : []),
+            ...(home ? ["Discover"] : []),
             "Shorts",
             "Unwatched",
             "In progress",
             "Live",
+            ...(home && page?.layout?.some((r) => r.kind === "post")
+              ? ["Community"]
+              : []),
+            ...(home &&
+            !rulesLocal.mixes &&
+            page?.layout?.some((r) => r.kind === "mix")
+              ? ["Mixes"]
+              : []),
           ].map((x) => (
             <button
               key={x}
-              aria-pressed={!route.selection && x === filter}
+              aria-pressed={!activeTopic && !route.selection && x === filter}
               onClick={() => {
                 if (route.selection && x === "All") {
                   open("Home");
                   return;
                 }
+                setTopicWord("");
                 choose(x);
                 feedScroller().scrollTo(0, 0);
               }}
@@ -1221,7 +1332,30 @@ function Feed({
               {tr(x)}
             </button>
           ))}
+          {dynamic.map((t) => (
+            <button
+              key={"topic" + t}
+              aria-pressed={t === activeTopic}
+              onClick={() => {
+                choose("All");
+                setTopicWord(activeTopic === t ? "" : t);
+                feedScroller().scrollTo(0, 0);
+              }}
+            >
+              #{t}
+            </button>
+          ))}
         </div>
+      )}
+      {home && filter === "Discover" && (
+        <small className="discoverHint">
+          {tr(
+            "Unwatched videos from creators outside your recent history and saves.",
+          )}
+        </small>
+      )}
+      {onlyShorts && (
+        <ShortFeeds mode={shortMode} set={pickShortMode} visible={visible} />
       )}
       {ranked && filter === "For you" && (
         <Topics key={generation} items={list} />
@@ -1239,20 +1373,39 @@ function Feed({
           loading={home ? destination.loading : ""}
         />
       )}
-      {home && filter === "All" && page && sectionsHome.length > 0 && (
-        <HomeShelves
-          active={visible && !busy && !settings && !error}
-          key={sectionsHome.join("|")}
-          sections={sectionsHome}
-          items={items}
-          Tile={HistoryTile}
-          hidden={hidden}
-        />
-      )}
+      {home &&
+        !activeTopic &&
+        filter === "All" &&
+        page &&
+        sectionsHome.length > 0 && (
+          <HomeShelves
+            active={visible && !busy && !settings && !error}
+            key={sectionsHome.join("|")}
+            sections={sectionsHome}
+            items={items}
+            Tile={HistoryTile}
+            hidden={hidden}
+          />
+        )}
       {tab === "Search" && (
         <div className="chips searchTypes">
+          <select
+            className="langFilter"
+            aria-label={tr("Estimated language")}
+            value={languageFilter}
+            onChange={(e) => languagePick(e.target.value)}
+          >
+            <option value="">{tr("Any language")}</option>
+            <option value="de">≈ Deutsch</option>
+            <option value="en">≈ English</option>
+          </select>
           <SearchLibrary initial={arg} results={items} />
-          <SearchPins query={arg} selection={route.selection} run={() => {}} />
+          <SearchPins
+            query={arg}
+            selection={route.selection}
+            results={page?.items}
+            run={() => {}}
+          />
           {[...searchTypes.keys()].map((x) => (
             <button
               key={x}
@@ -1266,6 +1419,14 @@ function Feed({
           ))}
         </div>
       )}
+      {tab === "Search" && (
+        <LocalMatches
+          query={arg}
+          language={languageFilter}
+          selection={route.selection}
+          results={page?.items || []}
+        />
+      )}{" "}
       {(channel || tab === "History") && (
         <div className="libraryTools">
           <input
@@ -1286,7 +1447,19 @@ function Feed({
             <select
               aria-label={tr("Sort loaded videos")}
               value={sort}
-              onChange={(e) => order(e.target.value)}
+              onChange={(e) => {
+                const value = e.target.value;
+                order(value);
+                const orders = read<Record<string, string>>("channelOrder", {});
+                delete orders[arg];
+                store(
+                  "channelOrder",
+                  Object.fromEntries([
+                    ...Object.entries(orders).slice(-99),
+                    [arg, value],
+                  ]),
+                );
+              }}
             >
               <option value="Default">{tr("YouTube order")}</option>
               {items.some((v) => age(v.stats) !== undefined) && (
@@ -1312,6 +1485,9 @@ function Feed({
       {["Playlist", "Watch later", "Liked", "Mix"].includes(tab) &&
         !!page?.items.length && (
           <>
+            {tab === "Playlist" && (
+              <FollowShow id={arg} title={route.title} items={page.items} />
+            )}
             <Album title={route.title || tab} items={page.items} />
             <PlaylistPlay
               tab={tab}
@@ -1408,7 +1584,7 @@ function Feed({
         </p>
       )}
       <div className="grid" aria-busy={busy}>
-        {onlyShorts && (
+        {onlyShorts && shortMode === "Home" && (
           <Shorts
             home={page!}
             key={generation}
@@ -1422,8 +1598,12 @@ function Feed({
         ) : structured && page ? (
           <HomeRows
             hideMixes={applyHomeChoices && rulesLocal.mixes}
-            mobile={home && mobile}
-            page={page}
+            mobile={home && mobile && !extraRows}
+            page={
+              channel || extraRows
+                ? { ...page, layout: structured, breaks: undefined }
+                : page
+            }
             items={items}
             open={open}
             visible={visible}
@@ -1691,6 +1871,9 @@ export function App({
       watch(undefined);
     } else if (video) shrink(true);
     if (tab === "Search" && arg) {
+      // A new submission should re-run the search. Going Back still reads cache.
+      if (navigator.onLine)
+        cache.delete(keyFor({ tab, arg, title, selection }));
       store(
         "search",
         [
@@ -1887,17 +2070,23 @@ export function App({
             ? rankClips(list.items.slice(offset + 1))
             : []),
         ],
+        following: list?.following,
         token: list?.token || "",
       };
     }
     showVideo(v, time);
   }
   function showVideo(v: Video, time?: number) {
-    if (video?.id === v.id && time !== undefined) replayRevision.current++;
+    if (
+      video?.id === v.id &&
+      (time !== undefined || v.podcast !== video.podcast)
+    )
+      replayRevision.current++;
     if (video?.id !== v.id) signal(v, "open");
     if (!guest) markRead([v.id]);
     previewTime.current = time;
-    if (video?.id !== v.id) setListenNext(false);
+    if (video?.id !== v.id || video?.podcast !== v.podcast)
+      setListenNext(!!v.podcast);
     consume(v);
     if (!full) {
       rememberScroll(keyFor(route));
@@ -1953,6 +2142,7 @@ export function App({
   useEffect(() => {
     const current = queue.current;
     if (
+      current.following ||
       !prepare ||
       !full ||
       shortIndex < 0 ||
@@ -1992,6 +2182,10 @@ export function App({
       queue.current = { ...current };
       shortStep(direction);
       return showVideo(target, reelTime(target.id));
+    }
+    if (current.following) {
+      notify(tr("End of followed Shorts"));
+      return;
     }
     if (pendingShort.current === current) return;
     pendingShort.current = current;
@@ -2201,6 +2395,7 @@ export function App({
                   return;
                 cycle(false);
                 showVideo(items[0]);
+                if (items[0].podcast) setListenNext(true);
                 updateQueue(items.slice(1));
               }}
               rename={(title) => go(retitle({ ...route, title }))}
@@ -2291,7 +2486,7 @@ export function App({
           item={video}
           mini={mini}
           stepShort={stepShort}
-          search={() => open("Search")}
+          search={(q) => open("Search", q, "Search", q ? "Shorts" : undefined)}
           minimize={minimize}
           close={() => {
             returnToCard(video.id);
