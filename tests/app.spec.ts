@@ -11331,3 +11331,109 @@ test("release 136 · reconnect retries a stranded first frame once", async ({
   await page.clock.fastForward(300);
   await expect.poll(() => ids.length).toBe(2);
 });
+
+test.describe("release 138 · chapter drawer", () => {
+  test.use({ viewport: { width: 320, height: 680 }, hasTouch: true });
+  async function setup(page: Page) {
+    const { tick } = await fixture(page, "Off");
+    const open = () => page.getByLabel("Chapters", { exact: true }).tap();
+    await tick(25);
+    await open();
+    return {
+      tick,
+      open,
+      video: page.locator("video"),
+      sheet: page.getByRole("dialog"),
+    };
+  }
+  test("swipe down across the search control dismisses the drawer", async ({
+    page,
+  }) => {
+    const { sheet, video } = await setup(page);
+    await sheet.getByRole("button", { name: "Find chapter" }).evaluate((el) => {
+      for (const [type, y] of [
+        ["touchstart", 80],
+        ["touchmove", 220],
+        ["touchend", 0],
+      ] as const) {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "touches", {
+          value: y ? [{ clientY: y, clientX: 140 }] : [],
+        });
+        el.dispatchEvent(event);
+      }
+    });
+    await expect(sheet).toHaveCount(0);
+    await expect(video).toHaveJSProperty("currentTime", 25);
+  });
+  test("progress, title filtering and exact timestamp seek", async ({
+    page,
+  }) => {
+    const { tick, sheet, video } = await setup(page);
+    const active = sheet.locator('[aria-current="time"]');
+    await expect(active).toContainText("0:50 left");
+    await sheet.screenshot({
+      path: test.info().outputPath("chapter-drawer.png"),
+    });
+    expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await tick(75);
+    await expect(active).toContainText("Waves");
+    await expect(active).toContainText("2:05 left");
+    await sheet.getByRole("button", { name: "Find chapter" }).tap();
+    const input = sheet.getByLabel("Find chapter");
+    await input.fill("stAr");
+    await expect(sheet.locator(".chapterEntry")).toHaveCount(1);
+    await expect(sheet.locator(".chapterEntry")).toContainText("Start");
+    await input.fill("4:00");
+    await expect(sheet.getByText("Time outside video")).toBeVisible();
+    await input.fill("1:32");
+    await expect(sheet.locator(".chapterEntry")).toContainText("Waves");
+    await sheet.getByText("Jump to 1:32").tap();
+    await expect(video).toHaveJSProperty("currentTime", 92);
+  });
+  test("navigate boundaries and leave a chapter loop", async ({ page }) => {
+    const { tick, open, video, sheet } = await setup(page);
+    await expect(sheet.getByLabel("Previous chapter")).toBeDisabled();
+    await sheet.getByLabel("Next chapter").tap();
+    await expect(video).toHaveJSProperty("currentTime", 75);
+    await open();
+    await expect(sheet.getByLabel("Next chapter")).toBeDisabled();
+    await sheet.getByLabel("Chapter options · Start").tap();
+    await sheet.getByText("Repeat chapter").tap();
+    await expect(video).toHaveJSProperty("currentTime", 0);
+    await expect.poll(() => tick(76)).toBe(0);
+    await open();
+    await sheet.getByLabel("Next chapter").tap();
+    expect(await tick(99)).toBe(99);
+    await open();
+    await sheet.getByLabel("Previous chapter").tap();
+    await expect(video).toHaveJSProperty("currentTime", 0);
+  });
+  test("save and share a different chapter without seeking", async ({
+    page,
+  }) => {
+    const { open, video, sheet } = await setup(page);
+    await sheet.getByLabel("Chapter options · Waves").tap();
+    await sheet.getByText("Save moment").tap();
+    await expect(sheet.getByLabel("Moment note")).toHaveValue("Waves");
+    await sheet.getByRole("button", { name: "Save moment" }).tap();
+    await expect(sheet).toHaveCount(0);
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "share", {
+        value: async ({ url }: ShareData) =>
+          (document.body.dataset.shared = url),
+      }),
+    );
+    await open();
+    await sheet.getByLabel("Chapter options · Waves").tap();
+    await sheet.getByText("Share", { exact: true }).tap();
+    await page.getByText("Share at 1:15").tap();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-shared",
+      "https://youtu.be/abcdefghijk?t=75",
+    );
+    await expect(video).toHaveJSProperty("currentTime", 25);
+  });
+});

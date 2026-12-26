@@ -122,6 +122,8 @@ export function usePlaybackTools(
     skipped,
     undo,
     repeatEnd,
+    looping: !!loop,
+    stopLoop: () => set(undefined),
     range: (a: number, b: number) => {
       set({ a, b });
       current().currentTime = a;

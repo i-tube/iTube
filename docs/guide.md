@@ -1,5 +1,16 @@
 # Using iTube
 
+## What's new in 1.38
+
+Tap the chapter name above the timeline to open **Chapters**.
+
+- Follow the highlighted chapter, its progress and remaining media time. Other rows show start times and durations when known.
+- Tap **Find chapter** to search titles or enter a timestamp such as `1:32` or `1:02:30`. Tap **Jump to** to seek precisely. Tapping the matching chapter instead starts at its beginning.
+- Use the arrows to move to the previous or next chapter in playback order, even during a search.
+- Open **⋯** on a chapter to repeat its range, save its start as a private moment with an editable note, or share its start time. Saving and sharing leave your playhead in place. Choose **Stop repeating** to stay where you are, or jump to another chapter to leave the loop.
+
+Chapters depend on available markers, [timestamps in the description](https://developers.google.com/youtube/v3/docs/videos#snippet.description) or transcript suggestions. Exact jumps require a known duration. Live streams omit range repeat and exact jumps. Saved moments use the current profile on this device. [WebKit can clear local data under storage pressure](https://webkit.org/blog/14403/updates-to-storage-policy/).
+
 ## What's new in 1.37
 
 Open **Queue → Plan queue** with at least two waiting videos.
