@@ -1,0 +1,48 @@
+.sleepActive,
+.sleepTools {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sleepActive {
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 16px;
+}
+.sleepActive > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sleepTools label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.sleepTools :is(input, select) {
+  font-size: 16px;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  background: var(--bg);
+  color: inherit;
+  border: 0;
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+.sleepActive button,
+.sleepTools button {
+  min-height: 44px;
+  border-radius: 22px;
+  background: var(--bg);
+  padding: 8px 12px;
+  font-size: 15px;
+}
+.sleepTools button:disabled,
+.sleepActive button:disabled {
+  opacity: 0.45;
+}

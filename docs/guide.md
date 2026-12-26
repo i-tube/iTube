@@ -1,5 +1,16 @@
 # Using iTube
 
+## What's new in 1.40
+
+Open **Playback settings → More timer options**. The original Sleep timer presets remain available.
+
+- **Duration** accepts 1–720 minutes. Reuse the last duration saved for this profile on this device. While a timed stop is active, check the countdown and local finish time, adjust by five minutes or cancel.
+- **Local time** uses the next occurrence of the chosen time on your device. Check the weekday before confirming. The deadline stays fixed after you set it.
+- **Timestamp** pauses at a later video position such as `32:15` or `1:10:00`. Seeking past it also pauses. **Chapter** lets you stop after a specific remaining chapter, including the last. These stops apply to the current regular video. They require a known duration or available chapter markers respectively.
+- Countdown and clock stops continue while paused and across queued videos until the player closes. A delayed stream or end event should no longer restart playback or advance the queue after expiry.
+
+An iPhone Home Screen app cannot guarantee an exact background pause. [WebKit can throttle timers](https://webkit.org/blog/8970/how-web-content-can-affect-power-usage/). iTube checks the deadline on media updates, visibility changes and page restoration. A fresh launch does not restore an active timer.
+
 ## What's new in 1.39
 
 Open **You → Moments** to revisit timestamps saved from playback, chapters or transcripts.
@@ -330,7 +341,7 @@ Pinch the mini-player to resize it around your fingers, then release to snap int
 
 - Drag the timeline to preview a timestamp, chapter and storyboard frame when available. Regular videos snap to a chapter within six screen pixels and three seconds. A small dead zone keeps the selection steady once snapped. Fine mode bypasses snapping. Move your finger up while dragging for ten times finer control. Release to seek.
 - Pinch a regular video to zoom up to 8× around your fingers. The picture snaps to fill near the screen ratio. For a letterboxed video, open the player gear and choose **Zoom to fill**. Drag to pan. Pinch back to 1× or choose **Reset video zoom** from the same menu to restore the original framing. The inline player keeps its zoom, controls and playhead when rotating. Swipe up in phone landscape to see related videos.
-- In playback settings, **Sleep timer** pauses after 5–60 minutes or at the end of the current video, before the next queued video. A timed countdown continues across queued videos until the player closes. If iOS suspends the app, the deadline is checked again on return.
+- In playback settings, **Sleep timer** has presets for 5–60 minutes and can pause after a custom duration or at the end of the current video, before the next queued video. A timed countdown continues across queued videos until the player closes. If iOS suspends the app, the deadline is checked again on return.
 - Starting in 1.37.1, if Safari rejects a native HLS video source with media error 4, iTube can request a fresh stream once even after a frozen resume. Playback resumes from the saved position when metadata loads. If the replacement also fails, use **Retry**.
 - Safari chooses native HLS quality automatically. Settings show the current resolution when reported. For direct files, Auto selects up to 720p when available and Higher quality targets 1080p. A quality change reloads the files at the current position. On this path, adjacent Shorts prepare only their links. Where hls.js exposes levels, select **Data Saver** (up to 480p when available), **Higher quality** (highest available resolution), a specific resolution or **Auto**. iTube remembers this choice for Wi-Fi and cellular separately when the browser reports the connection type. Other connections use the Default profile. Missing resolutions fall back to Auto for that video. [iPhone Safari lacks Network Information support](https://caniuse.com/netinfo) and its native HLS player controls quality.
 - Hold a playing Short for 2× speed and release to resume the previous speed. Tap a Short to pause or play. The icon flashes briefly. On browsers supporting CSS dynamic range limits, Shorts use standard range to keep overlay contrast consistent.

@@ -11624,3 +11624,172 @@ test.describe("release 139 · saved moments", () => {
     await expect(sheet.locator(".moment")).toHaveCount(0);
   });
 });
+
+test.describe("release 140 · sleep controls", () => {
+  test.use({
+    viewport: { width: 320, height: 680 },
+    hasTouch: true,
+    timezoneId: "Europe/Berlin",
+  });
+  async function controls(page: Page) {
+    await page.clock.install({ time: new Date("2026-12-26T22:55:00Z") });
+    const { tick } = await fixture(page, "Off");
+    await tick(34);
+    const video = page.locator(".watch video");
+    await video.evaluate((v) => {
+      v.pause = () => {
+        v.dataset.stopped = "yes";
+      };
+    });
+    await page.getByLabel("Playback settings").tap();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByText("More timer options").tap();
+    const button = (name: string) =>
+      sheet.getByRole("button", { name, exact: true });
+    return {
+      tick,
+      video,
+      sheet,
+      button,
+      timer: sheet.getByLabel("Sleep timer", { exact: true }),
+    };
+  }
+  test("custom duration, adjustment, cancellation and private quick reuse", async ({
+    page,
+  }) => {
+    const { sheet, button, timer } = await controls(page);
+    const minutes = sheet.getByLabel("Minutes (1–720)");
+    await minutes.fill("721");
+    await expect(button("Start timer")).toBeDisabled();
+    await minutes.fill("22");
+    await button("Start timer").tap();
+    await expect(timer).toHaveValue("active");
+    await button("+5 min").tap();
+    await expect(timer.locator("option:checked")).toContainText("27 min left");
+    await button("−5 min").tap();
+    await expect(timer.locator("option:checked")).toContainText("22 min left");
+    await button("Cancel timer").tap();
+    await expect(timer).toHaveValue("0");
+    await sheet.getByLabel("Close", { exact: true }).tap();
+    await page.getByLabel("Playback settings").tap();
+    await sheet.getByText("More timer options").tap();
+    await button("Use last duration · 22 min").tap();
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem("itube:profile:guest:lastSleepMinutes"),
+      ),
+    ).toBeNull();
+    await expect(timer.locator("option:checked")).toContainText("22 min left");
+    await sheet.locator(".sleepActive").scrollIntoViewIfNeeded();
+    expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await sheet.screenshot({ path: test.info().outputPath("sleep.png") });
+  });
+  test("local stop time crosses midnight and pageshow catches a suspended deadline", async ({
+    page,
+  }) => {
+    const { sheet, button, timer, video } = await controls(page);
+    await button("Local time").tap();
+    await sheet.getByLabel("Stop time").fill("00:05");
+    await sheet
+      .locator(".sleepTools")
+      .getByRole("button", { name: /^Pause at/ })
+      .tap();
+    await expect(timer.locator("option:checked")).toContainText("10 min left");
+    await page.clock.setSystemTime(new Date("2026-12-26T23:06:00Z"));
+    await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+    await expect(video).toHaveAttribute("data-stopped", "yes");
+    await expect(timer).toHaveValue("0");
+  });
+  test("video position and later chapter boundaries follow playback, not wall time", async ({
+    page,
+  }) => {
+    const { sheet, button, timer, video, tick } = await controls(page);
+    await button("Chapter").tap();
+    await sheet.getByLabel("Stop after chapter").selectOption("-1");
+    await expect(timer).toHaveValue("-1");
+    await sheet.getByLabel("Stop after chapter").selectOption("75");
+    await expect(timer).toHaveValue("-2");
+    await button("Timestamp").tap();
+    const field = sheet.getByLabel("Video time", { exact: true });
+    for (const value of ["0:15", "0:70", "3:20"]) {
+      await field.fill(value);
+      await expect(button("Pause at timestamp")).toBeDisabled();
+    }
+    await field.fill("1:40");
+    await button("Pause at timestamp").tap();
+    await tick(99);
+    await expect(video).not.toHaveAttribute("data-stopped", "yes");
+    await tick(101);
+    await expect(video).toHaveAttribute("data-stopped", "yes");
+    await expect(timer).toHaveValue("0");
+  });
+  test("late ended events cannot consume the next video after expiry", async ({
+    page,
+  }) => {
+    const { sheet, video, timer } = await controls(page);
+    await timer.selectOption("5");
+    await sheet.getByLabel("Close", { exact: true }).tap();
+    await page.getByLabel("Minimize").tap();
+    await page
+      .locator("article")
+      .filter({ hasText: "Lake" })
+      .getByLabel("Video options")
+      .tap();
+    await page.getByText("Add to queue").tap();
+    await page.getByLabel("Expand player").press("Enter");
+    await page.clock.setSystemTime(new Date("2026-12-26T23:01:00Z"));
+    await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+    await expect(video).toHaveAttribute("data-stopped", "yes");
+    await page.getByLabel("Playback settings").tap();
+    await expect(timer).toHaveValue("0");
+    await sheet.getByLabel("Close", { exact: true }).tap();
+    await video.dispatchEvent("ended");
+    await expect(page.locator(".nextQueued")).toContainText("Lake");
+  });
+  test("a stream lookup completing after expiry cannot restart playback", async ({
+    page,
+  }) => {
+    const { timer, sheet, video } = await controls(page);
+    await timer.selectOption("5");
+    await sheet.getByLabel("Close", { exact: true }).tap();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let pending = false;
+    await page.route("**/relay", async (r) => {
+      if (r.request().postDataJSON().url.includes("/player")) {
+        pending = true;
+        await gate;
+      }
+      return r.fallback();
+    });
+    await video.evaluate((v) => {
+      v.play = async () => {
+        v.dataset.restarted = "yes";
+      };
+      Object.defineProperty(v, "error", {
+        configurable: true,
+        value: { code: 4, message: "" },
+      });
+      v.dispatchEvent(new Event("error"));
+      Object.defineProperty(v, "error", { value: null });
+    });
+    try {
+      await expect.poll(() => pending).toBe(true);
+      await video.evaluate((v) => {
+        delete v.dataset.stopped;
+        delete v.dataset.stream;
+      });
+      await page.clock.setSystemTime(new Date("2026-12-26T23:01:00Z"));
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      await expect(video).toHaveAttribute("data-stopped", "yes");
+    } finally {
+      release();
+    }
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await expect(video).not.toHaveAttribute("data-restarted", "yes");
+  });
+});

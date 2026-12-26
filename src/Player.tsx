@@ -1,3 +1,4 @@
+import { SleepTimer } from "./SleepTimer";
 import { tr } from "./locale";
 import { localStats } from "./locale";
 import { keepReel } from "./motion";
@@ -248,6 +249,8 @@ export function Player({
     },
     [metrics],
   );
+  // A pending lookup can resolve after the timer cleared its deadline.
+  const stoppedForSleep = useRef(false);
   const sleepDeadline = useRef(sleep);
   sleepDeadline.current = sleep;
   const switched = useRef<{ time: number; paused: boolean } | null>(null);
@@ -477,10 +480,11 @@ export function Player({
         last = title;
       }
       if (stopAt && sleep === -1 && el.currentTime >= stopAt) {
+        stoppedForSleep.current = true;
         pauseIntentionally(el);
         stopChapter(0);
         setSleep(0);
-        notify(tr("End of chapter"));
+        notify(tr("Sleep timer finished"));
       }
     }
     sync();
@@ -1049,6 +1053,7 @@ export function Player({
         }
       }
       intentionalPause.current = false;
+      stoppedForSleep.current = false;
       earlyPause.current = 0;
       trace?.playing();
       if (guest && !recorded) {
@@ -1802,7 +1807,12 @@ export function Player({
         snapshot();
       }
       video.defaultPlaybackRate = video.playbackRate = speed.current;
-      if (resume?.paused || retryState?.paused) {
+      if (
+        stoppedForSleep.current ||
+        (sleepDeadline.current > 0 && Date.now() >= sleepDeadline.current) ||
+        resume?.paused ||
+        retryState?.paused
+      ) {
         clearTimeout(watchdog);
         say("Play");
         pause(true);
@@ -2110,26 +2120,25 @@ export function Player({
       ? pip.toggle
       : undefined,
   );
-  const [minutesLeft, remaining] = useState(0);
   useEffect(() => {
     if (sleep <= 0) return;
     const el = media.current!;
     function check() {
-      const ms = sleep - Date.now();
-      remaining(Math.max(0, Math.ceil(ms / 60000)));
-      if (ms <= 0) {
+      if (Date.now() >= sleep && sleepDeadline.current === sleep) {
+        sleepDeadline.current = 0;
+        stoppedForSleep.current = true;
         pauseIntentionally(el);
         setSleep(0);
       }
     }
     const timer = setTimeout(check, Math.max(0, sleep - Date.now()));
-    const tick = setInterval(check, 15000);
+    window.addEventListener("pageshow", check);
     document.addEventListener("visibilitychange", check);
     el.addEventListener("timeupdate", check);
     check();
     return () => {
       clearTimeout(timer);
-      clearInterval(tick);
+      window.removeEventListener("pageshow", check);
       document.removeEventListener("visibilitychange", check);
       el.removeEventListener("timeupdate", check);
     };
@@ -2157,7 +2166,13 @@ export function Player({
     )
       saveListen(id, sound.current.duration, sound.current.duration);
     learnFeedback(item, "finish");
-    if (sleep === -1 || (sleep > 0 && Date.now() >= sleep)) {
+    // A queued ended event can arrive after the deadline reset the selector.
+    if (
+      stoppedForSleep.current ||
+      sleep === -1 ||
+      (sleep > 0 && Date.now() >= sleep)
+    ) {
+      stoppedForSleep.current = true;
       setSleep(0);
       return;
     }
@@ -2203,6 +2218,7 @@ export function Player({
     reveal(true);
   }, [paused, mini]);
   function reloadStream() {
+    stoppedForSleep.current = false;
     const el = media.current!;
     mediaRefreshes.current = 0;
     retryAllowed.current = true;
@@ -3411,49 +3427,18 @@ export function Player({
                     </span>
                   </div>
                 ))}
-              <label className="row">
-                {tr("Sleep timer")}
-                <select
-                  aria-label={tr("Sleep timer")}
-                  value={
-                    sleep > 0 ? "active" : sleep === -1 && stopAt ? -2 : sleep
-                  }
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    stopChapter(
-                      n === -2
-                        ? sections.chapters.find(
-                            (c) => c.time > (media.current?.currentTime || 0),
-                          )?.time || 0
-                        : 0,
-                    );
-                    if (n === -2) return setSleep(-1);
-                    setSleep(n > 0 ? Date.now() + n * 60000 : n);
-                  }}
-                >
-                  {sleep > 0 && (
-                    <option value="active" disabled>
-                      {minutesLeft}
-                      {tr(" min left")}
-                    </option>
-                  )}
-                  <option value={0}>{tr("Off")}</option>
-                  {!item.live &&
-                    !item.short &&
-                    sections.chapters.length > 0 && (
-                      <option value={-2}>{tr("End of chapter")}</option>
-                    )}
-                  {[5, 10, 15, 30, 45, 60].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                      {tr(" minutes")}
-                    </option>
-                  ))}
-                  {!(source?.live || item.live) && (
-                    <option value={-1}>{tr("End of video")}</option>
-                  )}
-                </select>
-              </label>
+              <SleepTimer
+                sleep={sleep}
+                stopAt={stopAt}
+                chapters={sections.chapters}
+                live={!!(source?.live || item.live)}
+                short={!!item.short}
+                media={media}
+                change={(deadline, boundary) => {
+                  stopChapter(boundary);
+                  setSleep(deadline);
+                }}
+              />
               {!item.short && (
                 <label className="row">
                   {tr("Ambient mode")}
