@@ -11437,3 +11437,190 @@ test.describe("release 138 · chapter drawer", () => {
     await expect(video).toHaveJSProperty("currentTime", 25);
   });
 });
+
+test.describe("release 139 · saved moments", () => {
+  test.use({ viewport: { width: 320, height: 680 }, hasTouch: true });
+  const key = "itube:profile:00000000-0000-4000-8000-000000000001:moments";
+  async function setup(page: Page) {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate((key) => {
+      const video = {
+        id: "abcdefghijk",
+        title: "Ocean sunset",
+        channel: "",
+        by: "Blue",
+        duration: "3:20",
+        progress: 0,
+        stats: "",
+        short: false,
+      };
+      localStorage.setItem(
+        key,
+        JSON.stringify([
+          { video, time: 75, note: "Late private", collection: "Study" },
+          {
+            video: { ...video, id: "12345678901", title: "Lake" },
+            time: 25,
+            note: "Other",
+          },
+          { video, time: 12, note: "Early private", collection: "Study" },
+        ]),
+      );
+    }, key);
+    const sheet = page.getByRole("dialog");
+    const tap = (name: string) =>
+      sheet.getByRole("button", { name, exact: true }).tap();
+    await page.getByRole("button", { name: "You", exact: true }).tap();
+    await page.getByRole("button", { name: "Moments", exact: true }).tap();
+    await expect(sheet.locator(".moment")).toHaveCount(3);
+    return { sheet, tap };
+  }
+  test("find and retime without overwriting another moment", async ({
+    page,
+  }) => {
+    const { sheet, tap } = await setup(page);
+    await sheet.getByLabel("Find moments").fill("BLUE 1:15 private");
+    await expect(sheet.locator(".moment")).toHaveCount(1);
+    await tap("Moment options · 1:15");
+    await tap("Edit moment");
+    await sheet.getByLabel("Timestamp").fill("0:12");
+    await expect(sheet.getByRole("alert")).toContainText("already saved");
+    await sheet.getByLabel("Timestamp").fill("3:20");
+    await expect(
+      sheet.getByRole("button", { name: "Save changes" }),
+    ).toBeDisabled();
+    await sheet.getByLabel("Timestamp").fill("1:16");
+    await sheet.getByLabel("Moment note").fill("New note");
+    await tap("Save changes");
+    await expect(sheet.locator(".moment").first()).toContainText("1:16");
+    await sheet.getByText(/New note/).tap();
+    const video = page.locator(".watch video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await video.dispatchEvent("loadedmetadata");
+    await expect(video).toHaveJSProperty("currentTime", 76);
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem("itube:profile:guest:moments"),
+      ),
+    ).toBeNull();
+  });
+  test("chronological groups, filtered moves, delete and undo", async ({
+    page,
+  }) => {
+    const { sheet, tap } = await setup(page);
+    await tap("By video");
+    await expect(sheet.locator(".moment time")).toHaveText([
+      "0:12",
+      "1:15",
+      "0:25",
+    ]);
+    await sheet.getByLabel("Moment collection").selectOption("Study");
+    await tap("Select");
+    await tap("Select matches");
+    await sheet.getByLabel("Destination collection").fill("Work");
+    await expect
+      .poll(() => sheet.evaluate((el) => el.scrollWidth <= el.clientWidth))
+      .toBe(true);
+    await sheet.screenshot({ path: test.info().outputPath("moments.png") });
+    await tap("Move selected");
+    await expect(
+      sheet.locator(".moment").filter({ hasText: "Work" }),
+    ).toHaveCount(2);
+    await tap("Undo last change");
+    await expect(
+      sheet.locator(".moment").filter({ hasText: "Study" }),
+    ).toHaveCount(2);
+    await tap("Select");
+    await tap("Select matches");
+    await tap("Remove selected");
+    await expect(sheet.locator(".moment")).toHaveCount(0);
+    await tap("Undo last change");
+    await expect(sheet.locator(".moment")).toHaveCount(3);
+  });
+  test("queue keeps the first visible selected time per video", async ({
+    page,
+  }) => {
+    const { tap } = await setup(page);
+    await tap("By video");
+    await tap("Select");
+    await tap("Select matches");
+    await tap("Add to queue · 2");
+    await page.getByRole("button", { name: "Home", exact: true }).tap();
+    await page.getByLabel("Queue", { exact: true }).tap();
+    await expect(page.locator(".queueItem strong")).toHaveText([
+      "Ocean sunset",
+      "Lake",
+    ]);
+    await tap("Play next");
+    const video = page.locator(".watch video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await video.dispatchEvent("loadedmetadata");
+    await expect(video).toHaveJSProperty("currentTime", 12);
+  });
+  test("zero timestamp overrides an existing resume position", async ({
+    page,
+  }) => {
+    const { tap, sheet } = await setup(page);
+    await tap("Moment options · 0:12");
+    await tap("Edit moment");
+    await sheet.getByLabel("Timestamp").fill("0:00");
+    await tap("Save changes");
+    await page.evaluate(
+      (k) =>
+        localStorage.setItem(
+          k.replace("moments", "pos:abcdefghijk"),
+          JSON.stringify({ time: 111, length: 200 }),
+        ),
+      key,
+    );
+    await tap("Select");
+    await sheet.getByRole("button", { name: /Early private/ }).tap();
+    await tap("Add to queue · 1");
+    await page.getByRole("button", { name: "Home", exact: true }).tap();
+    await page.getByLabel("Queue", { exact: true }).tap();
+    await tap("Play next");
+    const video = page.locator(".watch video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await video.dispatchEvent("loadedmetadata");
+    await expect(video).toHaveJSProperty("currentTime", 0);
+  });
+  test("share a timestamp without the note or collection", async ({ page }) => {
+    const { tap } = await setup(page);
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "share", {
+        value: async (data: ShareData) =>
+          (document.body.dataset.shared = JSON.stringify(data)),
+      }),
+    );
+    await tap("Moment options · 1:15");
+    await tap("Share");
+    await tap("Share at 1:15");
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-shared",
+      JSON.stringify({
+        title: "Ocean sunset",
+        url: "https://youtu.be/abcdefghijk?t=75",
+      }),
+    );
+  });
+  test("failed storage and concurrent edits never report a successful deletion", async ({
+    page,
+  }) => {
+    const { sheet, tap } = await setup(page);
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (k.endsWith(":moments")) throw new Error("quota");
+        original.call(this, k, v);
+      };
+    });
+    await tap("Moment options · 1:15");
+    await tap("Delete");
+    await expect(sheet.getByRole("alert")).toContainText("Not enough storage");
+    await expect(sheet.locator(".moment")).toHaveCount(3);
+    await page.evaluate((k) => localStorage.removeItem(k), key);
+    await tap("Delete");
+    await expect(sheet.getByRole("alert")).toContainText("Moments changed");
+    await expect(sheet.locator(".moment")).toHaveCount(0);
+  });
+});

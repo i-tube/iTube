@@ -2051,7 +2051,7 @@ export function App({
     return v;
   }
   function play(v: Video, list?: Page, time?: number) {
-    if (v.queueStart) {
+    if (v.queueStart !== undefined) {
       time ??= v.queueStart;
       v = withoutQueueStart(v);
     }

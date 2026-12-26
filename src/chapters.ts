@@ -90,3 +90,10 @@ export function heatmap(data: any) {
   visit(data);
   return points.sort((a, b) => a.time - b.time);
 }
+
+export function timestamp(text: string) {
+  if (!/^(?:\d{1,3}:)?\d{1,3}:[0-5]\d$/.test(text)) return;
+  const parts = text.split(":").map(Number);
+  if (parts.length === 3 && parts[1] >= 60) return;
+  return parts.reduce((total, x) => total * 60 + x, 0);
+}

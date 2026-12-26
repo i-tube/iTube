@@ -1,5 +1,16 @@
 # Using iTube
 
+## What's new in 1.39
+
+Open **You → Moments** to revisit timestamps saved from playback, chapters or transcripts.
+
+- Search across title, channel, note, collection and displayed time. Combine words with a collection filter. **By video** groups matching bookmarks in time order.
+- Tap **⋯ → Edit moment** to change the note, collection or timestamp. Use `m:ss` or `h:mm:ss`. An edit cannot overwrite another moment at the same second. **Share** offers a video link without your note or collection.
+- Filter first, then tap **Select**. Pick individual moments or **Select matches**. Enter a collection name to move them, or leave it empty to clear their assignment. **Remove selected** deletes bookmarks. **Undo last change** restores the previous list until another edit or closing the drawer.
+- **Add to queue** uses the first selected timestamp per video in the displayed order. Existing queue entries keep their place. Upcoming videos are omitted. These are local start times because [YouTube ignores playlist item start times](https://developers.google.com/youtube/v3/docs/playlistItems#contentDetails.startAt).
+
+Moments are profile-specific. Include important notes in a local backup because [WebKit can evict stored site data](https://webkit.org/blog/14403/updates-to-storage-policy/).
+
 ## What's new in 1.38
 
 Tap the chapter name above the timeline to open **Chapters**.
