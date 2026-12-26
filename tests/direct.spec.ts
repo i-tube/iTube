@@ -4,6 +4,8 @@ test.use({ serviceWorkers: "block" });
 for (const mode of [
   "signed",
   "guest",
+  "bounded preparation",
+  "oversized preparation",
   "channel quality",
   "native",
   "combined",
@@ -38,6 +40,16 @@ for (const mode of [
           }),
         );
       }
+      if (mode.endsWith("preparation")) {
+        localStorage.setItem("itube:profile:guest:lookupOnly", "false");
+        Object.defineProperty(navigator, "connection", {
+          value: Object.assign(new EventTarget(), {
+            effectiveType: "4g",
+            downlink: 10,
+            rtt: 40,
+          }),
+        });
+      }
       const m = HTMLMediaElement.prototype;
       m.canPlayType = (t) =>
         t.includes("mpegurl")
@@ -51,6 +63,8 @@ for (const mode of [
       Object.defineProperties(m, {
         src: {
           set(v) {
+            if (this.tagName === "VIDEO" && !this.isConnected)
+              (window as any).detached = this;
             this.dataset.src = v;
             this.currentTime = 0;
             queueMicrotask(() =>
@@ -120,6 +134,7 @@ for (const mode of [
       lookups++;
       const picture = {
         itag: 136,
+        contentLength: mode === "bounded preparation" ? "350000" : "35000000",
         width: 1280,
         height: 720,
         qualityLabel: "720p",
@@ -169,6 +184,17 @@ for (const mode of [
       });
     });
     await page.goto("/");
+    if (mode.endsWith("preparation")) {
+      await expect.poll(() => lookups).toBe(1);
+      if (mode === "bounded preparation")
+        await page.waitForFunction(() => !!(window as any).detached);
+      else {
+        await page.waitForTimeout(300);
+        expect(await page.evaluate(() => !!(window as any).detached)).toBe(
+          false,
+        );
+      }
+    }
     await page.locator("article .card").first().click();
     const video = page.locator(".watch video");
     await expect(video).toHaveAttribute(
@@ -182,6 +208,13 @@ for (const mode of [
               ? "webm"
               : "video"),
     );
+    if (mode.endsWith("preparation")) {
+      expect(lookups).toBe(1);
+      expect(await video.evaluate((v) => v === (window as any).detached)).toBe(
+        mode === "bounded preparation",
+      );
+      return;
+    }
     expect(grants[0]).toBe(signed);
     if (mode === "channel quality") {
       await page.getByLabel("Playback settings").click();

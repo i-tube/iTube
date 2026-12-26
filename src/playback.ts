@@ -373,7 +373,7 @@ export function prepareSelection(id: string, settled = false) {
     .catch(() => {});
 }
 // A detached element never starts playback or contributes to watch history.
-function prepareAdjacent(id: string, regular = false) {
+function prepareAdjacent(id: string, regular = false, idleFeed = false) {
   let active = true;
   let release: (() => void) | undefined;
   function dispose() {
@@ -383,14 +383,27 @@ function prepareAdjacent(id: string, regular = false) {
   if (hasOffer(id)) return dispose;
   void streamFor(id)
     .then(async (stream) => {
-      const deadline = streamDeadline(stream.url);
+      const deadline = Math.min(
+        mediaDeadline(stream),
+        cached(id)?.expires ?? Date.now(),
+      );
       const valid = () => active && allowMedia() && deadline > Date.now();
-      // A file preload can fetch an entire adjacent Short. Keep just its
-      // resolved URLs so it cannot starve the playing video and audio.
       if (!valid() || hasOffer(id)) return;
       if (stream.file) {
         connectCDN(stream.url);
-        return;
+        const { selected, tracks } = stream.file;
+        if (!selected.combined && tracks[0]) connectCDN(tracks[0].url);
+        // Only one settled feed candidate, never an unbounded file or a
+        // competing download alongside the playing video.
+        if (
+          !idleFeed ||
+          !(
+            selected.bytes &&
+            selected.bytes > 0 &&
+            selected.bytes <= 2 * 1024 * 1024
+          )
+        )
+          return;
       }
       const el = document.createElement("video");
       el.muted = true;
@@ -418,7 +431,7 @@ function prepareAdjacent(id: string, regular = false) {
       };
       el.addEventListener("error", reject, { once: true });
       slot.onTake = () => el.removeEventListener("error", reject);
-      if (supportsMedia(el)) {
+      if (stream.file || supportsMedia(el)) {
         el.src = stream.url;
         // Safari decides whether to fetch frames for a detached video.
         el.addEventListener(
@@ -495,9 +508,11 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
             innerHeight * 0.45,
           );
           const tile = target?.closest<HTMLElement>("[data-short-id]");
+          const likely =
+            !tile && !inline ? likelyPreview(direction()) : undefined;
           if (
-            tile &&
-            tile === selected &&
+            selected &&
+            (tile === selected || likely === selected) &&
             !document.querySelector(".feedPlayback")
           )
             return;
@@ -509,8 +524,13 @@ export function useFeedPreparation(enabled: boolean, inline: boolean) {
             selected = tile;
             release = prepareAdjacent(tile.dataset.shortId);
           } else if (!inline) {
-            const id = likelyPreview(direction())?.dataset.preview;
-            if (id) prepareSelection(id, true);
+            const id = likely?.dataset.preview;
+            if (!id) return;
+            if (allowMedia() && (cached(id) || Date.now() >= nextFeedRequest)) {
+              selected = likely;
+              nextFeedRequest = Date.now() + 6000;
+              release = prepareAdjacent(id, true, true);
+            } else prepareSelection(id, true);
           }
         },
         inline ? 650 : allowMedia() ? 200 : 350,
@@ -630,9 +650,14 @@ export function useNextLookup(media: MediaRef, id?: string, startup = 0) {
 // Record committed steps only. A feed tap or a long pause resets momentum.
 let stepAt = -Infinity,
   rapid = 0;
+export function clipLookahead(hasToken: boolean) {
+  if (!allowMedia()) return hasToken ? 2 : 1;
+  // Only sequence metadata is fetched deeper in a fast forward run.
+  return performance.now() - stepAt < 1200 && rapid > 0 ? 4 : hasToken ? 3 : 2;
+}
 export function shortStep(direction: number) {
   const now = performance.now();
-  rapid = direction && now - stepAt < 850 ? direction : 0;
+  rapid = direction && (now - stepAt < 850 || direction < 0) ? direction : 0;
   stepAt = direction ? now : -Infinity;
 }
 export function usePreload(
@@ -730,13 +755,19 @@ export function usePreload(
 // playback, network request or AudioContext is needed for this query.
 let probed = false;
 export function warmFormats() {
-  if (probed || navigator.vendor !== "Apple Computer, Inc.") return;
+  if (
+    probed ||
+    !/AppleWebKit/.test(navigator.userAgent) ||
+    /Chrome|Chromium/.test(navigator.userAgent)
+  )
+    return;
   let idle: number | undefined;
   const probe = () => {
     if (!canPrepare() || probed) return;
     probed = true;
     controller.abort();
-    supportsMedia(document.createElement("video"));
+    const probe = document.createElement("video");
+    if (!supportsMedia(probe)) supportsMedia(probe, 'video/webm; codecs="vp9"');
   };
   let timer = 0;
   const stop = () => {

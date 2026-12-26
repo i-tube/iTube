@@ -2040,10 +2040,10 @@ export function Player({
   useRemote(
     media,
     remote,
-    item.short ? () => stepShort(1) : skipNext,
+    item.short ? () => swipeClip(1) : skipNext,
     item.short
       ? previousShort
-        ? () => stepShort(-1)
+        ? () => swipeClip(-1)
         : undefined
       : previousVideo
         ? () => previousVideo(listening)

@@ -341,6 +341,16 @@ export function useGestures(
         if (!placed.current!.edge)
           place({ ...placed.current!, x: rect.left, y: rect.top }, true);
       }
+      if (callbacks.current.stepShort && !points.size) {
+        // A second flick may start before the previous transition ends.
+        for (const el of [stage, ...root.querySelectorAll(".swipePreview")])
+          for (const a of el.getAnimations())
+            if (a.id === "rebound") a.cancel();
+        for (const old of document.querySelectorAll(".pagingShort")) {
+          old.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+          old.remove();
+        }
+      }
       const point = { x: e.clientX, y: e.clientY };
       points.set(e.pointerId, point);
       horizontal = false;
@@ -686,9 +696,12 @@ export function useGestures(
         root.style.removeProperty("--swipe-y");
         if (!ignore && dragging && e.type !== "pointercancel") {
           if (callbacks.current.stepShort) {
+            // Reversing deliberately before release cancels even a long drag.
             if (
-              Math.abs(delta) > 50 ||
-              (Math.abs(delta) > 26 && speed * Math.sign(delta) > 0.7)
+              !(callbacks.current.firstShort && delta > 0) &&
+              speed * Math.sign(delta) > -0.65 &&
+              (Math.abs(delta) > 50 ||
+                (Math.abs(delta) > 26 && speed * Math.sign(delta) > 0.7))
             ) {
               if (offset && video instanceof HTMLVideoElement) {
                 pageShort(root, video, offset, Math.abs(speed));

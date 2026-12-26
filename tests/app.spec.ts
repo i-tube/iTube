@@ -10475,3 +10475,337 @@ test("release 134 · confirmed bulk history removal clears only selected progres
     ),
   ).toEqual([null, null]);
 });
+
+test.describe("release 135", () => {
+  const prefix = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  test("dragging away cancels without seeking and returning resumes scrubbing", async ({
+    page,
+  }) => {
+    const { tick } = await fixture(page, "Off");
+    await tick(13);
+    const r = (await page.getByLabel("Seek", { exact: true }).boundingBox())!;
+    const y = r.y + r.height / 2,
+      x = r.x + r.width / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await expect(page.locator(".seekDelta")).toContainText("+1:27");
+    await page.mouse.move(x, y + 78);
+    await expect(page.locator(".scrub")).toContainText("Release to cancel");
+    await page.mouse.up();
+    await expect(page.locator("video")).toHaveJSProperty("currentTime", 13);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 80);
+    await page.mouse.move(x, y);
+    await page.mouse.up();
+    await expect(page.locator("video")).toHaveJSProperty("currentTime", 100);
+  });
+  test("holding a comment translates only on request, preserves original timestamps and uses the same translation", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    let actions = 0;
+    await page.route("**/relay", (r) => {
+      if (
+        !r
+          .request()
+          .postDataJSON()
+          .url.includes("/comment/perform_comment_action")
+      )
+        return r.fallback();
+      actions++;
+      expect(r.request().postDataJSON().headers.authorization).toBe(
+        "Bearer test",
+      );
+      return r.fulfill({
+        json: {
+          frameworkUpdates: {
+            entityBatchUpdate: {
+              mutations: [
+                {
+                  payload: {
+                    commentEntityPayload: {
+                      translatedContent: {
+                        content: "Translated introduction 0:34",
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+    });
+    await page.locator(".commentCard .preview").click();
+    const comment = page.locator(".discussion .comment").first();
+    const rect = (await comment.locator(".commentText").first().boundingBox())!;
+    await page.mouse.move(rect.x + 9, rect.y + 9);
+    await page.mouse.down();
+    const translate = comment.getByText("Translate with YouTube");
+    await expect(translate).toBeVisible();
+    await page.mouse.up();
+    expect(actions).toBe(0);
+    await translate.click();
+    await expect(comment).toContainText("Translated introduction");
+    await comment.getByText("Show original", { exact: true }).click();
+    await expect(comment).toContainText("Intro 0:34");
+    await comment.getByText("Show translation", { exact: true }).click();
+    expect(actions).toBe(1);
+    await comment.getByRole("button", { name: "0:34" }).click();
+    await expect(page.locator("video")).toHaveAttribute("data-time", "34");
+  });
+  test("Top and Newest retain separate loaded trees and scroll positions", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    await page.locator(".commentCard .preview").click();
+    const panel = page.locator(".discussion"),
+      list = panel.locator(".commentList");
+    await panel.getByText("2 replies").click();
+    await panel.getByText("More replies").click();
+    await list.evaluate((n) => (n.scrollTop = 245));
+    await expect(list).toHaveClass(/scrollingDown/);
+    await panel.getByText("Newest").dispatchEvent("click");
+    await expect(panel.getByText("New comment")).toBeVisible();
+    await panel.getByText("Top", { exact: true }).click();
+    await expect(panel.getByText("Second reply")).toBeVisible();
+    await expect
+      .poll(() => list.evaluate((n) => n.scrollTop))
+      .toBeGreaterThan(200);
+  });
+  for (const width of [320, 390, 430])
+    test(
+      "mobile discussion fits the keyboard and recovers at " + width,
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.addInitScript(() =>
+          Object.defineProperty(navigator, "standalone", { value: true }),
+        );
+        await fixture(page, "Off");
+        await page.locator(".commentCard .preview").click();
+        const sheet = page.locator(".discussion");
+        await sheet.getByText("Pinned by creator").waitFor();
+        await sheet.locator("textarea").focus();
+        await page.evaluate(() => {
+          Object.defineProperty(visualViewport!, "height", {
+            value: 462,
+            configurable: true,
+          });
+          visualViewport!.dispatchEvent(new Event("resize"));
+        });
+        await expect
+          .poll(() =>
+            sheet
+              .locator("footer")
+              .evaluate((el) => el.getBoundingClientRect().bottom),
+          )
+          .toBeLessThanOrEqual(463);
+        await page.evaluate(() => {
+          Reflect.deleteProperty(visualViewport!, "height");
+          visualViewport!.dispatchEvent(new Event("resize"));
+        });
+        await expect
+          .poll(() =>
+            sheet
+              .locator("footer")
+              .evaluate((el) => el.getBoundingClientRect().bottom),
+          )
+          .toBeGreaterThan(800);
+        await sheet.locator("textarea").blur();
+        await sheet.locator(".commentMenu").first().click();
+        expect(
+          await sheet.evaluate((n) => n.scrollWidth - n.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        const png = await page.screenshot({ animations: "disabled" });
+        if (process.env.ITUBE_INSPECT)
+          (await import("node:fs")).writeFileSync(
+            test.info().outputPath("discussion.png"),
+            png,
+          );
+        await test.info().attach("comments-" + width, {
+          body: png,
+          contentType: "image/png",
+        });
+      },
+    );
+  test("a deliberate reversal cancels a Short swipe", async ({ page }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("/reel_watch_sequence")
+        ? r.fulfill({
+            json: {
+              entries: ["abcdefghijk", "12345678901"].map((videoId) => ({
+                command: { reelWatchEndpoint: { videoId } },
+              })),
+            },
+          })
+        : r.fallback(),
+    );
+    await page.getByLabel("Watch Shorts").click();
+    const v = page.locator(".reel video");
+    await expect(v).toHaveAttribute("data-stream", /googlevideo/);
+    const old = await v.elementHandle();
+    await page.mouse.move(160, 520);
+    await page.mouse.down();
+    await page.mouse.move(160, 160, { steps: 2 });
+    await page.mouse.move(160, 395);
+    await page.mouse.up();
+    await expect(page.locator(".pagingShort")).toHaveCount(0);
+    expect(await old!.evaluate((el) => el.isConnected)).toBe(true);
+  });
+  test("ranked Home moves locally completed videos below unseen choices", async ({
+    page,
+  }) => {
+    await page.addInitScript((p) => {
+      localStorage.setItem(p + "localRank", "true");
+      localStorage.setItem(
+        p + "pos:abcdefghijk",
+        JSON.stringify({ time: 198, length: 200 }),
+      );
+    }, prefix);
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("/browse")
+        ? r.fulfill({
+            json: {
+              contents: ["abcdefghijk", "12345678901"].map((videoId, i) => ({
+                videoRenderer: {
+                  title: { simpleText: i ? "Lake" : "Ocean sunset" },
+                  videoId,
+                },
+              })),
+            },
+          })
+        : r.fallback(),
+    );
+    await page.getByLabel("Refresh", { exact: true }).click();
+    await expect(page.getByText("Lake", { exact: true })).toBeAttached();
+    await expect(page.locator("article")).toHaveCount(2);
+    await page.getByRole("button", { name: "For you", exact: true }).click();
+    await expect(page.locator("article").first()).toContainText("Lake");
+    await expect(page.locator("article").last()).toContainText(
+      "Already finished",
+    );
+  });
+});
+
+test("release 135 · standalone back preserves the visible card when earlier rows grow", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "standalone", { value: true }),
+  );
+  await fixture(page, "Off", false, "", false);
+  await page.route("**/relay", (r) =>
+    r.request().postDataJSON().url.includes("/browse")
+      ? r.fulfill({
+          json: {
+            contents: Array.from({ length: 15 }, (_, i) => ({
+              videoRenderer: {
+                videoId: String(i).padStart(11, "0"),
+                title: { simpleText: "Card " + i },
+              },
+            })),
+          },
+        })
+      : r.fallback(),
+  );
+  await page.getByLabel("Refresh", { exact: true }).click();
+  const card = page.locator('main [data-prepare="00000000005"] .thumb');
+  await card.waitFor();
+  await page.addStyleTag({ content: ".installedFeed{overflow-anchor:none}" });
+  await card.evaluate((n) => n.scrollIntoView({ block: "center" }));
+  const y = (await card.boundingBox())!.y;
+  await page.getByLabel("Search", { exact: true }).dispatchEvent("click");
+  await page.getByLabel("Search YouTube").waitFor();
+  await page.addStyleTag({
+    content: "main article:first-child {margin-bottom:160px!important}",
+  });
+  await page.evaluate(() => history.back());
+  await expect(card).toBeInViewport();
+  await expect
+    .poll(async () => Math.abs((await card.boundingBox())!.y - y))
+    .toBeLessThan(3);
+});
+
+for (const width of [320, 390, 430])
+  test(
+    "release 135 · installed mobile screen audit " + width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 320 ? 650 : 844 });
+      await page.addInitScript(() =>
+        Object.defineProperty(navigator, "standalone", { value: true }),
+      );
+      await fixture(page, "Off", false, "", false);
+      const nav = page.locator("nav");
+      async function capture(label: string) {
+        const overflow = await page.evaluate(() =>
+          Math.max(
+            ...Array.from(
+              document.querySelectorAll("main, .watch,dialog[open],nav"),
+            ).map((el) => el.scrollWidth - el.clientWidth),
+          ),
+        );
+        expect(overflow, label).toBeLessThanOrEqual(2);
+        const png = await page.screenshot({ animations: "disabled" });
+        await test
+          .info()
+          .attach(label, { body: png, contentType: "image/png" });
+        if (process.env.ITUBE_INSPECT)
+          (await import("node:fs")).writeFileSync(
+            test.info().outputPath(label + ".png"),
+            png,
+          );
+      }
+      await page.getByText("Ocean sunset").waitFor();
+      await capture("Home");
+      for (const tab of ["Subscriptions", "History", "You", "Home"]) {
+        const button = nav.getByRole("button", { name: tab, exact: true });
+        await button.click();
+        await expect(button).toHaveAttribute("aria-current", "page");
+        if (tab !== "You") await page.locator("article").first().waitFor();
+        await capture(tab);
+      }
+      await page.getByLabel("Search", { exact: true }).click();
+      await page.getByLabel("Search YouTube").waitFor();
+      await capture("Search");
+      await page.evaluate(() => history.back());
+      await page.getByText("Ocean sunset").click();
+      await page.locator(".watch video").waitFor();
+      await capture("Player");
+      await page.getByLabel("Playback settings").click();
+      await capture("Playback");
+      await page.getByLabel("Close", { exact: true }).click();
+      await page.getByLabel("Minimize").click();
+      await page.locator(".mini").waitFor();
+      await capture("Mini");
+      await page.getByLabel("Close player").click();
+      await page.route("**/relay", (r) =>
+        r.request().postDataJSON().url.includes("/reel_watch_sequence")
+          ? r.fulfill({
+              json: {
+                entries: ["abcdefghijk", "12345678901"].map((videoId) => ({
+                  command: { reelWatchEndpoint: { videoId } },
+                })),
+              },
+            })
+          : r.fallback(),
+      );
+      await page.getByLabel("Watch Shorts").click();
+      await page.locator(".reel video").waitFor();
+      await capture("Shorts");
+      for (const control of await page
+        .locator(".reel .playerTop button,.reel .shortActions button")
+        .all()) {
+        const r = await control.boundingBox();
+        if (!r) continue;
+        expect(r.width).toBeGreaterThanOrEqual(44);
+        expect(r.height).toBeGreaterThanOrEqual(44);
+      }
+      await page.getByLabel("Back to feed").click();
+      await expect(
+        page.locator(".watch,.pagingShort,.slidingBack"),
+      ).toHaveCount(0);
+    },
+  );

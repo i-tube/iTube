@@ -183,11 +183,14 @@ export function Timeline({
     time: number;
     fine: boolean;
     precise?: boolean;
+    cancel?: boolean;
   }>();
   const drag = useRef<{
     x: number;
     y: number;
     raw: number;
+    cancel?: boolean;
+    origin: number;
     lastTick: number;
     time: number;
     id: number;
@@ -257,6 +260,17 @@ export function Timeline({
     const from = drag.current;
     if (!from || from.id !== e.pointerId) return;
     const lift = from.y - e.clientY;
+    // Below the rail cancels. In landscape the rail is near the bottom,
+    // so the far edge above the precision range is also a cancel target.
+    from.cancel =
+      !short &&
+      (lift < (from.cancel ? -38 : -56) ||
+        lift > Math.max(175, from.y * 0.8) - (from.cancel ? 12 : 0));
+    if (from.cancel) {
+      from.x = e.clientX;
+      show({ time: from.origin, fine: false, cancel: true });
+      return;
+    }
     const fine = lift > (preview?.fine ? 22 : 38);
     const precise = lift > (preview?.precise ? 80 : 100);
     const delta =
@@ -320,6 +334,9 @@ export function Timeline({
                 ",100% - min(139px,50%))",
           }}
         >
+          {preview.cancel && (
+            <strong role="status">{tr("Release to cancel")}</strong>
+          )}
           {strip ? (
             <div className="storyStrip">
               {[-2, -1, 0, 1, 2].map((n) => (
@@ -338,7 +355,7 @@ export function Timeline({
           ) : (
             board && <Frame board={board} time={display} length={length} />
           )}
-          {!preview.fine && board && (
+          {!preview.fine && !preview.cancel && board && (
             <small>{tr("Pull up for precise seeking")}</small>
           )}
           <strong>
@@ -351,6 +368,15 @@ export function Timeline({
                 : current && current.time > 0 && current.time === display
                   ? tr(" · Chapter")
                   : ""}
+            {!preview.cancel &&
+              drag.current &&
+              Math.abs(display - drag.current.origin) >= 1 && (
+                <span className="seekDelta">
+                  {" "}
+                  {display >= drag.current.origin ? "+" : "−"}
+                  {clock(Math.abs(display - drag.current.origin))}
+                </span>
+              )}
           </strong>
           {preview.fine && (
             <small>
@@ -425,6 +451,7 @@ export function Timeline({
               x: e.clientX,
               y: e.clientY,
               raw: time,
+              origin: media.current!.currentTime,
               time: snap(time, r.width),
             };
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -434,7 +461,7 @@ export function Timeline({
           onPointerUp={(e) => {
             if (drag.current?.id !== e.pointerId) return;
             move(e);
-            seek(drag.current.time);
+            if (!drag.current.cancel) seek(drag.current.time);
             drag.current = null;
             show(undefined);
           }}

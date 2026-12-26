@@ -9,7 +9,8 @@ export async function freshRecommendations(
   first: Page,
   active: () => boolean,
   hidden: Set<string>,
-  deep = false,
+  deep: boolean,
+  progress: (v: Page["items"][number]) => number,
 ) {
   const seen = new Set(recent.get(user));
   for (const v of previous.items) seen.add(v.id);
@@ -24,7 +25,7 @@ export async function freshRecommendations(
   if (
     !head.length ||
     (!deep && !head.every((v) => seen.has(v.id))) ||
-    (deep && head.every((v) => !seen.has(v.id)))
+    (deep && head.every((v) => !seen.has(v.id) && !(progress(v) >= 90)))
   )
     return first;
   const earlier = videos(previous);
@@ -43,11 +44,14 @@ export async function freshRecommendations(
     returning && previous.client === first.client && previous.token
       ? { ...first, token: previous.token }
       : first;
+  // Deep pulls should not stop on a full page of finished videos.
+  const novel = (v: Page["items"][number]) =>
+    !seen.has(v.id) && (!deep || !(progress(v) >= 90));
   const freshCount = () =>
     new Set(
       pages.flatMap((p) =>
         videos(p)
-          .filter((v) => !seen.has(v.id))
+          .filter(novel)
           .map((v) => v.id),
       ),
     ).size;
