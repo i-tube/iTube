@@ -14,18 +14,11 @@ import {
   Share2,
 } from "lucide-react";
 import type { Video } from "./browser";
-import { type Chapter, clock } from "./chapters";
+import { type Chapter, clock, timestamp } from "./chapters";
 import { tr } from "./locale";
 import { Frame } from "./Seek";
 import { SaveMoment } from "./Personal";
 import "./chapterList.css";
-
-function timestamp(text: string) {
-  if (!/^(?:\d{1,3}:)?\d{1,3}:[0-5]\d$/.test(text)) return;
-  const parts = text.split(":").map(Number);
-  if (parts.length === 3 && parts[1] >= 60) return;
-  return parts.reduce((total, x) => total * 60 + x, 0);
-}
 
 export function ChapterList({
   chapters,

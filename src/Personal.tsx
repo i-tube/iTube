@@ -1,15 +1,10 @@
+import { Moments, moments } from "./Moments";
 import { tr } from "./locale";
 import { ClipLibrary } from "./ClipTools";
 import { TranscriptLibrary } from "./Sections";
 import { Studio } from "./Studio";
 import { useState, useEffect, useContext } from "react";
-import {
-  Bookmark,
-  ChartColumn,
-  ListVideo,
-  ChevronRight,
-  Trash2,
-} from "lucide-react";
+import { Bookmark, ChartColumn, ListVideo, ChevronRight } from "lucide-react";
 import { browse, type Video } from "./browser";
 import { isGuest } from "./guest";
 
@@ -139,8 +134,6 @@ export function FilterOptions({
   );
 }
 
-type Moment = { video: Video; time: number; collection?: string; note: string };
-const moments = () => read<Moment[]>("moments", []);
 export function SaveMoment({
   video,
   time,
@@ -208,63 +201,6 @@ export function SaveMoment({
       />
       <button className="primaryLocal">{tr("Save moment")}</button>
     </form>
-  );
-}
-function Moments() {
-  const { play } = useContext(Context);
-  const [rows, set] = useState(moments);
-  const [group, select] = useState("");
-  return (
-    <>
-      {!rows.length && (
-        <p>
-          {tr(
-            "Open playback settings and tap Save moment to bookmark a timestamp.",
-          )}
-        </p>
-      )}
-      {rows.some((m) => m.collection) && (
-        <select
-          aria-label={tr("Moment collection")}
-          value={group}
-          onChange={(e) => select(e.target.value)}
-        >
-          <option value="">{tr("All collections")}</option>
-          {[...new Set(rows.map((m) => m.collection).filter(Boolean))].map(
-            (c) => (
-              <option key={c}>{c}</option>
-            ),
-          )}
-        </select>
-      )}
-      {rows
-        .filter((m) => !group || m.collection === group)
-        .map((m) => (
-          <div className="moment" key={m.video.id + ":" + m.time}>
-            <button onClick={() => play(m.video, undefined, m.time)}>
-              <div className="thumb">
-                <Thumbnail id={m.video.id} />
-              </div>
-              <span>
-                {m.video.title}
-                <small>
-                  {clock(m.time)} · {m.note || m.video.by}
-                </small>
-              </span>
-            </button>
-            <button
-              aria-label={"Delete moment at " + clock(m.time)}
-              onClick={() => {
-                const rest = rows.filter((x) => x !== m);
-                store("moments", rest);
-                set(rest);
-              }}
-            >
-              <Trash2 size={18} />
-            </button>
-          </div>
-        ))}
-    </>
   );
 }
 type Start = (rows: Video[]) => void;
@@ -532,7 +468,7 @@ export function PersonalLibrary({
       ).map(([name, Icon]) => (
         <button key={name} onClick={() => show(name)}>
           <Icon />
-          {name}
+          {tr(name)}
           <ChevronRight />
         </button>
       ))}
@@ -553,7 +489,7 @@ export function PersonalLibrary({
                 }}
               />
             ) : page === "Moments" ? (
-              <Moments />
+              <Moments close={() => show("")} />
             ) : page === "Smart playlists" ? (
               <Smart history={history} start={start} />
             ) : (

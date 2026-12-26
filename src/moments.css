@@ -1,0 +1,66 @@
+.momentLibrary,
+.momentEdit,
+.momentBulk,
+.momentEdit label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.momentLibrary input,
+.momentLibrary select,
+.momentSearch {
+  font: inherit;
+  font-size: 16px;
+  background: var(--soft);
+  border: 0;
+  color: inherit;
+  border-radius: 16px;
+  padding: 10px 12px;
+  width: 100%;
+  min-height: 44px;
+}
+.momentSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.momentSearch input {
+  background: none;
+  min-height: 24px;
+  padding: 0;
+  min-width: 0;
+}
+.momentLibrary .moment button {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 12px;
+}
+.momentLibrary .moment button:last-child:not(:first-child) {
+  width: 44px;
+  justify-content: center;
+}
+.momentLibrary .moment button[aria-pressed] {
+  padding: 8px;
+  background: var(--soft);
+}
+.momentLibrary .moment button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px light-dark(#065fd4, #65baff);
+}
+.momentLibrary time {
+  font-variant-numeric: tabular-nums;
+  color: light-dark(#065fd4, #65baff);
+}
+.momentLibrary h3 {
+  margin: 10px 0;
+  font-size: 17px;
+}
+.momentBulk {
+  border-bottom: 1px solid var(--hair);
+  padding-bottom: 12px;
+}
+.momentLibrary .personalChips button {
+  min-height: 44px;
+}
