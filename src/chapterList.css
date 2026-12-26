@@ -15,6 +15,7 @@
 .chapterNav {
   margin: 4px 0 10px;
 }
+.chapterNav .findChapter,
 .chapterNav input {
   background: light-dark(#e2e2e8, #29292e);
   border: none;
@@ -93,4 +94,10 @@
 }
 .chapterCommand {
   color: light-dark(#065fd4, #65baff);
+}
+.chapterNav .findChapter {
+  width: auto;
+  justify-content: center;
+  font-size: 15px;
+  padding: 6px;
 }

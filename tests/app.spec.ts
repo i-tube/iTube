@@ -11346,6 +11346,26 @@ test.describe("release 138 · chapter drawer", () => {
       sheet: page.getByRole("dialog"),
     };
   }
+  test("swipe down across the search control dismisses the drawer", async ({
+    page,
+  }) => {
+    const { sheet, video } = await setup(page);
+    await sheet.getByRole("button", { name: "Find chapter" }).evaluate((el) => {
+      for (const [type, y] of [
+        ["touchstart", 80],
+        ["touchmove", 220],
+        ["touchend", 0],
+      ] as const) {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "touches", {
+          value: y ? [{ clientY: y, clientX: 140 }] : [],
+        });
+        el.dispatchEvent(event);
+      }
+    });
+    await expect(sheet).toHaveCount(0);
+    await expect(video).toHaveJSProperty("currentTime", 25);
+  });
   test("progress, title filtering and exact timestamp seek", async ({
     page,
   }) => {
@@ -11361,6 +11381,7 @@ test.describe("release 138 · chapter drawer", () => {
     await tick(75);
     await expect(active).toContainText("Waves");
     await expect(active).toContainText("2:05 left");
+    await sheet.getByRole("button", { name: "Find chapter" }).tap();
     const input = sheet.getByLabel("Find chapter");
     await input.fill("stAr");
     await expect(sheet.locator(".chapterEntry")).toHaveCount(1);

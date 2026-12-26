@@ -5,6 +5,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  Search,
   ChevronLeft,
   ChevronRight,
   Ellipsis,
@@ -49,6 +50,7 @@ export function ChapterList({
   stop: () => void;
   live: boolean;
 }) {
+  const [editing, edit] = useState(false);
   const [query, search] = useState("");
   const [menu, open] = useState<number>();
   const [saving, save] = useState<Chapter>();
@@ -117,16 +119,27 @@ export function ChapterList({
         >
           <ChevronLeft />
         </button>
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => {
-            search(e.target.value);
-            open(undefined);
-          }}
-          placeholder={tr("Title or timestamp")}
-          aria-label={tr("Find chapter")}
-        />
+        {editing ? (
+          <input
+            autoFocus
+            onBlur={() => {
+              if (!query) edit(false);
+            }}
+            type="search"
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              open(undefined);
+            }}
+            placeholder={tr("Title or timestamp")}
+            aria-label={tr("Find chapter")}
+          />
+        ) : (
+          <button className="findChapter" onClick={() => edit(true)}>
+            <Search size={17} />
+            {tr("Find chapter")}
+          </button>
+        )}
         <button
           aria-label={tr("Next chapter")}
           disabled={current + 1 >= chapters.length}
