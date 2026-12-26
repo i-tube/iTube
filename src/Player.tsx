@@ -863,8 +863,19 @@ export function Player({
         // it as HTTP 403 when the browser actually supplies that status.
         const denied =
           status === 403 || /\b403\b/.test(element.error?.message ?? "");
+        // WebKit can reject a replacement manifest via play() before (or
+        // instead of) firing error. The stall already spent the normal retry.
+        const nativeRejection =
+          !denied &&
+          !!activeStream &&
+          engine === "Native HLS" &&
+          !activeStream.live &&
+          !item.live &&
+          (code === "media" || code === "play") &&
+          element.error?.code === 4;
         const directFailure =
           denied ||
+          nativeRejection ||
           (!!activeStream?.file &&
             (!!companion ||
               code === "media" ||
@@ -897,7 +908,11 @@ export function Player({
         if (suspended || document.hidden) return;
         // Treat video, audio and play() errors from one source as a
         // single incident. Always ask for fresh metadata after dropping it.
-        if (directFailure && navigator.onLine && mediaRefreshes.current < 2) {
+        if (
+          directFailure &&
+          navigator.onLine &&
+          mediaRefreshes.current < (nativeRejection ? 1 : 2)
+        ) {
           const delay =
             mediaRefreshes.current++ === 0
               ? denied && activeStream?.file?.alternate
