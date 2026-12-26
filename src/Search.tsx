@@ -74,7 +74,15 @@ export function SearchBox({
       return;
     }
     const local = prefix
-      ? read<string[]>("search", [])
+      ? [
+          ...new Set([
+            ...read<string[]>("search", []),
+            ...read<{ term: string }[]>("searchPins", []).map((x) => x.term),
+            ...read<{ title: string }[]>("foundVideos", [])
+              .map((x) => x.title)
+              .filter(Boolean),
+          ]),
+        ]
           .filter(
             (s) =>
               s.toLocaleLowerCase().includes(prefix) &&

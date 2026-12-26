@@ -10809,3 +10809,431 @@ for (const width of [320, 390, 430])
       ).toHaveCount(0);
     },
   );
+test.describe("release 136", () => {
+  const profile = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  const btn = (p: Page, name: string) =>
+    p.getByRole("button", { name, exact: true });
+  const video = (videoId: string, title: string, by = "Blue") => ({
+    videoRenderer: {
+      title: { simpleText: title },
+      ownerText: { simpleText: by },
+      videoId,
+    },
+  });
+  const search = async (page: Page, q: string) => {
+    await btn(page, "Search").click();
+    await page.getByLabel("Search YouTube").fill(q);
+    await page.getByLabel("Search YouTube").press("Enter");
+  };
+  test("topic, discovery and posts stay distinct", async ({ page }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      (p) =>
+        localStorage.setItem(
+          p + "history",
+          JSON.stringify([
+            { id: "11111111111", title: "Old", by: "Blue", channel: "" },
+          ]),
+        ),
+      profile,
+    );
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("/browse")
+        ? r.fulfill({
+            json: {
+              contents: [
+                video("abcdefghijk", "Ocean sunset"),
+                video("zyxwvutsrqp", "Ocean sunrise", "Red"),
+                video("22222222222", "Clouds", "Blue"),
+                {
+                  backstagePostRenderer: {
+                    postId: "postId1234",
+                    contentText: { simpleText: "River post" },
+                  },
+                },
+              ],
+            },
+          })
+        : r.fallback(),
+    );
+    await btn(page, "Refresh").click();
+    await btn(page, "#ocean").click();
+    await expect(page.locator("article")).toHaveCount(2);
+    await btn(page, "Discover").click();
+    await expect(page.locator("article")).toHaveCount(1);
+    await expect(page.locator("article")).toContainText("Ocean sunrise");
+    await btn(page, "Community").click();
+    await expect(page.locator(".homePost")).toContainText("River post");
+    await expect(page.locator("article")).toHaveCount(0);
+  });
+  test("podcast follow, speed, audio queue and local progress", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (r) => {
+      const { url, body } = r.request().postDataJSON();
+      if (url.includes("/search"))
+        return r.fulfill({
+          json: {
+            contents: [
+              {
+                playlistRenderer: {
+                  playlistId: "PL000000000000",
+                  title: { simpleText: "River show" },
+                },
+              },
+            ],
+          },
+        });
+      if (
+        url.includes("/browse") &&
+        JSON.parse(body).browseId === "VLPL000000000000"
+      )
+        return r.fulfill({
+          json: {
+            contents: [
+              video("abcdefghijk", "River first"),
+              video("12345678901", "River second"),
+            ],
+          },
+        });
+      return r.fallback();
+    });
+    await search(page, "River");
+    await page.getByRole("button", { name: /River show/ }).click();
+    await btn(page, "Follow as podcast").click();
+    await page
+      .locator("nav")
+      .getByRole("button", { name: "You", exact: true })
+      .click();
+    await page.locator(".podcasts > summary").click();
+    await page.locator(".podcasts details summary").click();
+    await page.getByLabel("Show speed").selectOption("1.5");
+    await page.locator(".listenNow").click();
+    const audio = page.locator(".watch audio");
+    await expect(audio).toHaveAttribute("data-stream", /audio.m4a/);
+    await expect(audio).toHaveJSProperty("playbackRate", 1.5);
+    await audio.evaluate((el: HTMLAudioElement) => {
+      el.dispatchEvent(new Event("playing"));
+      el.currentTime = 41;
+      el.dispatchEvent(new Event("timeupdate"));
+      el.dispatchEvent(new Event("pause"));
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (p) =>
+            JSON.parse(localStorage.getItem(p + "listen:abcdefghijk") || "null")
+              ?.time,
+          profile,
+        ),
+      )
+      .toBe(41);
+    expect(
+      await page.evaluate(
+        (p) => localStorage.getItem(p + "pos:abcdefghijk"),
+        profile,
+      ),
+    ).toBeNull();
+  });
+  test("channel series, community endpoint and podcasts", async ({ page }) => {
+    const id = "UC" + "a".repeat(22);
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (r) => {
+      const { url, body } = r.request().postDataJSON();
+      if (url.includes("/search"))
+        return r.fulfill({
+          json: {
+            contents: [
+              {
+                channelRenderer: {
+                  channelId: id,
+                  title: { simpleText: "Blue Channel" },
+                },
+              },
+            ],
+          },
+        });
+      if (!url.includes("/browse")) return r.fallback();
+      const { params } = JSON.parse(body);
+      const contents =
+        params === "posts"
+          ? [
+              {
+                backstagePostRenderer: {
+                  postId: "postId1234",
+                  contentText: { simpleText: "Channel update" },
+                },
+              },
+            ]
+          : params === "podcasts"
+            ? [
+                {
+                  playlistRenderer: {
+                    playlistId: "PL000000000000",
+                    title: { simpleText: "Test podcast" },
+                  },
+                },
+              ]
+            : [
+                video("abcdefghijk", "Trip Episode 2"),
+                video("12345678901", "Trip Episode 1"),
+              ];
+      return r.fulfill({
+        json: {
+          contents: {
+            tabs: ["posts", "podcasts"].map((key) => ({
+              tabRenderer: {
+                tabIdentifier: key,
+                endpoint: { browseEndpoint: { browseId: id, params: key } },
+              },
+            })),
+            contents,
+          },
+        },
+      });
+    });
+    await search(page, "Blue");
+    await page.getByRole("button", { name: /Blue Channel/ }).click();
+    await page.getByText(/Episode series ·/).click();
+    await expect(btn(page, "Play in order")).toBeVisible();
+    await btn(page, "Community").click();
+    await expect(page.locator(".homePost")).toContainText("Channel update");
+    await btn(page, "Podcasts").click();
+    await expect(btn(page, "Test podcast Playlist")).toBeVisible();
+  });
+  test("estimated language and local results, new saved query hits on rerun", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    let extra = false;
+    await page.route("**/relay", (r) =>
+      r.request().postDataJSON().url.includes("/search")
+        ? r.fulfill({
+            json: {
+              contents: [
+                video("zyxwvutsrqp", "The river"),
+                video("22222222222", "Der Fluss"),
+                ...(extra ? [video("00000000000", "A new river")] : []),
+              ],
+            },
+          })
+        : r.fallback(),
+    );
+    await search(page, "river");
+    await page.getByLabel("Estimated language").selectOption("de");
+    await expect(page.locator("article")).toHaveCount(1);
+    await expect(page.locator("article")).toContainText("Der Fluss");
+    await btn(page, "Save search").click();
+    extra = true;
+    await page
+      .locator("nav")
+      .getByRole("button", { name: "Home", exact: true })
+      .click();
+    await search(page, "river");
+    await expect(page.locator("article")).toHaveCount(3);
+    await page.locator(".localHits summary").click();
+    await expect(page.locator(".localHits .episodeRow")).toContainText(
+      "A new river",
+    );
+  });
+  test("following Shorts never mix in unrelated recommendations", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.route("**/relay", (r) => {
+      const { url } = r.request().postDataJSON();
+      if (url.includes("/browse"))
+        return r.fulfill({
+          json: {
+            contents: [
+              {
+                reelItemRenderer: {
+                  videoId: "abcdefghijk",
+                  headline: { simpleText: "From a follow" },
+                },
+              },
+            ],
+          },
+        });
+      if (url.includes("reel_watch_sequence"))
+        return r.fulfill({
+          json: {
+            entries: [
+              { command: { reelWatchEndpoint: { videoId: "00000000000" } } },
+            ],
+          },
+        });
+      return r.fallback();
+    });
+    await page
+      .locator(".chips")
+      .getByRole("button", { name: "Shorts", exact: true })
+      .first()
+      .click();
+    await btn(page, "Following").click();
+    await page.locator(".shortFeeds .clipOpen").click();
+    await expect(page.locator(".reel .stage")).toHaveAttribute(
+      "data-clip",
+      "abcdefghijk",
+    );
+    await page.mouse.move(160, 450);
+    await page.mouse.down();
+    await page.mouse.move(160, 180, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByText("End of followed Shorts")).toBeVisible();
+    await expect(page.locator(".reel .stage")).toHaveAttribute(
+      "data-clip",
+      "abcdefghijk",
+    );
+  });
+  test("multiple network transitions keep the buffered player and its position", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const ids = lookups(page);
+    const { tick } = await fixture(page, "Off");
+    for (let i = 0; i < 4; i++) {
+      await tick(31 + i);
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("offline"));
+        window.dispatchEvent(new Event("online"));
+      });
+      await tick(32 + i);
+      await page.clock.fastForward(4200);
+    }
+    expect(ids).toHaveLength(1);
+    await expect(page.locator(".watch video")).toHaveJSProperty(
+      "currentTime",
+      35,
+    );
+  });
+  for (const [width, height, theme] of [
+    [320, 680, "dark"],
+    [390, 844, "light"],
+    [844, 390, "dark"],
+    [932, 430, "light"],
+  ] as const) {
+    test("installed library " + width + " " + theme, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "standalone", { value: true });
+        localStorage.setItem("itube:language", "de");
+      });
+      await fixture(page, "Off", false, "", false);
+      await page.locator("nav button").last().click();
+      await page.locator(".podcasts summary").click();
+      await expect(page.locator(".podcasts p")).toContainText("Playlist");
+      expect(
+        await page
+          .locator(".podcasts")
+          .evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      const png = await page.screenshot({ animations: "disabled" });
+      await test
+        .info()
+        .attach("library", { body: png, contentType: "image/png" });
+      if (process.env.ITUBE_INSPECT)
+        (await import("node:fs")).writeFileSync(
+          test.info().outputPath("library.png"),
+          png,
+        );
+    });
+  }
+});
+test("release 136 · in-memory comment hits in global search", async ({
+  page,
+}) => {
+  await fixture(page, "Off");
+  await page.locator(".commentCard .preview").click();
+  await page.getByText("Message 7", { exact: true }).waitFor();
+  await page
+    .locator(".discussionHead")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await page.getByLabel("Minimize").click();
+  await page.getByLabel("Close player").click();
+  await page.route("**/relay", (r) =>
+    r.request().postDataJSON().url.includes("/search")
+      ? r.fulfill({ json: { contents: [] } })
+      : r.fallback(),
+  );
+  await page.getByLabel("Search", { exact: true }).click();
+  const box = page.getByLabel("Search YouTube");
+  await box.fill("Message 7");
+  await box.press("Enter");
+  await page.locator(".localHits summary").click();
+  await expect(page.locator(".localHits .episodeRow")).toContainText(
+    "@viewer · Message 7",
+  );
+});
+test("release 136 · swipe left from the Short opens its creator without another clip", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  const id = "UC" + "a".repeat(22);
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (url.includes("reel_watch_sequence"))
+      return r.fulfill({
+        json: {
+          entries: [
+            { command: { reelWatchEndpoint: { videoId: "abcdefghijk" } } },
+          ],
+        },
+      });
+    if (url.includes("/next"))
+      return r.fulfill({
+        json: {
+          videoMetadataRenderer: {
+            owner: {
+              videoOwnerRenderer: {
+                title: { simpleText: "River Films" },
+                navigationEndpoint: { browseEndpoint: { browseId: id } },
+              },
+            },
+          },
+        },
+      });
+    if (url.includes("/browse") && JSON.parse(body).browseId === id)
+      return r.fulfill({
+        json: {
+          contents: [],
+          metadata: { channelMetadataRenderer: { title: "River Films" } },
+        },
+      });
+    return r.fallback();
+  });
+  await page.getByLabel("Watch Shorts").click();
+  await expect(page.locator(".shortInfo")).toContainText("River Films");
+  await page.mouse.move(260, 380);
+  await page.mouse.down();
+  await page.mouse.move(60, 382, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.locator(".channelHero")).toContainText("River Films");
+  await expect(page.locator(".reel")).toHaveCount(0);
+});
+test("release 136 · reconnect retries a stranded first frame once", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const ids = lookups(page);
+  await fixture(page, "Off", false, "", false);
+  await page.evaluate(() => {
+    HTMLMediaElement.prototype.play = () => new Promise<void>(() => {});
+  });
+  await page.getByText("Ocean sunset").click();
+  await expect(page.locator(".watch video")).toHaveAttribute(
+    "data-stream",
+    /googlevideo/,
+  );
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await page.clock.fastForward(5900);
+  expect(ids).toHaveLength(1);
+  await page.clock.fastForward(300);
+  await expect.poll(() => ids.length).toBe(2);
+});

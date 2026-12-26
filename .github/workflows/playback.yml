@@ -28,4 +28,5 @@ jobs:
           PORT=4225 node server.mjs >/dev/null 2>&1 &
           trap 'kill "$!"' EXIT
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:4225/ >/dev/null
-          node scripts/check-playback.mjs ${{ matrix.browser }}
+          node scripts/check-playback.mjs ${{ matrix.browser }} --mini
+          node scripts/check-playback.mjs ${{ matrix.browser }} --mini --prepared

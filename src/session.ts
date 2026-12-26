@@ -226,8 +226,14 @@ export function loadGuestPages() {
   try {
     const { at, items } =
       JSON.parse(localStorage.getItem(profileKey("pages")) || "null") || {};
-    if (Date.now() - at < 86400000 && Array.isArray(items))
+    if (Date.now() - at < 86400000 && Array.isArray(items)) {
       snapshots.feeds = items;
+      const y = Number(localStorage.getItem(profileKey("homeScroll")));
+      if (Number.isFinite(y) && y > 0 && items.some((p) => p?.key === "Home/"))
+        snapshots.visits = [
+          { route: { tab: "Home", arg: "", title: "Home" }, y, filter: "All" },
+        ];
+    }
   } catch {}
 }
 export function clearSnapshots() {
@@ -278,12 +284,27 @@ export function saveSnapshot<K extends Slot>(slot: K, items: Data[K]) {
   const key = localKey;
   const rev = ++revision[slot];
   Object.assign(snapshots, { [slot]: items });
-  if (!stopped && profileState().profile === "guest" && slot === "feeds") {
+  if (
+    !stopped &&
+    profileState().profile === "guest" &&
+    (slot === "feeds" || slot === "visits")
+  ) {
     try {
-      localStorage.setItem(
-        profileKey("pages"),
-        JSON.stringify({ at: Date.now(), items }),
-      );
+      if (slot === "feeds")
+        localStorage.setItem(
+          profileKey("pages"),
+          JSON.stringify({ at: Date.now(), items }),
+        );
+      else {
+        const home = [...snapshot("visits")]
+          .reverse()
+          .find((x) => x.route.tab === "Home" && !x.route.selection);
+        if (home)
+          localStorage.setItem(
+            profileKey("homeScroll"),
+            String(home.filter === "All" ? home.y : 0),
+          );
+      }
     } catch {}
     return;
   }

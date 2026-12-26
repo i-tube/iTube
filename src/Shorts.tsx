@@ -171,7 +171,11 @@ export function Shorts({
             key={v.id}
             v={v}
             index={i}
-            queue={{ items: clips, token: fallback ? page?.token || "" : "" }}
+            queue={{
+              following: home.following,
+              items: clips,
+              token: fallback ? page?.token || "" : "",
+            }}
           />
         ))}
       </div>

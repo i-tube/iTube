@@ -17,7 +17,8 @@ const names = [
   "Recent uploads",
   "Watch later",
 ];
-export const homeSections = () => read<string[]>("homeSections", []);
+export const homeSections = () =>
+  read<string[]>("homeSections", ["Continue watching"]);
 export function SectionOptions({
   value,
   set,
@@ -358,12 +359,14 @@ export function SearchLibrary({
 
 type SavedQuery = { term: string; selection?: string };
 export function SearchPins({
+  results,
   query,
   selection,
   run,
 }: {
   query: string;
   selection?: string;
+  results?: Video[];
   run: (q: string, filters?: string) => void;
 }) {
   const [pins, set] = useState(() => read<SavedQuery[]>("searchPins", []));
@@ -375,6 +378,11 @@ export function SearchPins({
     const next = p
       ? pins.filter((x) => x !== p)
       : [{ term: query, selection }, ...pins].slice(0, 30);
+    const key = JSON.stringify([query || p?.term, selection ?? p?.selection]);
+    const seen = read<Record<string, string[]>>("searchSeen", {});
+    if (p) delete seen[key];
+    else seen[key] = (results || []).map((x) => x.id).slice(0, 60);
+    store("searchSeen", Object.fromEntries(Object.entries(seen).slice(-30)));
     store("searchPins", next);
     set(next);
   }

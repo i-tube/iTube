@@ -468,8 +468,8 @@ export function useGestures(
       }
       if (!mini && !dragging && Math.abs(dx) > Math.abs(dy)) {
         if (
-          root.closest(".cinema") &&
-          !callbacks.current.stepShort &&
+          ((root.closest(".cinema") && !callbacks.current.stepShort) ||
+            (callbacks.current.stepShort && dx < 0)) &&
           start.x > 28 &&
           start.x < innerWidth - 28
         ) {

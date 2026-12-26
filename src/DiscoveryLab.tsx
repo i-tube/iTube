@@ -415,7 +415,7 @@ const common = new Set(
     " ",
   ),
 );
-function topics(v: Video) {
+export function topics(v: Video) {
   return [...new Set(v.title.toLowerCase().match(/[\p{L}]{4,}/gu))]
     .filter((t) => !common.has(t))
     .slice(0, 8);

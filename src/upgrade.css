@@ -223,3 +223,204 @@
   max-width: 52%;
   text-overflow: ellipsis;
 }
+
+/* Browse surfaces share the same type scale and tap targets. */
+.channelHero .channelBanner {
+  width: calc(100% + 32px);
+  max-width: none;
+  margin: -8px -16px 16px;
+  aspect-ratio: 5 / 1;
+  border-radius: 0;
+}
+.channelHero .creatorTools > summary,
+.podcasts summary,
+.localHits summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  line-height: 1.3;
+}
+:is(.creatorTools, .podcasts, .podcasts details, .localHits) > summary::after {
+  content: "";
+  margin-inline: auto 5px;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+:is(.creatorTools, .podcasts, .podcasts details, .localHits)[open]
+  > summary::after {
+  transform: rotate(225deg);
+}
+:is(.creatorTools, .podcasts, .podcasts details, .localHits)
+  > summary::-webkit-details-marker {
+  display: none;
+}
+.podcasts.lab,
+.localHits.lab {
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+.podcasts.lab[open],
+.localHits.lab[open] {
+  padding-bottom: 14px;
+}
+.localHits.lab,
+.shortFeeds,
+.discoverHint {
+  margin: 8px 14px;
+  min-width: 0;
+}
+.shortFeeds .personalChips {
+  overflow-x: auto;
+  display: flex;
+  gap: 6px;
+  scrollbar-width: none;
+}
+.shortFeeds .personalChips button,
+.channelTabs button,
+.langFilter,
+.followShow {
+  min-height: 44px;
+  padding: 0 14px;
+  font:
+    600 14px/1.3 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  flex: none;
+}
+.langFilter,
+.followShow,
+.shortFeeds .personalChips button {
+  background: var(--soft);
+  border: 0;
+  border-radius: 22px;
+  color: var(--fg);
+}
+.shortFeeds .personalChips button[aria-pressed="true"],
+.podcasts.lab .listenNow,
+.followShow[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+}
+.followShow {
+  margin: 8px 14px;
+}
+.discoverHint {
+  display: block;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.podcasts details {
+  padding-block: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--dim) 25%, transparent);
+}
+.lab .episodeRow,
+.podcasts details > summary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  text-align: start;
+  padding: 8px 0;
+  width: 100%;
+  border-radius: 0;
+  background: transparent;
+  white-space: normal;
+}
+.lab .episodeRow {
+  min-height: 60px;
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 550;
+}
+.lab .episodeRow img,
+.podcasts details > summary img {
+  width: clamp(72px, 23vw, 124px);
+  aspect-ratio: 16/9;
+  object-fit: cover;
+  border-radius: 9px;
+  flex: none;
+}
+.podcasts details > summary img {
+  aspect-ratio: 1;
+  width: 60px;
+}
+.lab .episodeRow span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lab .episodeRow small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 400;
+  font-size: 13px;
+  margin: 3px 0;
+}
+.shortInfo button.soundtrack {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .podcasts summary::after,
+  .localHits summary::after,
+  .creatorTools > summary::after {
+    transition: transform 0.18s ease-out;
+  }
+  :is(.shortFeeds, .channelTabs, .podcasts, .localHits) button {
+    transition:
+      background-color 0.16s ease,
+      color 0.16s ease,
+      transform 0.15s ease;
+  }
+  :is(.shortFeeds, .channelTabs, .podcasts, .localHits) button:active {
+    transform: scale(0.97);
+  }
+}
+@media (max-width: 699px) {
+  .profile .libraryTabs button {
+    min-height: 44px;
+    font-weight: 550;
+    border-radius: 14px;
+  }
+  .profile .libraryTabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .profile .libraryTabs button {
+    flex-shrink: 0;
+  }
+  .profile .identity h1,
+  .channelHero h1 {
+    font-size: clamp(22px, 6vw, 26px);
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+  }
+  .searchBox input:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--fg) 45%, transparent);
+    outline-offset: -2px;
+  }
+  .navAnchor > nav {
+    --glass: light-dark(#ffffffa8, #05050798);
+    --selected: light-dark(#18181e18, #ffffff38);
+    box-shadow:
+      inset 0 1px 1px #fff4,
+      inset 0 -1px 1px #0001,
+      0 4px 18px #0003;
+  }
+  .navAnchor > nav::before {
+    box-shadow:
+      inset 0 1px 1px #fff3,
+      inset 0 -1px 1px #0001;
+  }
+}

@@ -367,3 +367,40 @@ test("installed offline reader merges guest queue once without exposing another 
     ),
   ).toEqual([clip]);
 });
+test("release 136 · installed guest Home restores the scroll offset with the same cards", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "standalone", { value: true }),
+  );
+  await page.route("https://**/*", (r) => r.abort());
+  await page.route("**/relay", (r) => {
+    const { url } = r.request().postDataJSON();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    return r.fulfill({
+      json: {
+        contents: Array.from({ length: 18 }, (_, i) =>
+          card(String(i).padStart(11, "0"), "Clip " + i, id),
+        ),
+      },
+    });
+  });
+  await page.goto("/");
+  await expect(page.locator("article")).toHaveCount(18);
+  const el = page.locator(".installedFeed");
+  await el.evaluate((n) => n.scrollTo(0, 830));
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (p) => Number(localStorage.getItem(p + "homeScroll")),
+        guest,
+      ),
+    )
+    .toBe(830);
+  await page.reload();
+  await expect(page.locator(".installedFeed article")).toHaveCount(18);
+  await expect.poll(() => el.evaluate((n) => n.scrollTop)).toBe(830);
+});

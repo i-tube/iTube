@@ -1,3 +1,4 @@
+import { indexDiscussion } from "./Find";
 import { tr, german } from "./locale";
 import { localStats } from "./locale";
 import { Frame } from "./Seek";
@@ -724,6 +725,15 @@ export function Discussion({
 
   const [search, find] = useState(false);
   const [hits, collect] = useState<Hit[]>([]);
+  useEffect(() => {
+    if (hits.length)
+      indexDiscussion(
+        props.user,
+        props.id,
+        data?.title || tr("Comments"),
+        hits.map((h) => h.row.author + " · " + h.row.body),
+      );
+  }, [hits, props.id, props.user, data?.title]);
   function loaded(rows: Row[], reply: boolean) {
     collect((prev) => {
       const unique = new Map(

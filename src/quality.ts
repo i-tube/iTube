@@ -11,6 +11,7 @@ export function qualityOptions(hls: Hls) {
   return {
     heights,
     select(value: string) {
+      hls.capLevelToPlayerSize = value === "auto";
       const saver = levels.filter((l) => l.height <= 480).at(-1) ?? levels[0];
       const manual =
         value === "high"

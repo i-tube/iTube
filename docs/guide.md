@@ -1,5 +1,29 @@
 # Using iTube
 
+## What's new in 1.36
+
+### Find something to watch
+
+- **Home** shows Continue watching by default if you haven't customized the shelves. Existing shelf choices stay intact. Guests can return to the same scroll position in a cached All feed on this device for up to a day. Clearing site data, an expired snapshot or changed card heights can affect restoration.
+- **Discover** filters loaded recommendations to unwatched videos by creators outside your recent history, saves and available local activity. When YouTube supplies no topic chips, repeated words in the first 60 titles become local filters. The Mixes and Community filters appear when the feed contains those cards. Live keeps its own guide.
+- **Home → Shorts** offers Following and Discover alongside your Home clips. Following checks up to four pages of subscription uploads. Guests get clips from locally followed channels on Home and a check of up to six followed channels. Reaching the end of Following keeps you in that feed. Discover asks YouTube for a Shorts sequence. Swipe left on a Short to visit its creator. Tap a sound title when available to search Shorts by that title. Matches can include other recordings. Open playback settings for related clips, longer videos, break reminders and daily limits.
+- **Channels** remember the order you select for loaded videos. Open Episode series to watch numbered episodes in sequence. Look for Community and Podcasts when YouTube provides the corresponding tabs. Channel preferences still control language, audio playback, favorite status, alerts and hiding uploads.
+- **Search** suggests recent titles and saved terms alongside YouTube suggestions. Language filtering uses audio metadata where available and otherwise estimates German or English from title words. Unknown titles can be omitted. Other filters include Last hour and This year. Reopen a saved search to see new matches among its first 60 results. Expand **Library & new results** for matching saves, history, indexed transcript timestamps and comments you loaded during this session. Comment excerpts stay in memory for up to 12 discussions. Use the search inside a discussion to jump within its threads.
+
+### Listen to a show
+
+1. Open a playlist and tap **Follow as podcast**. This saves the show on the current profile without subscribing to its channel. Any playable playlist can be used, including ones YouTube hasn't classified as podcasts.
+2. Open **You → Podcasts**. iTube checks for episodes while the section is open. Each show keeps up to 30 episode entries from the returned page. Refresh shows to check again. Episode media still needs a connection.
+3. Pick an episode or tap **Listen to unfinished episodes** to build an audio queue from up to five unfinished episodes per show. iTube uses published ages where available and asks before replacing an existing queue. At 97% an episode counts as completed. Change playback speed inside the show. Podcast listening keeps its own local position, separate from regular video progress. Signed-in playback can still update YouTube history.
+
+### Playback and platform limits
+
+Automatic quality on hls.js starts on a low rendition for a cold start and can rise with available bandwidth and player size. Native HLS leaves adaptation to the browser. Direct files keep the selected rendition until you switch. Reconnecting with a stalled initial media request can trigger a fresh attempt after six seconds without metadata. Healthy buffered playback continues.
+
+Installed iPhone apps have [separate website data](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/) and [best-effort storage](https://webkit.org/blog/14403/updates-to-storage-policy/). [Media playback policies](https://webkit.org/blog/6784/new-video-policies-for-ios/) can require a tap for audible playback. Silence skipping speeds up quiet passages only when a readable audio copy is available. iTube leaves playback untouched when capture is missing or muted. The [Web Audio specification](https://www.w3.org/TR/webaudio-1.0/#MediaElementAudioSourceNode-security) restricts cross-origin analysis.
+
+YouTube's [playlist API](https://developers.google.com/youtube/v3/docs/playlists) includes podcast status and its [search API](https://developers.google.com/youtube/v3/docs/search/list) supports language relevance. iTube uses YouTube.js with the data available to the current session. It does not need a Data API key or a media proxy.
+
 ## What's new in 1.35
 
 - **Playback.** With feed previews off, iTube can prepare one likely selection after scrolling stops. In addition to stream lookups and native HLS preparation, an eligible direct video file can load early if its declared size is at most 2 MiB. Separate audio starts on selection. This limit applies to the video file, not to HLS or playing previews. **Limit preload data** keeps speculative preparation to lookups on Safari by default. **Battery saver** disables it. Prepared streams still expire.

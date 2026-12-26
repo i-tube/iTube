@@ -153,6 +153,7 @@ export function ClipActions({
 }) {
   const [marked, mark] = useState(() => saved().some((x) => x.id === video.id));
   const { play, channel } = useContext(Context);
+  const clips = related.filter((x) => x.short && x.id !== video.id);
   const items = related
     .filter((x) => !x.live && !x.short && !x.upcoming)
     .sort(
@@ -182,6 +183,16 @@ export function ClipActions({
           {video.by}
         </button>
       )}
+      {clips.slice(0, 6).map((x) => (
+        <button
+          key={x.id}
+          className="miniRow"
+          onClick={() => play(x, { items: clips, token: "" })}
+        >
+          <Thumbnail id={x.id} short />
+          {x.title}
+        </button>
+      ))}
       {items.slice(0, 8).map((x) => (
         <button key={x.id} className="miniRow" onClick={() => play(x)}>
           <Thumbnail id={x.id} />
