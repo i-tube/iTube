@@ -11,29 +11,20 @@ import { ChevronUp, ChevronDown, X, Play } from "lucide-react";
 import type { Video } from "./browser";
 import { progress } from "./library";
 import { Thumbnail, Sheet } from "./library";
-function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
-  const [now, tick] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => tick(Date.now()), 30000);
-    return () => clearInterval(timer);
-  }, []);
+function estimates(items: Video[]) {
   const presets = read("speedPresets", { regular: 1, long: 1, short: 1 });
   const channels = read<Record<string, number>>("channelSpeeds", {});
-  const rates = new Set<number>();
-  let seconds = 0,
-    missing = 0;
-  for (const v of items) {
+  return items.map((v) => {
     const saved = read<Position | null>("pos:" + v.id, null);
     const length =
       saved?.length ||
       (/^([0-9]+:){1,2}[0-9]{2}$/.test(v.duration)
         ? v.duration.split(":").reduce((n, t) => n * 60 + Number(t), 0)
         : 0);
-    if (v.live || !length) {
-      missing++;
-      continue;
+    if (v.live || v.upcoming || !length) {
+      return { v, seconds: 0, rate: 0 };
     }
-    const position = saved?.time ?? (v.progress * length) / 100;
+    const position = saved?.time ?? ((v.progress || 0) * length) / 100;
     const start =
       v.queueStart ?? (position >= 10 && position < length - 10 ? position : 0);
     const speed =
@@ -41,9 +32,19 @@ function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
       presets[v.short ? "short" : length >= 1800 ? "long" : "regular"];
     const rate =
       Number.isFinite(speed) && speed >= 0.5 && speed <= 2 ? speed : 1;
-    rates.add(rate);
-    seconds += Math.max(0, length - start) / rate;
-  }
+    return { v, seconds: Math.max(0, length - start) / rate, rate };
+  });
+}
+function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const times = estimates(items);
+  const rates = new Set(times.map((t) => t.rate).filter(Boolean));
+  const seconds = times.reduce((n, t) => n + t.seconds, 0);
+  const missing = times.filter((t) => !t.rate).length;
   const pace = rates.size > 1 ? "saved speeds" : [...rates][0] + "×";
   return (
     <div className="queueTime">
@@ -125,7 +126,7 @@ export function Queue({
   function move(i: number, d: number) {
     const next = items.slice();
     next.splice(i + d, 0, ...next.splice(i, 1));
-    update(next);
+    remove(next);
   }
   return (
     <Sheet title={tr("Queue")} close={close}>
@@ -152,12 +153,21 @@ export function Queue({
           >
             {undo.before.length < items.length
               ? tr("Undo addition")
-              : tr("Undo removal")}
+              : undo.before.length === items.length
+                ? tr("Undo reorder")
+                : tr("Undo removal")}
           </button>
         )}
         {items.length ? (
           <>
             <QueueTime items={items} repeat={repeat} />
+            {items.length > 1 && (
+              <QueuePlanner
+                key={items.map((v) => v.id).join(",")}
+                items={items}
+                apply={remove}
+              />
+            )}
             {!items[0].short && !items[0].live && (
               <button className="undoQueue" onClick={listen}>
                 {tr("Listen to queue")}
@@ -185,7 +195,7 @@ export function Queue({
               </button>
               <button
                 aria-label={tr("Shuffle queue")}
-                onClick={() => update(shuffled(items))}
+                onClick={() => remove(shuffled(items))}
               >
                 <Shuffle size={19} />
               </button>
@@ -265,5 +275,201 @@ export function Queue({
         )}
       </div>
     </Sheet>
+  );
+}
+
+function QueuePlanner({
+  items,
+  apply,
+}: {
+  items: Video[];
+  apply: (v: Video[]) => void;
+}) {
+  const [open, toggle] = useState(false);
+  const [query, search] = useState("");
+  const [filter, choose] = useState("All");
+  const [minutes, budget] = useState(30);
+  const [ids, select] = useState(new Set<string>());
+  if (!open)
+    return (
+      <button className="undoQueue" onClick={() => toggle(true)}>
+        {tr("Plan queue")}
+      </button>
+    );
+  const times = estimates(items);
+  const matches = times.filter(({ v, seconds }) => {
+    if (
+      ![v.title, v.by, v.channel]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase())
+    )
+      return false;
+    switch (filter) {
+      case "In progress":
+        return progress(v) > 0 && progress(v) < 98;
+      case "Unwatched":
+        return !progress(v);
+      case "Shorts":
+        return v.short;
+      case "Under 10 minutes":
+        return seconds > 0 && seconds <= 600;
+      case "Unknown duration":
+        return !seconds;
+      default:
+        return true;
+    }
+  });
+  const selected = items.filter((v) => ids.has(v.id));
+  const rest = items.filter((v) => !ids.has(v.id));
+  function fit() {
+    let left = minutes * 60;
+    const next = new Set<string>();
+    for (const { v, seconds } of matches)
+      if (seconds > 0 && seconds <= left) {
+        next.add(v.id);
+        left -= seconds;
+      }
+    select(next);
+  }
+  function alternate() {
+    const pending = items.slice(),
+      result: Video[] = [];
+    while (pending.length) {
+      const index = pending.findIndex(
+        (v) =>
+          (v.channel || v.by) !== (result.at(-1)?.channel || result.at(-1)?.by),
+      );
+      result.push(...pending.splice(Math.max(0, index), 1));
+    }
+    apply(result);
+  }
+  return (
+    <section className="queuePlan">
+      <div>
+        <strong>{tr("Plan queue")}</strong>
+        <button onClick={() => toggle(false)}>{tr("Done")}</button>
+      </div>
+      <input
+        type="search"
+        aria-label={tr("Find in queue")}
+        placeholder={tr("Title or channel")}
+        value={query}
+        onChange={(e) => search(e.target.value)}
+      />
+      <select
+        aria-label={tr("Filter queue")}
+        value={filter}
+        onChange={(e) => choose(e.target.value)}
+      >
+        {[
+          "All",
+          "In progress",
+          "Unwatched",
+          "Shorts",
+          "Under 10 minutes",
+          "Unknown duration",
+        ].map((f) => (
+          <option key={f} value={f}>
+            {tr(f)}
+          </option>
+        ))}
+      </select>
+      <div>
+        <button
+          onClick={() =>
+            select(new Set([...ids, ...matches.map((t) => t.v.id)]))
+          }
+        >
+          {tr("Select matches")}
+        </button>
+        <button onClick={() => select(new Set())}>{tr("Deselect all")}</button>
+      </div>
+      <div>
+        <select
+          value={minutes}
+          aria-label={tr("Time available")}
+          onChange={(e) => budget(+e.target.value)}
+        >
+          {[10, 15, 30, 45, 60, 90, 120].map((m) => (
+            <option key={m} value={m}>
+              {m} min
+            </option>
+          ))}
+        </select>
+        <button onClick={fit}>{tr("Select what fits")}</button>
+      </div>
+      <small>
+        {tr("Replaces selection in queue order. Skips unknown lengths.")}
+      </small>
+      <div className="planList">
+        {matches.map(({ v, seconds }) => (
+          <label key={v.id}>
+            <input
+              type="checkbox"
+              checked={ids.has(v.id)}
+              onChange={() => {
+                const next = new Set(ids);
+                if (!next.delete(v.id)) next.add(v.id);
+                select(next);
+              }}
+            />
+            <span>
+              {v.title}
+              <small>{v.by}</small>
+            </span>
+            <small>{seconds ? clock(seconds) : "—"}</small>
+          </label>
+        ))}
+        {!matches.length && tr("No matches")}
+      </div>
+      <strong aria-live="polite">
+        {tr("Selected")} · {selected.length} / {items.length}
+      </strong>
+      {selected.length > 0 && (
+        <>
+          <QueueTime items={selected} repeat={false} />
+          <div>
+            <button
+              disabled={!rest.length}
+              onClick={() => apply([...selected, ...rest])}
+            >
+              {tr("Move to front")}
+            </button>
+            <button
+              disabled={!rest.length}
+              onClick={() => apply([...rest, ...selected])}
+            >
+              {tr("Move to end")}
+            </button>
+            <button onClick={() => apply(rest)}>{tr("Remove selected")}</button>
+          </div>
+        </>
+      )}
+      <small>{tr("Reorder entire queue")}</small>
+      <div>
+        <button
+          onClick={() =>
+            apply(
+              times
+                .sort(
+                  (a, b) => (a.seconds || Infinity) - (b.seconds || Infinity),
+                )
+                .map((t) => t.v),
+            )
+          }
+        >
+          {tr("Shortest first")}
+        </button>
+        <button
+          onClick={() =>
+            apply(times.sort((a, b) => b.seconds - a.seconds).map((t) => t.v))
+          }
+        >
+          {tr("Longest first")}
+        </button>
+        <button onClick={alternate}>{tr("Space out channels")}</button>
+      </div>
+    </section>
   );
 }
