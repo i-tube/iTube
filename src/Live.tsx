@@ -1,7 +1,7 @@
 import { tr } from "./locale";
 import { useEffect, useState, type RefObject } from "react";
 import { browse, type Video, field, type Client } from "./browser";
-import { calendar } from "./calendar";
+import { calendar, eventFile, downloadCalendar } from "./calendar";
 import { read, Sheet } from "./library";
 import { clock } from "./chapters";
 
@@ -230,6 +230,27 @@ export function useDestinations(user: Client, active: boolean) {
   }, [active, user]);
   return { rows, loading };
 }
+function useScheduleClock() {
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    let timer: number | undefined;
+    function refresh() {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      tick(Date.now());
+      timer = window.setInterval(() => tick(Date.now()), 1000);
+    }
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, []);
+  return now;
+}
 export function LiveGuide({
   list,
   loading,
@@ -239,13 +260,15 @@ export function LiveGuide({
   loading: string;
   subscriptions: Video[];
 }) {
-  const [now, tick] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => tick(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useScheduleClock();
+  const [query, search] = useState(""),
+    [scope, filter] = useState("All");
+  const [picked, select] = useState(new Set<string>());
+  const [alert, remind] = useState(10),
+    [duration, reserve] = useState(60);
+  const [message, tell] = useState("");
   const upcoming = list
-    .filter((v) => v.upcoming && v.upcoming > now)
+    .filter((v) => v.upcoming && v.upcoming > now && !v.live)
     .sort((a, b) => a.upcoming! - b.upcoming!);
   const followed = new Set(
     [
@@ -253,26 +276,196 @@ export function LiveGuide({
       ...read<{ id: string }[]>("following", []).map((x) => x.id),
     ].filter(Boolean),
   );
+  const fromChannels = (v: Video) =>
+    followed.has(v.channel) || subscriptions.some((s) => s.id === v.id);
+  const locale = document.documentElement.lang;
+  const date = new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const matches = upcoming.filter(
+    (v) =>
+      (v.title + " " + v.by)
+        .toLocaleLowerCase()
+        .includes(query.trim().toLocaleLowerCase()) &&
+      (scope === "All" ||
+        (scope === "My channels" && fromChannels(v)) ||
+        (scope === "Next 24 hours" && v.upcoming! <= now + 86400000) ||
+        (scope === "Selected" && picked.has(v.id))),
+  );
+  const selected = upcoming.filter((v) => picked.has(v.id));
+  const overlap = selected.some(
+    (v, i) =>
+      i > 0 && selected[i - 1].upcoming! + duration * 60000 > v.upcoming!,
+  );
+  function toggle(rows: Video[], on: boolean) {
+    const next = new Set(picked);
+    for (const v of rows)
+      if (on) next.add(v.id);
+      else next.delete(v.id);
+    select(next);
+    tell("");
+  }
+  async function exportEvents(share: boolean) {
+    const file = eventFile(selected, alert, duration);
+    if (!file) {
+      tell(tr("No future events selected"));
+      return;
+    }
+    if (!share) {
+      downloadCalendar(file);
+      tell(tr("Import the file and check the alerts in your calendar."));
+      return;
+    }
+    try {
+      if (!navigator.canShare?.({ files: [file] })) throw Error();
+      await navigator.share({ files: [file] });
+      tell("");
+    } catch (e) {
+      if ((e as Error)?.name !== "AbortError")
+        tell(tr("File sharing unavailable. Use Download calendar."));
+    }
+  }
   return (
-    <section className="lab">
+    <section className="lab liveAgenda">
       <h2>
         {tr("Live now · ")}
         {list.filter((v) => v.live).length}
       </h2>
       <small>
-        {loading ||
-          list.filter((v) => v.live && followed.has(v.channel)).length +
-            " from your channels"}
+        {loading
+          ? tr(loading)
+          : list.filter((v) => v.live && fromChannels(v)).length +
+            " " +
+            tr("from your channels")}
       </small>
       {!!upcoming.length && (
         <>
           <h3>{tr("Starting soon")}</h3>
-          {upcoming.map((v) => (
-            <button key={v.id} onClick={() => calendar(v)}>
-              {v.title} · {clock((v.upcoming! - now) / 1000)}
-              {tr(" · Add to calendar")}
+          <small>{time.resolvedOptions().timeZone}</small>
+          <input
+            type="search"
+            aria-label={tr("Find scheduled streams")}
+            placeholder={tr("Title or channel")}
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+          <select
+            aria-label={tr("Filter schedule")}
+            value={scope}
+            onChange={(e) => filter(e.target.value)}
+          >
+            {["All", "My channels", "Next 24 hours", "Selected"].map((x) => (
+              <option key={x} value={x}>
+                {tr(x)}
+              </option>
+            ))}
+          </select>
+          <div className="labRow">
+            <button
+              disabled={!matches.length}
+              onClick={() => toggle(matches, true)}
+            >
+              {tr("Select matches")}
             </button>
+            <button
+              disabled={!selected.length}
+              onClick={() => toggle(selected, false)}
+            >
+              {tr("Deselect all")}
+            </button>
+          </div>
+          {!matches.length && <small>{tr("No matches")}</small>}
+          {matches.map((v, i) => (
+            <div key={v.id}>
+              {(!i ||
+                new Date(v.upcoming!).toDateString() !==
+                  new Date(matches[i - 1].upcoming!).toDateString()) && (
+                <h4>{date.format(v.upcoming)}</h4>
+              )}
+              <div className="eventRow">
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-label={tr("Select stream") + " " + v.title}
+                    checked={picked.has(v.id)}
+                    onChange={(e) => toggle([v], e.target.checked)}
+                  />
+                </label>
+                <button onClick={() => calendar(v)}>
+                  <small>
+                    {time.format(v.upcoming)}
+                    {v.by && " · " + v.by}
+                  </small>
+                  <span>
+                    {v.title} · {clock((v.upcoming! - now) / 1000)}
+                    {tr(" · Add to calendar")}
+                  </span>
+                </button>
+              </div>
+            </div>
           ))}
+          {selected.length > 0 && (
+            <div className="eventExport">
+              <strong>
+                {tr("Selected")} · {selected.length}
+              </strong>
+              <label>
+                {tr("Calendar alert")}
+                <select
+                  value={alert}
+                  onChange={(e) => {
+                    remind(+e.target.value);
+                    tell("");
+                  }}
+                >
+                  {[-1, 0, 5, 10, 15, 30, 60].map((n) => (
+                    <option key={n} value={n}>
+                      {n < 0
+                        ? tr("None")
+                        : n === 0
+                          ? tr("At start")
+                          : n + " min " + tr("before")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {tr("Reserve time")}
+                <select
+                  value={duration}
+                  onChange={(e) => {
+                    reserve(+e.target.value);
+                    tell("");
+                  }}
+                >
+                  {[15, 30, 60, 90, 120, 180].map((n) => (
+                    <option key={n} value={n}>
+                      {n} min
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {overlap && <small>{tr("Selected time slots overlap.")}</small>}
+              {alert > 0 && selected[0].upcoming! <= now + alert * 60000 && (
+                <small>{tr("An alert time has already passed.")}</small>
+              )}
+              <button onClick={() => exportEvents(false)}>
+                {tr("Download calendar")}
+              </button>
+              {typeof navigator.share === "function" && (
+                <button onClick={() => exportEvents(true)}>
+                  {tr("Share calendar file")}
+                </button>
+              )}
+              <small role="status">{message}</small>
+            </div>
+          )}
         </>
       )}
     </section>

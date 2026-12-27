@@ -1,6 +1,17 @@
 # Using iTube
 
-## What's new in 1.50
+## What's new in 1.51
+
+Open **Home → Live → Starting soon** to see scheduled videos grouped by day in the displayed time zone. Search the loaded schedule by title or channel. Filter by **My channels**, **Next 24 hours** or **Selected**. Results depend on the videos YouTube provided to the feed.
+
+- Tap a countdown for a single one-hour calendar event with a ten-minute alert.
+- For custom reminders, check individual streams or tap **Select matches**. Changing filters keeps your selections. Use **Selected** to review them before exporting.
+- Choose an alert at the start, 5–60 minutes before, or none. Reserve 15 minutes to three hours per event. The guide flags overlapping reservations and alert times already in the past.
+- **Download calendar** saves the selection as one calendar file. **Share calendar file** opens the system share sheet where file sharing is supported. Import the file into a calendar and verify the alerts.
+
+The selection lasts while the guide is open. Returning to the app removes past starts from the agenda. Refresh the feed for schedule changes. The calendar file is a snapshot and contains titles, channels and links to this iTube site. Your calendar handles reminders, including when iTube is closed.
+
+## Queue transfers (1.50)
 
 Open **Queue → Transfer between devices**. Choose **Send waiting videos only** to keep the current video out of the link. Enable **Omit start times** before generating a link to leave playback positions out too. The receiver then uses their own resume settings. **Share transfer link** opens the system share sheet on supported browsers. Copy, manual selection and QR remain available.
 

@@ -13039,3 +13039,142 @@ test.describe("release 150 · transfer review", () => {
     await expect(media).toHaveJSProperty("currentTime", 17);
   });
 });
+test.describe("release 151 · live agenda", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    serviceWorkers: "block",
+    timezoneId: "Europe/Berlin",
+  });
+  async function guide(page: Page) {
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "canShare", {
+        configurable: true,
+        value: () => true,
+      });
+      Object.defineProperty(navigator, "share", {
+        value: async (data: ShareData) => {
+          document.body.dataset.calendar = await data.files![0].text();
+        },
+      });
+    });
+    await fixture(page, "Off", false, "", false);
+    const base = Math.floor(Date.now() / 1000);
+    await page.route("**/relay", (r) => {
+      const { url, body } = r.request().postDataJSON();
+      if (
+        url.includes("/browse") &&
+        JSON.parse(body).browseId === "FEsubscriptions"
+      )
+        return r.fulfill({
+          json: {
+            contents: [
+              ["Later", 180000],
+              ["Opening", 300],
+              ["Q&A, live; " + "🎤".repeat(25), 2100],
+            ].map(([title, offset], i) => ({
+              videoRenderer: {
+                title: { simpleText: title },
+                shortBylineText: { simpleText: "Studio" },
+                videoId: String(i + 3).repeat(11),
+                upcomingEventData: { startTime: String(base + Number(offset)) },
+              },
+            })),
+          },
+        });
+      return r.fallback();
+    });
+    await page.getByRole("button", { name: "Live", exact: true }).first().tap();
+    const agenda = page.locator(".liveAgenda");
+    await expect(agenda.locator(".eventRow")).toHaveCount(3);
+    return agenda;
+  }
+  async function download(page: Page) {
+    const result = page.waitForEvent("download");
+    await page.getByText("Download calendar", { exact: true }).tap();
+    const file = await result;
+    return (await import("node:fs/promises")).readFile(
+      await file.path(),
+      "utf8",
+    );
+  }
+  test("local schedule filters, overlap warnings and a folded multi-event calendar", async ({
+    page,
+  }) => {
+    const agenda = await guide(page);
+    await expect(agenda).toContainText("Europe/Berlin");
+    await expect(agenda.locator(".eventRow").first()).toContainText("Opening");
+    await agenda.getByLabel("Filter schedule").selectOption("Next 24 hours");
+    await agenda.getByText("Select matches").tap();
+    await expect(
+      agenda.getByText("Selected time slots overlap."),
+    ).toBeVisible();
+    await expect(
+      agenda.getByText("An alert time has already passed."),
+    ).toBeVisible();
+    await agenda.getByLabel("Reserve time").selectOption("30");
+    await expect(agenda.getByText("Selected time slots overlap.")).toHaveCount(
+      0,
+    );
+    await agenda.getByLabel("Calendar alert").selectOption("15");
+    expect(
+      await agenda.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    const data = await download(page);
+    expect(data.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    expect(data.match(/TRIGGER:-PT15M/g)).toHaveLength(2);
+    expect(data).not.toContain("SUMMARY:Later");
+    for (const line of data.split("\r\n"))
+      expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
+    expect(data.replaceAll("\r\n ", "")).toContain(
+      "SUMMARY:Q&A\\, live\\; " + "🎤".repeat(25),
+    );
+    expect(data).toContain("URL:" + new URL(page.url()).origin + "/#share=");
+  });
+  test("selection survives search and share uses a file with optional alarms", async ({
+    page,
+  }) => {
+    const agenda = await guide(page);
+    await agenda.getByRole("searchbox").fill("opening");
+    await agenda.getByText("Select matches").tap();
+    await agenda.getByRole("searchbox").fill("");
+    await agenda.getByLabel("Filter schedule").selectOption("Selected");
+    await expect(agenda.locator(".eventRow")).toHaveCount(1);
+    await agenda.getByLabel("Calendar alert").selectOption("-1");
+    await agenda.getByText("Share calendar file").tap();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-calendar",
+      /SUMMARY:Opening/,
+    );
+    expect(
+      await page.locator("body").getAttribute("data-calendar"),
+    ).not.toContain("VALARM");
+    await page.evaluate(
+      () =>
+        Object.defineProperty(navigator, "canShare", { value: () => false }) &&
+        true,
+    );
+    await agenda.getByText("Share calendar file").tap();
+    await expect(agenda.getByRole("status")).toContainText(
+      "File sharing unavailable",
+    );
+    await agenda.getByLabel("Calendar alert").selectOption("0");
+    expect(await download(page)).toContain("TRIGGER:PT0S");
+  });
+  test("returning to the app removes expired selections before export", async ({
+    page,
+  }) => {
+    const agenda = await guide(page);
+    await agenda.getByText("Select matches").tap();
+    await page.evaluate(() => {
+      const now = Date.now();
+      Date.now = () => now + 3600000;
+      window.dispatchEvent(new Event("pageshow"));
+    });
+    await expect(agenda.locator(".eventRow")).toHaveCount(1);
+    const data = await download(page);
+    expect(data).toContain("SUMMARY:Later");
+    expect(data).not.toContain("SUMMARY:Opening");
+  });
+});
