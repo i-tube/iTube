@@ -32,6 +32,9 @@ const quality = z.string().regex(/^(auto|high|save|\d{2,4})$/);
 const captions = z.object({
   language: text,
   second: text.optional(),
+  ink: z.enum(["", "white", "yellow", "cyan"]).optional(),
+  edge: z.enum(["", "shadow", "outline"]).optional(),
+  placement: z.enum(["", "upper", "lower"]).optional(),
   visible: flag.optional(),
   size: z.enum(["", "14px", "18px", "24px"]),
   background: z.enum(["", "#000", "#0009", "transparent"]),

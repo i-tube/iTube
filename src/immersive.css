@@ -255,6 +255,7 @@ html.solidUI :is(.navAnchor nav, .top, .sheet, .chips) {
   white-space: pre-wrap;
 }
 .stage .secondSubtitle {
+  overflow-wrap: anywhere;
   position: absolute;
   top: 24%;
   left: 50%;

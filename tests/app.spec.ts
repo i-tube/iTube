@@ -12040,3 +12040,118 @@ test.describe("release 141 · playback speed", () => {
     );
   });
 });
+test.describe("release 143 · captions", () => {
+  async function openPair(page: Page) {
+    await fixture(page, "Off");
+    const v = page.locator(".watch video");
+    await v.evaluate((e: HTMLVideoElement) => {
+      e.addTextTrack("subtitles", "English", "en-US");
+      const second = e.addTextTrack("captions", "Deutsch", "de-AT");
+      Object.defineProperty(second, "activeCues", {
+        get: () => [new VTTCue(0, 20, "Guten Morgen")],
+      });
+      e.dispatchEvent(new Event("loadedmetadata"));
+    });
+    await page.getByLabel("Playback settings").click();
+    await page.getByText("Caption preferences").click();
+    await page.getByLabel("Preferred language").selectOption("en");
+    await page.getByLabel("Second caption language").selectOption("de");
+    return v;
+  }
+  test("resolve regional variants and swap without showing two native tracks", async ({
+    page,
+  }) => {
+    const v = await openPair(page);
+    const status = page.locator(".captionStatus");
+    await expect(status).toContainText("EN-US");
+    await expect(status).toContainText("DE-AT");
+    await expect(page.locator(".secondSubtitle")).toHaveText("Guten Morgen");
+    await page.getByRole("button", { name: "Swap caption languages" }).click();
+    await expect(page.getByLabel("Preferred language")).toHaveValue("de-AT");
+    await expect(page.getByLabel("Second caption language")).toHaveValue(
+      "en-US",
+    );
+    await expect
+      .poll(() =>
+        v.evaluate((e: HTMLVideoElement) =>
+          Array.from(e.textTracks).map((t) => t.mode),
+        ),
+      )
+      .toEqual(["hidden", "showing"]);
+    await expect(page.locator(".secondSubtitle")).toHaveCount(0);
+  });
+  test("preview, adjust and reset styles without losing languages", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    const v = await openPair(page);
+    await page.getByLabel("Caption position").selectOption("top");
+    const overlay = page.locator(".secondSubtitle");
+    await expect.poll(() => overlay.evaluate((e) => e.style.bottom)).toBe("18%");
+    await page.getByLabel("Second line position").selectOption("upper");
+    await expect.poll(() => overlay.evaluate((e) => e.style.top)).toBe("24%");
+    await page.getByRole("button", { name: "Large print" }).click();
+    await expect(overlay).toHaveCSS("font-size", "24px");
+    await page.getByRole("button", { name: "Clear view" }).click();
+    await expect(v).toHaveAttribute("data-cc-edge", "");
+    await page.getByLabel("Caption color").selectOption("cyan");
+    await page.getByLabel("Text edge").selectOption("shadow");
+    await expect(page.locator(".captionSample span")).toHaveCSS(
+      "color",
+      "rgb(0, 255, 255)",
+    );
+    await expect(overlay).toHaveCSS("color", "rgb(0, 255, 255)");
+    await page.getByRole("button", { name: "Reset style" }).click();
+    await expect(v).not.toHaveAttribute("data-cc-ink", "");
+    await expect(v).not.toHaveAttribute("data-cc-edge", "");
+    await expect(page.getByLabel("Second caption language")).toHaveValue("de");
+    await expect(page.getByLabel("Preferred language")).toHaveValue("en");
+    await expect(page.getByLabel("Show captions")).toBeChecked();
+  });
+  test("missing track is reported and disabling the second line respects captions off", async ({
+    page,
+  }) => {
+    await openPair(page);
+    await page.getByLabel("Second caption language").selectOption("fr");
+    await expect(page.locator(".captionStatus")).toContainText(
+      "Second track unavailable",
+    );
+    await expect(page.locator(".secondSubtitle")).toHaveCount(0);
+    await page.getByLabel("Show captions").uncheck();
+    await page.getByLabel("Second caption language").selectOption("");
+    await expect(page.getByLabel("Show captions")).not.toBeChecked();
+  });
+  test("keep an unavailable saved regional preference until a matching track arrives", async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "itube:profile:00000000-0000-4000-8000-000000000001:captions",
+        JSON.stringify({
+          language: "de",
+          second: "pt-BR",
+          visible: true,
+          background: "",
+          size: "",
+        }),
+      ),
+    );
+    await fixture(page, "Off");
+    await page.getByLabel("Playback settings").click();
+    await page.getByText("Caption preferences").click();
+    await expect(page.getByLabel("Second caption language")).toHaveValue(
+      "pt-BR",
+    );
+    await expect(page.locator(".captionStatus")).toContainText(
+      "No caption tracks",
+    );
+    await page.locator(".watch video").evaluate((e: HTMLVideoElement) => {
+      e.addTextTrack("subtitles", "Deutsch", "de");
+      e.addTextTrack("captions", "Português", "pt-PT");
+    });
+    await expect(page.locator(".captionStatus")).toContainText("PT-PT");
+    await expect(page.getByLabel("Second caption language")).toHaveValue(
+      "pt-BR",
+    );
+  });
+});
