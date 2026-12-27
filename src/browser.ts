@@ -562,6 +562,7 @@ function channelInfo(data: any, id: string): ChannelInfo {
   };
 }
 export type Page = {
+  clipLibrary?: boolean;
   following?: boolean;
   recommendationBreaks?: number[];
   channelInfo?: ChannelInfo;

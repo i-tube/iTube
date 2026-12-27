@@ -12534,3 +12534,140 @@ test.describe("release 146 · mini controls", () => {
     await expect(page.getByRole("dialog", { name: "Queue" })).toBeVisible();
   });
 });
+test.describe("release 147 · Shorts library", () => {
+  test.use({ hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  const prefix = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  async function openLibrary(page: Page) {
+    await page.addInitScript((p) => {
+      const clips = ["abcdefghijk", "12345678901", "00000000000"].map(
+        (id, i) => ({
+          id,
+          title: ["Ocean sun", "Earth", "Ocean moon"][i],
+          short: true,
+          by: ["Blue", "Green", "Amber"][i],
+          duration: "0:20",
+          progress: 0,
+          stats: "",
+          channel: "",
+        }),
+      );
+      localStorage.setItem(p + "clipHistory", JSON.stringify(clips));
+      localStorage.setItem(p + "clipFavorites", JSON.stringify([clips[2]]));
+      localStorage.setItem(p + "recentShorts", JSON.stringify([clips[1].id]));
+      localStorage.setItem(
+        "itube:profile:guest:clipHistory",
+        JSON.stringify([{ ...clips[1], title: "Private guest clip" }]),
+      );
+    }, prefix);
+    await fixture(page, "Off", false, "", false);
+    await page.getByRole("button", { name: "You", exact: true }).tap();
+    await page
+      .getByRole("button", { name: "Shorts library", exact: true })
+      .tap();
+    const lib = page.locator(".clipLibrary");
+    await expect(lib.locator(".miniRow")).toHaveCount(3);
+    return lib;
+  }
+  test("gallery searches, orders and changes only visible clips with undo", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    const lib = await openLibrary(page);
+    const btn = (name: string) =>
+      lib.getByRole("button", { name, exact: true });
+    const titles = lib.locator("strong");
+    const poster = lib.locator(".clipPoster").first();
+    await expect(poster).toBeVisible();
+    expect(await poster.evaluate((el) => {
+      const img = el.querySelector("img");
+      return !img || (img.clientWidth === el.clientWidth && img.clientHeight === el.clientHeight);
+    })).toBe(true);
+    expect(
+      await lib.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await lib.getByLabel("Sort Shorts").selectOption("Channel");
+    await expect(titles).toHaveText(["Ocean moon", "Ocean sun", "Earth"]);
+    await lib.getByRole("searchbox").fill("BLUE");
+    await expect(titles).toHaveText(["Ocean sun"]);
+    await lib.getByRole("searchbox").fill("ocean");
+    await btn("Select").tap();
+    await btn("Select all").tap();
+    await btn("Add to favorites").tap();
+    await btn("Favorites").tap();
+    await expect(titles).toHaveCount(2);
+    await btn("Undo").tap();
+    await expect(titles).toHaveText(["Ocean moon"]);
+    await btn("Shorts history").tap();
+    await lib.getByLabel("Filter Shorts").selectOption("Not in favorites");
+    await btn("Select").tap();
+    await btn("Select all").tap();
+    await btn("Remove from local history").tap();
+    await expect(titles).toHaveCount(0);
+    await btn("Undo").tap();
+    await expect(titles).toHaveCount(2);
+    await lib.getByLabel("Filter Shorts").selectOption("All");
+    await btn("Clear local Shorts history").tap();
+    await expect(titles).toHaveCount(0);
+    await btn("Undo").tap();
+    await expect(titles).toHaveCount(3);
+    await btn("Favorites").tap();
+    await btn("Select").tap();
+    await titles.first().tap();
+    await btn("Remove from favorites").tap();
+    await expect(titles).toHaveCount(0);
+    await btn("Undo").tap();
+    await expect(titles).toHaveCount(1);
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem("itube:profile:guest:clipHistory"),
+      ),
+    ).toContain("Private guest clip");
+  });
+  test("local order survives recent ranking and stops at the last Short", async ({
+    page,
+  }) => {
+    const lib = await openLibrary(page);
+    let calls = 0;
+    page.on("request", (r) => {
+      if (r.postData()?.includes("reel_watch_sequence")) calls++;
+    });
+    await lib.getByLabel("Sort Shorts").selectOption("Oldest");
+    await lib.getByText("Play all", { exact: false }).tap();
+    await expect(lib).toHaveCount(0);
+    const stage = page.locator(".reel .stage");
+    for (const id of ["00000000000", "12345678901", "abcdefghijk"]) {
+      await expect(stage).toHaveAttribute("data-clip", id);
+      await expect(page.locator(".reel video")).toHaveAttribute(
+        "data-stream",
+        /googlevideo/,
+      );
+      await page.mouse.move(160, 450);
+      await page.mouse.down();
+      await page.mouse.move(160, 180, { steps: 8 });
+      await page.mouse.up();
+    }
+    await expect(page.getByText("End of selected Shorts")).toBeVisible();
+    expect(calls).toBe(0);
+  });
+  test("shuffle respects the search and storage failures never report success", async ({
+    page,
+  }) => {
+    const lib = await openLibrary(page);
+    await page.evaluate(() => {
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (k.endsWith(":clipHistory")) throw new Error("quota");
+        save.call(this, k, v);
+      };
+    });
+    await lib.getByText("Clear local Shorts history").tap();
+    await expect(lib.getByRole("alert")).toContainText("Could not save");
+    await expect(lib.locator(".miniRow")).toHaveCount(3);
+    await lib.getByRole("searchbox").fill("Ocean");
+    await lib.getByText("Shuffle").tap();
+    await expect(page.locator(".reel .stage")).toHaveAttribute(
+      "data-clip",
+      /^(abcdefghijk|00000000000)$/,
+    );
+  });
+});

@@ -1,6 +1,17 @@
 # Using iTube
 
-## What's new in 1.46
+## What's new in 1.47
+
+Open **You → Shorts library** to browse the current profile’s history and favorites in a portrait grid. A star marks each favorite.
+
+- Search by title or channel, filter history by favorite status, and sort by newest, oldest or channel. Newest refers to when you watched or saved a Short.
+- Tap a clip to start there, **Play all** to start with the first match, or **Shuffle** for a random order. Swipe up to advance and down to revisit earlier clips in this session. The last clip stays on screen. No recommendations are appended.
+- Tap **Select** and choose individual clips or **Select all** for the visible results. Add or remove favorites, or remove entries from local history. Changing the search or filter clears the selection.
+- **Clear local Shorts history** appears when all entries are shown. **Undo** reverses the most recent edit while the sheet remains open. Removing history leaves favorites intact.
+
+History holds up to 100 distinct Shorts when local recording is enabled. These edits leave YouTube history and likes unchanged. Browser storage can be cleared or evicted. If another tab changes the list, reopen the library before editing.
+
+## Mini-player controls (1.46)
 
 Minimize a video, then tap **…** between play and close. The same button shows a spinner while loading. Swipe the control sheet down to return to browsing.
 

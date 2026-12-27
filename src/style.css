@@ -4525,3 +4525,83 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .miniTransport {justify-content:center; gap:clamp(4px,2vw,14px); margin-block:16px;}
 .miniTransport button {background:var(--soft); border-radius:50%; width:48px; height:48px; padding:0; font-size:14px; font-weight:600;}
 .sheet > .list.miniControls > .miniNext {padding:12px 0 0; border-top:1px solid var(--hair);}
+
+.clipLibrary, .clipGrid {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:12px;
+}
+.clipLibrary input, .clipFilters select {
+  min-width:0;
+  width:100%;
+  border:none;
+  border-radius:14px;
+  padding:10px 12px;
+  background:var(--soft);
+  color:var(--fg);
+  font-size:16px;
+  min-height:44px;
+}
+.clipFilters {display:flex;gap:8px;}
+.clipLibrary .personalChips button {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  min-height:44px;
+}
+.clipGrid {
+  grid-template-columns:repeat(auto-fill,minmax(min(126px,46%),1fr));
+  gap:16px 10px;
+}
+.clipGrid .miniRow {
+  display:block;
+  text-align:start;
+  padding:0;
+  min-width:0;
+  align-self:start;
+}
+.clipPoster {
+  position:relative;
+  display:grid;
+  place-items:center;
+  overflow:hidden;
+  width:100%;
+  aspect-ratio:2/3;
+  background:var(--soft);
+  border-radius:14px;
+}
+.clipGrid .clipPoster img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+.clipPoster .lucide-star, .clipPoster i {
+  position:absolute;
+  top:8px;
+  left:8px;
+  background:#0009;
+  color:white;
+  padding:4px;
+  border-radius:50%;
+}
+.clipPoster i {
+  left:auto;
+  right:8px;
+  width:26px;
+  height:26px;
+  display:grid;
+  padding:0;
+  place-items:center;
+  border:2px solid white;
+}
+.clipGrid [aria-pressed=true] i {background:#d50032;}
+.clipGrid [aria-pressed=true] .clipPoster {outline:2px solid var(--fg);}
+.clipGrid strong {
+  margin-top:7px;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+}
+.clipGrid small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+@media (max-width:370px) {
+  .clipLibrary .personalChips {gap:6px;}
+  .clipLibrary .personalChips button {padding-inline:9px;gap:4px;}
+}

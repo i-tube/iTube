@@ -2018,13 +2018,10 @@ export function App({
     if (v.short) {
       // A feed tap starts a new session, even halfway through a shelf.
       const offset = list?.items.findIndex((c) => c.id === v.id) ?? -1;
+      const remaining = list && offset >= 0 ? list.items.slice(offset + 1) : [];
       queue.current = {
-        items: [
-          v,
-          ...(list && offset >= 0
-            ? rankClips(list.items.slice(offset + 1))
-            : []),
-        ],
+        items: [v, ...(list?.clipLibrary ? remaining : rankClips(remaining))],
+        clipLibrary: list?.clipLibrary,
         following: list?.following,
         token: list?.token || "",
       };
@@ -2097,6 +2094,7 @@ export function App({
   useEffect(() => {
     const current = queue.current;
     if (
+      current.clipLibrary ||
       current.following ||
       !prepare ||
       !full ||
@@ -2137,6 +2135,10 @@ export function App({
       queue.current = { ...current };
       shortStep(direction);
       return showVideo(target, reelTime(target.id));
+    }
+    if (current.clipLibrary) {
+      notify(tr("End of selected Shorts"));
+      return;
     }
     if (current.following) {
       notify(tr("End of followed Shorts"));
