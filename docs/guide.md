@@ -1,6 +1,19 @@
 # Using iTube
 
-## What's new in 1.49
+## What's new in 1.50
+
+Open **Queue → Transfer between devices**. Choose **Send waiting videos only** to keep the current video out of the link. Enable **Omit start times** before generating a link to leave playback positions out too. The receiver then uses their own resume settings. **Share transfer link** opens the system share sheet on supported browsers. Copy, manual selection and QR remain available.
+
+On the receiving device, review the list before playing.
+
+- Search by video ID or locally known title and channel. **Load more** reveals another 15 entries. Select or exclude matches across all pages. Clearing the search preserves your choices.
+- The first occurrence of each video ID wins. **Move to front** picks the first video. Choose a different local checkpoint for any entry that has one.
+- **Insert next** puts the new selections ahead of waiting videos. **Append to queue** puts them at the end. Both skip the playing video and entries already waiting, keeping existing start times intact.
+- **Play and replace queue** starts the first selected video and replaces the waiting list with the rest. Close the sheet to cancel.
+
+The link contains video IDs even when times are omitted. Treat it as private. It works only on the same iTube site.
+
+## Queue start times (1.49)
 
 Open **Queue → Queue start times** and pick a waiting video. The editor skips Shorts, live streams and upcoming videos.
 
@@ -254,7 +267,7 @@ Video and audio still stream directly and need a connection. iTube checkpoints p
 
 1. Open **Playback settings → Queue → Transfer between devices**. Choose the current position or the entire queue, which includes the playing video first.
 2. Scan the QR with a camera, or copy the link. To open it inside an installed iTube app, go to **You → Queue → Transfer between devices** and paste the link or choose a QR photo. A system camera may open a browser tab. Photos are decoded on the device.
-3. Review the incoming queue. Play and replace, or append missing entries. For the first video you can choose a conflicting local position. When a regular video's YouTube progress differs from local progress by over 30 seconds, look below the player to switch to YouTube's position.
+3. Review the incoming queue. Play and replace, or append missing entries. For each video you can choose a different local position. When a regular video's YouTube progress differs from local progress by over 30 seconds, look below the player to switch to YouTube's position.
 
 Both devices must use the same site. The URL fragment includes video IDs, clip types and start times. Treat the link and image as private. No account or media URL is transferred. Use the link for long queues. Browsers and messaging apps may limit very long URLs. Incoming items without cached metadata show IDs until playback resolves them.
 

@@ -12921,3 +12921,121 @@ test.describe("release 149 · queue starts", () => {
     await expect(page.locator(".queueItem small")).toHaveCount(0);
   });
 });
+test.describe("release 150 · transfer review", () => {
+  test.use({ hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  async function panel(page: Page) {
+    await page.setViewportSize({ width: 320, height: 680 });
+    await openPlaylistQueue(page, ["One", "Two", "Three"]);
+    await page.getByText("Transfer between devices").tap();
+  }
+  async function review(page: Page, items: string) {
+    await page
+      .getByPlaceholder("Paste transfer link")
+      .fill(new URL("/#queue=" + items, page.url()).href);
+    await page.getByText("Review transfer", { exact: true }).tap();
+    const sheet = page.locator(".transferReview");
+    await expect(sheet).toBeVisible();
+    return sheet;
+  }
+  test("share waiting entries without positions and fall back to manual copy", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "share", {
+        value: async (data: ShareData) => {
+          document.body.dataset.shared = data.url;
+        },
+      });
+      Object.defineProperty(navigator, "clipboard", { value: undefined });
+    });
+    await panel(page);
+    await page.getByText("Send entire queue").tap();
+    const link = page.getByLabel("Transfer link", { exact: true });
+    await expect(link).toHaveValue(
+      /#queue=v00000000000:\d+,v11111111111,v22222222222$/,
+    );
+    await page.getByLabel("Omit start times").check();
+    await expect(link).toHaveCount(0);
+    await page.getByText("Send entire queue").tap();
+    await expect(link).toHaveValue(
+      /#queue=v00000000000,v11111111111,v22222222222$/,
+    );
+    await page.getByText("Send waiting videos only").tap();
+    await expect(link).toHaveValue(/#queue=v11111111111,v22222222222$/);
+    await page.getByText("Share transfer link").tap();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-shared",
+      await link.inputValue(),
+    );
+    await page.getByText("Copy transfer link").tap();
+    await expect(
+      page.getByText("Select and copy the link below."),
+    ).toBeVisible();
+  });
+  for (const action of ["Insert next", "Append to queue"])
+    test(
+      action + " honors per-video checkpoints, exclusions and duplicate IDs",
+      async ({ page }) => {
+        await panel(page);
+        await page.evaluate(() => {
+          localStorage.setItem(
+            "itube:profile:00000000-0000-4000-8000-000000000001:pos:44444444444",
+            JSON.stringify({ time: 72, length: 140 }),
+          );
+          localStorage.setItem(
+            "itube:profile:guest:pos:44444444444",
+            JSON.stringify({ time: 101, length: 140 }),
+          );
+        });
+        const sheet = await review(
+          page,
+          "v00000000000,v11111111111,v33333333333:7,v44444444444:3,v33333333333:61,v55555555555",
+        );
+        await expect(sheet.locator(".transferEntry")).toHaveCount(5);
+        await expect(sheet).toContainText("Duplicates skipped");
+        await expect(sheet).toContainText("Already queued");
+        await expect(sheet).toContainText("Now playing");
+        expect(
+          await sheet.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        await sheet.getByLabel(/Use this device’s position/).check();
+        await sheet.getByRole("searchbox").fill("55555");
+        await sheet.getByText("Exclude matches").tap();
+        await sheet.getByRole("searchbox").fill("44444");
+        await sheet.getByText("Move to front").tap();
+        await sheet.getByText(action, { exact: true }).tap();
+        const old = ["Two", "Three"],
+          added = ["44444444444", "33333333333"];
+        await expect(page.locator(".queueItem strong")).toHaveText(
+          action === "Insert next" ? [...added, ...old] : [...old, ...added],
+        );
+        await expect(page.locator(".queueItem small")).toHaveText([
+          "Fixed start · 1:12",
+          "Fixed start · 0:07",
+        ]);
+        await expect(page.locator(".mini video")).toHaveCount(1);
+      },
+    );
+  test("long lists select across pages and replacement starts the first included ID", async ({
+    page,
+  }) => {
+    await panel(page);
+    const ids = Array.from(
+      { length: 18 },
+      (_, i) => "v" + String(i + 300).padStart(11, "0") + ":" + i,
+    );
+    const sheet = await review(page, ids.join(","));
+    await expect(sheet.locator(".transferEntry")).toHaveCount(15);
+    await sheet.getByText(/Load more/).tap();
+    await expect(sheet.locator(".transferEntry")).toHaveCount(18);
+    await sheet.getByText("Exclude matches").tap();
+    await expect(sheet.getByText("Play and replace queue")).toBeDisabled();
+    await sheet.getByRole("searchbox").fill("317");
+    await sheet.getByText("Select matches").tap();
+    await sheet.getByText("Play and replace queue").tap();
+    const media = page.locator(".watch video");
+    await expect(media).toHaveAttribute("data-stream", /googlevideo/);
+    await media.dispatchEvent("loadedmetadata");
+    await expect(media).toHaveJSProperty("currentTime", 17);
+  });
+});

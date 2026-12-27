@@ -1,6 +1,6 @@
 import { tr } from "./locale";
-import { useEffect, useRef, useState } from "react";
-import { read, type Position, Thumbnail } from "./library";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { read, type Position } from "./library";
 import type { Video } from "./browser";
 import { cache } from "./navigation";
 import { clock } from "./chapters";
@@ -81,15 +81,27 @@ export function Transfer({
 }) {
   const [value, set] = useState(""),
     [status, tell] = useState("");
-  function send(all: boolean) {
+  const [privateTimes, hideTimes] = useState(false);
+  function send(all: boolean, waitingOnly = false) {
     const el = document.querySelector<HTMLMediaElement>(
       ":is(.watch,.mini)[data-audio] audio,:is(.watch,.mini):not([data-audio]) video",
     );
-    const list: Video[] = current
-      ? [{ ...current, queueStart: Math.floor(el?.currentTime || 0) }]
-      : [];
+    const list: Video[] =
+      current && !waitingOnly
+        ? [{ ...current, queueStart: Math.floor(el?.currentTime || 0) }]
+        : [];
     if (all) list.push(...items);
-    set(location.origin + "/#queue=" + list.map(encode).join(","));
+    const hash =
+      "#queue=" +
+      list
+        .map((v) => encode(privateTimes ? { ...v, queueStart: undefined } : v))
+        .join(",");
+    if (list.length > 5000 || hash.length > 100000) {
+      set("");
+      tell(tr("Too many videos to transfer"));
+      return;
+    }
+    set(location.origin + "/" + hash);
     tell("");
   }
   async function scan(file: File) {
@@ -126,6 +138,25 @@ export function Transfer({
           "Only video IDs and start times are included. Anyone with the link can see them.",
         )}
       </p>
+      {(current || items.length > 0) && (
+        <label>
+          {tr("Omit start times")}
+          <input
+            type="checkbox"
+            checked={privateTimes}
+            onChange={(e) => {
+              hideTimes(e.target.checked);
+              set("");
+              tell("");
+            }}
+          />
+        </label>
+      )}
+      {current && items.length > 0 && (
+        <button onClick={() => send(true, true)}>
+          {tr("Send waiting videos only")}
+        </button>
+      )}
       {current && (
         <button onClick={() => send(false)}>
           {tr("Send current position")}
@@ -141,19 +172,39 @@ export function Transfer({
           ) : (
             <p>{tr("Queue too large for one QR. Copy the full link.")}</p>
           )}
+          {typeof navigator.share === "function" && (
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.share({ url: value });
+                  tell("");
+                } catch (err) {
+                  if ((err as Error)?.name !== "AbortError")
+                    tell(tr("Select and copy the link below."));
+                }
+              }}
+            >
+              {tr("Share transfer link")}
+            </button>
+          )}
           <button
-            onClick={() =>
-              Promise.resolve()
-                .then(() => navigator.clipboard.writeText(value))
-                .then(
-                  () => tell(tr("Copied")),
-                  () => tell(tr("Select and copy the link below.")),
-                )
-            }
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(value);
+                tell(tr("Copied"));
+              } catch {
+                tell(tr("Select and copy the link below."));
+              }
+            }}
           >
             {tr("Copy transfer link")}
           </button>
-          <input readOnly value={value} onFocus={(e) => e.target.select()} />
+          <input
+            aria-label={tr("Transfer link")}
+            readOnly
+            value={value}
+            onFocus={(e) => e.target.select()}
+          />
         </>
       )}
       <label>
@@ -183,50 +234,192 @@ export function Transfer({
 }
 export function Review({
   items,
+  queued,
+  current,
   accept,
 }: {
   items: Video[];
-  accept: (list: Video[], start: boolean) => void;
+  queued: Video[];
+  current?: Video;
+  accept: (list: Video[], mode: "play" | "next" | "append") => void;
 }) {
-  const first = items[0],
-    local = read<Position | null>("pos:" + first.id, null)?.time || 0,
-    remote = first.queueStart || 0;
-  const [here, pick] = useState(false);
+  const unique = useMemo(() => {
+    const seen = new Set<string>();
+    return items.filter((v) => !seen.has(v.id) && seen.add(v.id));
+  }, [items]);
+  const [excluded, omit] = useState(new Set<string>());
+  const [positions, pick] = useState(new Map<string, number>());
+  const [first, prioritize] = useState("");
+  const [query, search] = useState("");
+  const [limit, more] = useState(15);
+  const waiting = new Set(queued.map((v) => v.id));
+  const ordered = first
+    ? [
+        ...unique.filter((v) => v.id === first),
+        ...unique.filter((v) => v.id !== first),
+      ]
+    : unique;
+  const selected = ordered
+    .filter((v) => !excluded.has(v.id))
+    .map((v) =>
+      positions.has(v.id) ? { ...v, queueStart: positions.get(v.id) } : v,
+    );
+  const additions = selected.filter(
+    (v) => v.id !== current?.id && !waiting.has(v.id),
+  );
+  const matches = ordered.filter((v) =>
+    [v.title, v.by, v.id]
+      .join(" ")
+      .toLocaleLowerCase()
+      .includes(query.trim().toLocaleLowerCase()),
+  );
+  function toggle(rows: Video[], include: boolean) {
+    const next = new Set(excluded);
+    for (const row of rows)
+      if (include) next.delete(row.id);
+      else next.add(row.id);
+    omit(next);
+  }
   return (
-    <div className="lab">
-      <Thumbnail id={first.id} />
-      <strong>
-        {items.length === 1 ? tr("One video") : items.length + " videos"} ·{" "}
-        {first.queueStart === undefined
-          ? tr("Automatic resume")
-          : clock(remote)}
+    <div className="lab transferReview">
+      <strong role="status">
+        {tr("Selected")} · {selected.length} / {unique.length}
       </strong>
-      {first.queueStart !== undefined && Math.abs(local - remote) > 5 && (
-        <label>
-          {tr("Use this device’s position (")}
-          {clock(local)})
-          <input
-            type="checkbox"
-            checked={here}
-            onChange={(e) => pick(e.target.checked)}
-          />
-        </label>
+      {items.length > unique.length && (
+        <small>
+          {tr("Duplicates skipped")} · {items.length - unique.length}
+        </small>
       )}
+      {unique.length > 1 && (
+        <>
+          <input
+            type="search"
+            aria-label={tr("Find transferred videos")}
+            placeholder={tr("Title, channel or video ID")}
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              more(15);
+            }}
+          />
+          <div className="labRow">
+            <button
+              disabled={!matches.length}
+              onClick={() => toggle(matches, true)}
+            >
+              {tr("Select matches")}
+            </button>
+            <button
+              disabled={!matches.length}
+              onClick={() => toggle(matches, false)}
+            >
+              {tr("Exclude matches")}
+            </button>
+          </div>
+        </>
+      )}
+      {!matches.length && <small>{tr("No matches")}</small>}
+      {matches.slice(0, limit).map((v) => {
+        const local = read<Position | null>("pos:" + v.id, null);
+        const here = Math.floor(local?.time || 0);
+        const checked = !excluded.has(v.id);
+        const conflict =
+          here > 0 &&
+          Number.isFinite(here) &&
+          (!local?.length || here < local.length) &&
+          here !== v.queueStart;
+        return (
+          <section className="transferEntry" key={v.id}>
+            <label>
+              <input
+                type="checkbox"
+                checked={checked}
+                aria-label={tr("Include video") + " " + v.id}
+                onChange={(e) => toggle([v], e.target.checked)}
+              />
+              <span>
+                <strong>{v.title}</strong>
+                {v.by && <small>{v.by}</small>}
+                <small>
+                  {v.short ? tr("Shorts") : tr("Video")} ·{" "}
+                  {v.queueStart === undefined
+                    ? tr("Automatic resume")
+                    : clock(v.queueStart)}
+                </small>
+                {v.id === current?.id ? (
+                  <small>{tr("Now playing")}</small>
+                ) : (
+                  waiting.has(v.id) && <small>{tr("Already queued")}</small>
+                )}
+              </span>
+            </label>
+            {checked && conflict && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={positions.has(v.id)}
+                  onChange={(e) => {
+                    const next = new Map(positions);
+                    if (e.target.checked) next.set(v.id, here);
+                    else next.delete(v.id);
+                    pick(next);
+                  }}
+                />
+                <span>
+                  {tr("Use this device’s position (")}
+                  {clock(here)})
+                </span>
+              </label>
+            )}
+            {checked && selected.length > 1 && (
+              <button
+                disabled={selected[0]?.id === v.id}
+                onClick={() => {
+                  prioritize(v.id);
+                  search("");
+                  more(15);
+                }}
+              >
+                {tr(
+                  selected[0]?.id === v.id
+                    ? "First in transfer"
+                    : "Move to front",
+                )}
+              </button>
+            )}
+          </section>
+        );
+      })}
+      {matches.length > limit && (
+        <button onClick={() => more(limit + 15)}>
+          {tr("Load more")} · {matches.length - limit}
+        </button>
+      )}
+      <small>
+        {tr("New queue entries")} · {additions.length}
+      </small>
       <button
-        onClick={() =>
-          accept(
-            [
-              { ...first, queueStart: here ? local : first.queueStart },
-              ...items.slice(1),
-            ],
-            true,
-          )
-        }
+        disabled={!additions.length}
+        onClick={() => accept(additions, "next")}
+      >
+        {tr("Insert next")}
+      </button>
+      <button
+        disabled={!additions.length}
+        onClick={() => accept(additions, "append")}
+      >
+        {tr("Append to queue")}
+      </button>
+      <small>
+        {tr(
+          "Replacing starts the first selection and discards the waiting queue.",
+        )}
+      </small>
+      <button
+        disabled={!selected.length}
+        onClick={() => accept(selected, "play")}
       >
         {tr("Play and replace queue")}
-      </button>
-      <button onClick={() => accept(items, false)}>
-        {tr("Append to queue")}
       </button>
     </div>
   );
