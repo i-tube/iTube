@@ -1,3 +1,4 @@
+import { ChapterPlan, type PlanActions } from "./ChapterPlan";
 import {
   useEffect,
   useState,
@@ -29,6 +30,7 @@ export function ChapterList({
   share,
   repeat,
   looping,
+  plan,
   stop,
   live,
 }: {
@@ -40,6 +42,7 @@ export function ChapterList({
   share: (time: number) => void;
   repeat: (a: number, b: number) => void;
   looping: boolean;
+  plan: PlanActions;
   stop: () => void;
   live: boolean;
 }) {
@@ -50,6 +53,7 @@ export function ChapterList({
   const [position, move] = useState(() =>
     Math.floor(media.current?.currentTime || 0),
   );
+  const [rate, setRate] = useState(() => media.current?.playbackRate || 1);
   const [duration, length] = useState(() => media.current?.duration || 0);
   useEffect(() => {
     const el = media.current;
@@ -57,13 +61,16 @@ export function ChapterList({
     function sync() {
       move(Math.floor(el!.currentTime));
       length(el!.duration);
+      setRate(el!.playbackRate);
     }
     sync();
     el.addEventListener("timeupdate", sync);
     el.addEventListener("durationchange", sync);
+    el.addEventListener("ratechange", sync);
     return () => {
       el.removeEventListener("timeupdate", sync);
       el.removeEventListener("durationchange", sync);
+      el.removeEventListener("ratechange", sync);
     };
   }, [media]);
   const next = chapters.findIndex((c) => c.time > position);
@@ -141,7 +148,20 @@ export function ChapterList({
           <ChevronRight />
         </button>
       </div>
-      {looping && (
+      {!live &&
+        chapters.length > 1 &&
+        Number.isFinite(duration) &&
+        duration > 0 && (
+          <ChapterPlan
+            chapters={chapters}
+            actions={plan}
+            position={position}
+            duration={duration}
+            rate={rate}
+            close={close}
+          />
+        )}
+      {looping && !plan.active && (
         <button className="chapterCommand" onClick={stop}>
           <Repeat size={18} />
           {tr("Stop repeating")}

@@ -101,3 +101,98 @@
   font-size: 15px;
   padding: 6px;
 }
+.chapterPlan {
+  background: var(--soft);
+  border-radius: 16px;
+  padding: 4px 12px 10px;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.chapterPlan :is(summary, label, li),
+.planButtons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 15px;
+}
+.chapterPlan summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.chapterPlan :is(strong, small) {
+  display: block;
+  margin: 8px 0;
+}
+.chapterPlan small {
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.chapterPlan input[type="search"],
+.chapterPlan select {
+  font-size: 16px;
+  background: var(--bg);
+  color: inherit;
+  border: 0;
+  border-radius: 12px;
+  padding: 10px;
+  min-height: 44px;
+}
+.chapterPlan input[type="search"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+.chapterPlan input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: #ff0033;
+}
+.chapterPlan select,
+.chapterPlan time {
+  margin-left: auto;
+}
+.chapterPlan .planChoices {
+  max-height: 28dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.chapterPlan ol {
+  padding: 0;
+  margin: 6px 0;
+  border-block: 1px solid var(--hair);
+}
+.chapterPlan li {
+  gap: 0;
+}
+.chapterPlan li span {
+  flex: 1;
+  min-width: 0;
+}
+.chapterPlan li button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  padding: 0;
+}
+.chapterPlan button:disabled {
+  opacity: 0.35;
+}
+.planButtons {
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+.planButtons button {
+  color: light-dark(#065fd4, #65baff);
+  padding: 0;
+}
+.chapterPlan .planStart {
+  width: 100%;
+  background: var(--fg);
+  color: var(--bg);
+  border-radius: 24px;
+  text-align: center;
+  justify-content: center;
+  font-weight: 600;
+}
