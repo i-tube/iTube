@@ -1116,5 +1116,22 @@
   "First selected time per video, in displayed order.": "Pro Video zählt der erste ausgewählte Zeitstempel in der angezeigten Reihenfolge.",
   "Moment options": "Momentoptionen",
   "Edit moment": "Moment bearbeiten",
-  "Delete": "Löschen"
+  "Delete": "Löschen",
+  "Chapter": "Kapitel",
+  "Duration": "Dauer",
+  "Local time": "Uhrzeit",
+  "Cancel timer": "Timer abbrechen",
+  "More timer options": "Weitere Timeroptionen",
+  "Minutes (1–720)": "Minuten (1–720)",
+  "Start timer": "Timer starten",
+  "Use last duration": "Letzte Dauer verwenden",
+  "Stop time": "Endzeit",
+  "Pause at": "Pause um",
+  "Uses the next occurrence on this device. iOS may delay pausing while suspended.": "Es gilt die nächste lokale Uhrzeit auf diesem Gerät. Im Ruhezustand kann iOS die Pause verzögern.",
+  "Video time": "Videoposition",
+  "Pause at timestamp": "Am Zeitstempel pausieren",
+  "Choose a later point before the end. Seeking past it also pauses.": "Wähle eine spätere Stelle vor dem Ende. Auch beim Vorspulen darüber hinaus wird pausiert.",
+  "Stop after chapter": "Nach Kapitel pausieren",
+  "Choose chapter": "Kapitel auswählen",
+  "Sleep timer finished": "Schlaftimer abgelaufen"
 }
