@@ -3,7 +3,7 @@ import { Transfer } from "./Transfer";
 import { GripVertical, Repeat, Shuffle } from "lucide-react";
 import { NewPlaylist } from "./Playlists";
 import { isGuest } from "./guest";
-import { Context, read, type Position } from "./library";
+import { Context, read } from "./library";
 import { clock } from "./chapters";
 import { useEffect, useContext, useState } from "react";
 import { shuffled } from "./Collections";
@@ -11,30 +11,7 @@ import { ChevronUp, ChevronDown, X, Play } from "lucide-react";
 import type { Video } from "./browser";
 import { progress } from "./library";
 import { Thumbnail, Sheet } from "./library";
-function estimates(items: Video[]) {
-  const presets = read("speedPresets", { regular: 1, long: 1, short: 1 });
-  const channels = read<Record<string, number>>("channelSpeeds", {});
-  return items.map((v) => {
-    const saved = read<Position | null>("pos:" + v.id, null);
-    const length =
-      saved?.length ||
-      (/^([0-9]+:){1,2}[0-9]{2}$/.test(v.duration)
-        ? v.duration.split(":").reduce((n, t) => n * 60 + Number(t), 0)
-        : 0);
-    if (v.live || v.upcoming || !length) {
-      return { v, seconds: 0, rate: 0 };
-    }
-    const position = saved?.time ?? ((v.progress || 0) * length) / 100;
-    const start =
-      v.queueStart ?? (position >= 10 && position < length - 10 ? position : 0);
-    const speed =
-      channels[v.channel] ??
-      presets[v.short ? "short" : length >= 1800 ? "long" : "regular"];
-    const rate =
-      Number.isFinite(speed) && speed >= 0.5 && speed <= 2 ? speed : 1;
-    return { v, seconds: Math.max(0, length - start) / rate, rate };
-  });
-}
+import { estimates } from "./estimates";
 function QueueTime({ items, repeat }: { items: Video[]; repeat: boolean }) {
   const [now, tick] = useState(Date.now);
   useEffect(() => {

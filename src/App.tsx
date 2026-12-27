@@ -81,7 +81,6 @@ import {
   restoreStrips,
   restoreAnchor,
   clearPreviews,
-  fromCard,
 } from "./motion";
 import {
   releases,
@@ -172,7 +171,8 @@ import {
 } from "./library";
 import { Player } from "./Player";
 import { defaults, type Rules, type SkipMode } from "./sponsor";
-import { useBranding, type Branding } from "./branding";
+import { HistoryTile, ContinueWatching } from "./ContinueWatching";
+import { type Branding } from "./branding";
 const tabs = {
   Home: House,
   Shorts: Clapperboard,
@@ -180,50 +180,6 @@ const tabs = {
   History,
   You: UserRound,
 };
-function HistoryTile({ v }: { v: Video }) {
-  const { play, branding, originals } = useContext(Context);
-  const ref = useRef<HTMLButtonElement>(null);
-  const alt = useBranding(v.id, originals.has(v.id) ? "Off" : branding, ref);
-  return (
-    <button
-      ref={ref}
-      onClick={(e) => {
-        fromCard(v.id, e.currentTarget);
-        play(v);
-      }}
-    >
-      <div className="thumb">
-        <Thumbnail id={v.id} short={v.short} alternative={alt.image} />
-        {v.short && <b>{tr("Shorts")}</b>}
-        <i style={{ width: progress(v) + "%" }} />
-      </div>
-      <strong>{alt.title || v.title}</strong>
-      <small>{v.by}</small>
-    </button>
-  );
-}
-function ContinueWatching({ history = [] }: { history?: Video[] }) {
-  const rows = [
-    ...new Map(
-      [...snapshot("resume"), ...history]
-        .filter(
-          (v) => !v.short && !v.live && progress(v) > 0 && progress(v) < 98,
-        )
-        .map((v) => [v.id, v]),
-    ).values(),
-  ].slice(0, 12);
-  if (!rows.length) return null;
-  return (
-    <section className="resumeShelf" aria-label={tr("Continue watching")}>
-      <h2>{tr("Continue watching")}</h2>
-      <div className="historyStrip">
-        {rows.map((v) => (
-          <HistoryTile key={v.id} v={v} />
-        ))}
-      </div>
-    </section>
-  );
-}
 function Profile({
   open,
   start,
@@ -239,12 +195,12 @@ function Profile({
   useEffect(() => {
     let active = true;
     if (guest) {
-      show(read<Video[]>("history", []).slice(0, 12));
+      show(read<Video[]>("history", []));
       return;
     }
     void browse(user, "History", "")
       .then((page) => {
-        if (active) show(page.items.slice(0, 12));
+        if (active) show(page.items);
       })
       .catch(() => {});
     return () => {
@@ -285,7 +241,7 @@ function Profile({
         <ChevronRight />
       </button>
       <div className="historyStrip">
-        {history.map((v) => (
+        {history.slice(0, 12).map((v) => (
           <HistoryTile key={v.id} v={v} />
         ))}
       </div>
@@ -1383,7 +1339,6 @@ function Feed({
             key={sectionsHome.join("|")}
             sections={sectionsHome}
             items={items}
-            Tile={HistoryTile}
             hidden={hidden}
           />
         )}
@@ -2262,7 +2217,16 @@ export function App({
         saved,
         batch: (action, rows) => {
           const ids = new Set(rows.map((v) => v.id));
-          if (action === "queue") {
+          if (action === "append") {
+            const queued = new Set(upNext.map((v) => v.id));
+            const additions = rows.filter(
+              (v) => !v.upcoming && !queued.has(v.id),
+            );
+            if (additions.length) updateQueue([...upNext, ...additions]);
+            notify(
+              additions.length ? tr("Queue updated") : tr("Already in queue"),
+            );
+          } else if (action === "queue") {
             updateQueue([
               ...new Map(
                 [...upNext, ...rows.filter((v) => !v.upcoming)].map((v) => [

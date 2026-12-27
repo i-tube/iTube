@@ -1,6 +1,15 @@
 # Using iTube
 
-## What's new in 1.43
+## What's new in 1.44
+
+Open **Continue watching → View all** in History, You or an enabled Home shelf. The list includes unfinished videos already loaded for that view and profile. It does not fetch your complete YouTube history. Home still respects hidden channels and videos.
+
+- Check the time left at your saved channel or video speed. Unknown durations show progress instead. For known lengths, the shelf omits checkpoints before ten seconds, inside the last ten seconds or at least 98% complete.
+- Search by title or channel. Sort by recent activity, shortest time left or percentage watched. Set a limit from 5 to 60 minutes per video. Unknown durations drop out when a limit is active.
+- Check whether a position comes from this device or history. Tap the thumbnail to resume normally, **Back 30s** to replay the lead-in or **Start over** to play from the beginning. Explicit jumps use the displayed checkpoint and history percentages are approximate.
+- **Queue matches** appends the filtered videos in order without interrupting playback. Existing queue entries keep their positions and timestamps.
+
+## Captions in 1.43
 
 Open **Playback settings → Caption preferences**. Turn on captions to see the tracks the player actually selected. When a preferred language is missing, iTube tries a regional variant first. You can keep a second language selected even on videos that lack it. The status shows when a second track is unavailable.
 

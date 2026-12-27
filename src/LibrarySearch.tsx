@@ -1,11 +1,12 @@
+import { HistoryTile, ContinueWatching } from "./ContinueWatching";
 import { tr } from "./locale";
-import { useContext, useState, useEffect, type ComponentType } from "react";
+import { useContext, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { FolderSearch } from "lucide-react";
 import { browse, type Video } from "./browser";
 import { snapshot } from "./session";
 import { cache } from "./navigation";
-import { Context, progress, read, store, Sheet, Thumbnail } from "./library";
+import { Context, read, store, Sheet, Thumbnail } from "./library";
 import { sourceId } from "./Collections";
 import { isGuest } from "./guest";
 import { clock } from "./chapters";
@@ -114,13 +115,11 @@ const follows = () =>
 export function HomeShelves({
   sections,
   items,
-  Tile,
   hidden,
   active,
 }: {
   sections: string[];
   items: Video[];
-  Tile: ComponentType<{ v: Video }>;
   hidden: Set<string>;
   active: boolean;
 }) {
@@ -139,9 +138,7 @@ export function HomeShelves({
   const uploads = guest ? items : pages[subs] || [];
   const filters = localFilters();
   const sources: Pages = {
-    [names[0]]: localHistory().filter(
-      (v) => progress(v) > 0 && progress(v) < 98,
-    ),
+    [names[0]]: localHistory(),
     [names[1]]: uploads.filter((v) =>
       guest ? following.has(v.channel) : channels[sourceId(v)]?.favorite,
     ),
@@ -165,7 +162,9 @@ export function HomeShelves({
               )
               .map((v) => [v.id, v]),
           ).values(),
-        ].slice(0, 10);
+        ];
+        if (name === names[0])
+          return <ContinueWatching key={name} history={rows} home />;
         if (!rows.length) return null;
         const title =
           guest && name === later
@@ -177,8 +176,8 @@ export function HomeShelves({
           <section className="resumeShelf" key={name} aria-label={title}>
             <h2>{title}</h2>
             <div className="historyStrip">
-              {rows.map((v) => (
-                <Tile key={v.id} v={v} />
+              {rows.slice(0, 10).map((v) => (
+                <HistoryTile key={v.id} v={v} />
               ))}
             </div>
           </section>

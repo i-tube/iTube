@@ -104,7 +104,10 @@ export const Context = createContext<{
   play: (v: Video, list?: Page, previewTime?: number) => void;
   menu: (v: Video) => void;
   channel: (v: Video) => void;
-  batch: (action: "save" | "queue" | "remove", rows: Video[]) => void;
+  batch: (
+    action: "save" | "queue" | "remove" | "append",
+    rows: Video[],
+  ) => void;
   saved: Video[];
   save: (v: Video) => void;
   share: (v: Video, time?: number) => void;
