@@ -1409,7 +1409,21 @@ export function Player({
         pendingPosition = window.setTimeout(savePause, lockGraceMs);
       } else savePause();
     }
-    function probe(delay = 4000) {
+    // A resumed native stream can keep its last frame while fetching indefinitely.
+    function starvedResume() {
+      return (
+        resuming &&
+        started &&
+        engine === "Native HLS" &&
+        !item.live &&
+        !activeStream?.live &&
+        !video.seeking &&
+        video.readyState === 2 &&
+        video.networkState === 2 &&
+        retryAllowed.current
+      );
+    }
+    function probe(delay = 4000, early = false) {
       clearTimeout(foregroundCheck);
       const before = video.currentTime;
       foregroundCheck = window.setTimeout(() => {
@@ -1429,6 +1443,8 @@ export function Player({
           resuming = false;
           return;
         }
+        // Keep the normal grace period if the buffer recovered before our check.
+        if (early && !starvedResume()) return probe(4000 - delay);
         if (!video.seeking) {
           reportError("frozen", video, true, engine);
           recover(true);
@@ -1496,7 +1512,8 @@ export function Player({
       if (suspended || document.hidden) return;
       if (listening && !started) guard();
       wasPaused = false;
-      if (resuming) probe();
+      if (starvedResume()) probe(1800, true);
+      else if (resuming) probe();
     });
     // Safari can switch networks without a NetworkInformation event.
     // Probe a stalled clock before replacing a healthy buffered stream.
@@ -1510,7 +1527,8 @@ export function Player({
         !refreshing &&
         !failed &&
         !waiting &&
-        retryAllowed.current
+        retryAllowed.current &&
+        !starvedResume()
       )
         probe();
     });

@@ -13178,3 +13178,49 @@ test.describe("release 151 · live agenda", () => {
     expect(data).not.toContain("SUMMARY:Opening");
   });
 });
+test.describe("release 151 · native resume", () => {
+  for (const mode of ["frozen", "progress", "pause", "buffered"])
+    test("last frame on foreground play · " + mode, async ({ page }) => {
+      await page.clock.install();
+      const { tick } = await fixture(page, "Off");
+      const media = page.locator("video");
+      await tick(87);
+      const calls = lookups(page);
+      await media.evaluate((v: HTMLVideoElement) => {
+        Object.defineProperties(v, {
+          readyState: { get: () => Number(v.dataset.ready || 2) },
+          networkState: { get: () => 2 },
+          paused: { get: () => v.dataset.stopped === "yes" },
+        });
+        v.dataset.stopped = "yes";
+        v.dispatchEvent(new Event("pause"));
+        window.dispatchEvent(new Event("pagehide"));
+        window.dispatchEvent(new Event("pageshow"));
+        delete v.dataset.stopped;
+        v.dispatchEvent(new Event("play"));
+        v.dispatchEvent(new Event("stalled"));
+      });
+      await page.clock.fastForward(1400);
+      expect(calls).toHaveLength(0);
+      if (mode === "progress") await tick(88);
+      if (mode === "pause")
+        await media.evaluate((v) => {
+          v.dataset.stopped = "yes";
+          v.dispatchEvent(new Event("pause"));
+        });
+      if (mode === "buffered")
+        await media.evaluate((v) => {
+          v.dataset.ready = "4";
+        });
+      await page.clock.fastForward(600);
+      if (mode === "frozen") {
+        await expect.poll(() => calls.length).toBe(1);
+        await media.dispatchEvent("loadedmetadata");
+        await expect(media).toHaveJSProperty("currentTime", 87);
+      } else {
+        if (mode === "buffered") await tick(88);
+        await page.clock.fastForward(2500);
+        expect(calls).toHaveLength(0);
+      }
+    });
+});

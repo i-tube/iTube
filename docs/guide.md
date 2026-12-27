@@ -1,6 +1,8 @@
 # Using iTube
 
 ## What's new in 1.51
+When you resume a paused native HLS video after returning to iTube, a stuck clock with only the current frame available now triggers a stream refresh check after 1.8 seconds. Playback progress or a new pause cancels early recovery. This shortens detection time while leaving network and decoder startup time dependent on the device and connection.
+
 
 Open **Home → Live → Starting soon** to see scheduled videos grouped by day in the displayed time zone. Search the loaded schedule by title or channel. Filter by **My channels**, **Next 24 hours** or **Selected**. Results depend on the videos YouTube provided to the feed.
 
