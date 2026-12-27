@@ -12392,3 +12392,145 @@ test.describe("release 144 · continue watching", () => {
     ]);
   });
 });
+test.describe("release 146 · mini controls", () => {
+  test.use({ hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  async function panel(page: Page) {
+    await page.getByLabel("Mini-player controls", { exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: "Mini-player controls" });
+    await expect(sheet).toBeVisible();
+    return sheet;
+  }
+  test("minimizing paints progress immediately, seeks by step and chapter, and retains the player", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    const { tick } = await fixture(page, "Off", true);
+    await tick(50);
+    const original = await page.locator("video").elementHandle();
+    await page.getByLabel("Minimize").tap();
+    const bar = page.locator(".miniBar");
+    await expect.poll(() => bar.evaluate((e) => e.style.width)).toBe("25%");
+    const sheet = await panel(page);
+    await expect(sheet.locator(".miniTimes")).toContainText("0:50 / 3:20");
+    await sheet.getByLabel("Seek backward").tap();
+    await expect(page.locator("video")).toHaveJSProperty("currentTime", 40);
+    await sheet.getByLabel("Seek forward").tap();
+    await expect(page.locator("video")).toHaveJSProperty("currentTime", 50);
+    await sheet.getByLabel("Jump to chapter").selectOption("75");
+    await expect(page.locator("video")).toHaveJSProperty("currentTime", 75);
+    await sheet.getByRole("slider").fill("101");
+    await expect(page.locator("video")).toHaveJSProperty("currentTime", 101);
+    expect(await sheet.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(
+      true,
+    );
+    await sheet.getByLabel("Close", { exact: true }).tap();
+    expect(
+      await original!.evaluate(
+        (v) => v === document.querySelector(".mini video"),
+      ),
+    ).toBe(true);
+  });
+  test("mini retry restores the checkpoint after a reset clock", async ({
+    page,
+  }) => {
+    const { tick } = await fixture(page, "Off");
+    const v = page.locator("video");
+    await tick(61);
+    await tick(63);
+    await page.getByLabel("Minimize").tap();
+    await tick(0);
+    await v.dispatchEvent("error");
+    await page
+      .locator(".mini")
+      .getByRole("button", { name: "Retry", exact: true })
+      .tap();
+    await expect
+      .poll(async () => {
+        await v.dispatchEvent("loadedmetadata");
+        return v.getAttribute("data-time");
+      })
+      .toBe("63");
+    await expect(page.locator(".mini video")).toHaveCount(1);
+  });
+  test("audio-only progress ignores video clock events", async ({ page }) => {
+    await fixture(page, "Off");
+    await page.getByLabel("Playback settings").tap();
+    await page.getByText("Listen in background").tap();
+    await expect(page.locator(".watch")).toHaveAttribute("data-audio", "true");
+    await page.getByLabel("Minimize").tap();
+    for (const [name, time] of [
+      ["audio", 100],
+      ["video", 10],
+    ] as const)
+      await page.locator(name).evaluate((v: HTMLMediaElement, t) => {
+        v.currentTime = t;
+        v.dispatchEvent(new Event("timeupdate"));
+      }, time);
+    await expect
+      .poll(() => page.locator(".miniBar").evaluate((e) => e.style.width))
+      .toBe("50%");
+    const d = await panel(page);
+    await d.getByLabel("Seek forward").tap();
+    await expect(page.locator("audio")).toHaveJSProperty("currentTime", 110);
+    await expect(page.locator("video")).toHaveJSProperty("currentTime", 10);
+  });
+  test("the PiP action uses the existing video and survives refusal", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.assign(HTMLVideoElement.prototype, {
+        webkitSupportsPresentationMode: () => true,
+        webkitSetPresentationMode(this: HTMLVideoElement, mode: string) {
+          this.dataset.requested = mode;
+          throw new DOMException("Unavailable", "NotAllowedError");
+        },
+      });
+    });
+    const { tick } = await fixture(page, "Off");
+    await tick(32);
+    await page.getByLabel("Minimize").tap();
+    const sheet = await panel(page);
+    await sheet.getByText("Start Picture in Picture").tap();
+    await expect(page.locator(".mini video")).toHaveAttribute(
+      "data-requested",
+      "picture-in-picture",
+    );
+    await expect(page.locator(".mini video")).toHaveJSProperty(
+      "currentTime",
+      32,
+    );
+    await expect(
+      page.getByText(/Picture in Picture unavailable/),
+    ).toBeVisible();
+  });
+  test("queued next and previous stay minimized", async ({ page }) => {
+    await fixture(page, "Off");
+    await page.getByLabel("Minimize").tap();
+    await page
+      .locator("article")
+      .filter({ hasText: "Lake" })
+      .getByLabel("Video options")
+      .tap();
+    await page.getByText("Add to queue").tap();
+    const sheet = await panel(page);
+    await expect(sheet.locator(".miniNext")).toContainText("Lake");
+    await sheet.getByLabel("Next video", { exact: true }).tap();
+    await expect(sheet).toHaveCount(0);
+    await panel(page);
+    await expect(sheet.locator(".miniControls > strong")).toHaveText("Lake");
+    await page.locator(".mini video").evaluate((el: HTMLVideoElement) => {
+      el.currentTime = 80;
+      el.dispatchEvent(new Event("timeupdate"));
+    });
+    await expect
+      .poll(() => page.locator(".miniBar").evaluate((e) => e.style.width))
+      .toBe("40%");
+    await sheet.getByLabel("Previous video", { exact: true }).tap();
+    await panel(page);
+    await expect(sheet.locator(".miniControls > strong")).toHaveText(
+      "Ocean sunset",
+    );
+    await sheet.getByRole("button", { name: "Queue", exact: true }).tap();
+    await expect(page.getByRole("dialog", { name: "Queue" })).toBeVisible();
+  });
+});

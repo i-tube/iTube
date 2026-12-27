@@ -1,6 +1,16 @@
 # Using iTube
 
-## What's new in 1.45
+## What's new in 1.46
+
+Minimize a video, then tap **…** between play and close. The same button shows a spinner while loading. Swipe the control sheet down to return to browsing.
+
+- The progress bar follows the active video or audio track, including when you minimize while paused or change queued videos.
+- The sheet shows the title, channel, playback time and estimated time left at the current speed. Scrub or use the jump buttons to move by your double-tap interval (10 seconds if disabled). Pick a chapter when available. Live streams omit these seek controls.
+- Check **Up next**, open **Queue**, or skip to the next or previous video without expanding. The queue takes precedence over recommendations.
+- If playback fails, tap **Retry** on the mini-player to reload the stream from its checkpoint. Open the sheet for the error message.
+- **Start Picture in Picture** appears on supported video players. iOS controls availability and may decline the request. The in-app mini-player stays inside iTube.
+
+## Shared links in 1.45
 
 Paste a YouTube video URL into **Search** to open it at the shared time. Standard watch, short, live and embed links are recognized, including privacy-enhanced YouTube embeds. Seconds, `1m12s`, `1:12` and `1:02:03` work. An explicit zero starts at the beginning even if you have a saved position.
 
