@@ -12155,3 +12155,108 @@ test.describe("release 143 · captions", () => {
     );
   });
 });
+test.describe("release 144 · continue watching", () => {
+  async function show(page: Page) {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(() => {
+      const k = "itube:profile:00000000-0000-4000-8000-000000000001:";
+      localStorage.setItem(
+        k + "speedPresets",
+        JSON.stringify({ regular: 2, long: 1, short: 1 }),
+      );
+      localStorage.setItem(
+        k + "pos:abcdefghijk",
+        JSON.stringify({ time: 80, length: 200 }),
+      );
+      localStorage.setItem(
+        "itube:profile:guest:pos:abcdefghijk",
+        JSON.stringify({ time: 112, length: 200 }),
+      );
+    });
+    await page.route("**/relay", (r) => {
+      const { url, body } = r.request().postDataJSON();
+      if (!url.includes("/browse") || JSON.parse(body).browseId !== "FEhistory")
+        return r.fallback();
+      return r.fulfill({
+        json: {
+          contents: Array.from({ length: 16 }, (_, i) => ({
+            videoRenderer: {
+              videoId: i === 0 ? "abcdefghijk" : String(i).padStart(11, "0"),
+              title: { simpleText: "Film " + i },
+              ownerText: { simpleText: i < 2 ? "Ocean" : "Town" },
+              lengthText: { simpleText: i === 1 ? "20:00" : "3:20" },
+              percentDurationWatched:
+                i === 2 ? 2 : i === 3 ? 96 : i === 4 ? 80 : 30,
+            },
+          })),
+        },
+      });
+    });
+    await page.getByRole("button", { name: "History", exact: true }).click();
+    const shelf = page.getByRole("region", { name: "Continue watching" });
+    await expect(shelf.locator(".historyStrip button")).toHaveCount(12);
+    await expect(shelf.locator(".historyStrip b").first()).toHaveText(
+      "1:00 left",
+    );
+    await shelf.getByLabel("Browse unfinished videos").click();
+    return page.getByRole("dialog", { name: "Continue watching" });
+  }
+  test("find loaded entries beyond the shelf and exclude both restart boundaries", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    const d = await show(page);
+    await expect(d.locator(".resumeItem")).toHaveCount(14);
+    await expect(d.getByText("Film 2", { exact: true })).toHaveCount(0);
+    await expect(d.getByText("Film 3", { exact: true })).toHaveCount(0);
+    await d.getByLabel("Search unfinished videos").fill("film 15");
+    await expect(d.locator(".resumeItem strong")).toHaveText(["Film 15"]);
+    await d.getByLabel("Search unfinished videos").fill("ocean");
+    await d.getByLabel("Time per video").selectOption("5");
+    await expect(d.locator(".resumeItem strong")).toHaveText(["Film 0"]);
+    await expect(d.locator(".resumeItem")).toContainText("This device · 1:20");
+    expect(await d.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  });
+  for (const [label, time] of [
+    ["Back 30s", 50],
+    ["Start over", 0],
+  ] as const)
+    test(
+      label +
+        " uses an explicit start without changing the saved point beforehand",
+      async ({ page }) => {
+        const d = await show(page);
+        await d
+          .locator(".resumeItem")
+          .first()
+          .getByRole("button", { name: label })
+          .click();
+        const v = page.locator(".watch video");
+        await expect(v).toHaveAttribute("data-stream", /googlevideo/);
+        await v.dispatchEvent("loadedmetadata");
+        await expect(v).toHaveJSProperty("currentTime", time);
+      },
+    );
+  test("sort, filter and append matches without replaying or duplicating entries", async ({
+    page,
+  }) => {
+    const d = await show(page);
+    await d.getByLabel("Order unfinished videos").selectOption("short");
+    await expect(d.locator(".resumeItem strong").first()).toHaveText("Film 4");
+    await d.getByLabel("Order unfinished videos").selectOption("progress");
+    await expect(d.locator(".resumeItem strong").first()).toHaveText("Film 4");
+    await d.getByLabel("Search unfinished videos").fill("Ocean");
+    await d.getByLabel("Time per video").selectOption("5");
+    await d.getByText("Queue matches · 1").click();
+    await page.getByLabel("Browse unfinished videos").click();
+    await d.getByLabel("Search unfinished videos").fill("Ocean");
+    await d.getByText("Queue matches · 2").click();
+    await expect(page.locator(".watch video")).toHaveCount(0);
+    await page.getByRole("button", { name: "Home", exact: true }).click();
+    await page.getByLabel("Queue", { exact: true }).click();
+    await expect(page.locator(".queueItem strong")).toHaveText([
+      "Film 0",
+      "Film 1",
+    ]);
+  });
+});

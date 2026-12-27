@@ -404,3 +404,56 @@ test("release 136 · installed guest Home restores the scroll offset with the sa
   await expect(page.locator(".installedFeed article")).toHaveCount(18);
   await expect.poll(() => el.evaluate((n) => n.scrollTop)).toBe(830);
 });
+
+test("release 144 · installed guest history keeps private positions and queued timestamps separate", async ({
+  page,
+}) => {
+  await page.route("https://**/*", (r) => r.abort());
+  await page.route("**/relay", (r) => {
+    const { url } = r.request().postDataJSON();
+    if (url.includes("sw.js_data"))
+      return r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      });
+    return r.fulfill({ json: { contents: [card(clip.id, clip.title, id)] } });
+  });
+  await page.addInitScript(
+    ({ prefix, guest, clip }) => {
+      const entry = { ...clip, duration: "3:20", progress: 30 };
+      localStorage.setItem(
+        prefix + "pos:" + clip.id,
+        JSON.stringify({ time: 120, length: 200 }),
+      );
+      localStorage.setItem(
+        guest + "pos:" + clip.id,
+        JSON.stringify({ time: 60, length: 200 }),
+      );
+      localStorage.setItem(guest + "history", JSON.stringify([entry]));
+      localStorage.setItem(
+        guest + "guestQueue",
+        JSON.stringify([{ ...entry, queueStart: 45 }]),
+      );
+    },
+    { prefix, guest, clip },
+  );
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByLabel("Browse unfinished videos").click();
+  await expect(page.locator(".resumeItem")).toContainText("This device · 1:00");
+  await page.getByText("Queue matches · 1").click();
+  await expect(
+    page.getByText("Already in queue", { exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      (k) =>
+        JSON.parse(localStorage.getItem(k + "guestQueue")!).map(
+          (v: { queueStart: number }) => v.queueStart,
+        ),
+      guest,
+    ),
+  ).toEqual([45]);
+});
