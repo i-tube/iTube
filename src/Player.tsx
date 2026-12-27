@@ -39,7 +39,7 @@ import { PlaybackMetrics } from "./performance";
 import { reportError } from "./diagnostics";
 import { version } from "../package.json";
 import { imageStats } from "./imageStats";
-import { cachedLogo, rememberTitle } from "./logos";
+import { cachedLogo, rememberTitle, watchLogo } from "./logos";
 import { Recommendations } from "./Recommendations";
 import { thumbnails, placeholder, rememberThumbnail } from "./thumbnails";
 import { take, type WarmVideo } from "./handoff";
@@ -315,7 +315,10 @@ export function Player({
   const [ambient, glow] = useState(() => read("ambient", true));
   const [details, set] = useState<Details>();
   const { rating, pending: ratingPending } = useRating(user, item.id);
-  const [feedLogo] = useState(() => cachedLogo(item));
+  const [feedLogo, setFeedLogo] = useState(() => cachedLogo(item));
+  useEffect(() => {
+    if (item.short && !feedLogo) return watchLogo(item, setFeedLogo);
+  }, [item, feedLogo]);
   const [sheet, show] = useState("");
   const closeDrawer = useCallback(() => {
     show("");

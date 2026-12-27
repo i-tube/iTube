@@ -94,9 +94,42 @@ function matches(owner: Owner, entry: Entry) {
     (owner.by === entry.by || handle.test(owner.by))
   );
 }
+const logoListeners = new Map<string, Set<(logo: Logo) => void>>();
+export function watchLogo(owner: Owner, receive: (logo: Logo) => void) {
+  const listeners = logoListeners.get(owner.id) ?? new Set();
+  listeners.add(receive);
+  logoListeners.set(owner.id, listeners);
+  const known = cachedLogo(owner);
+  if (known) receive(known);
+  return () => {
+    listeners.delete(receive);
+    if (!listeners.size) logoListeners.delete(owner.id);
+  };
+}
+
+// A Shorts tile has no avatar element to fetch and decode the image.
+const portraits = new Map<string, HTMLImageElement>();
+export function warmLogo(logo: Logo) {
+  const urls = Array.isArray(logo)
+    ? logo.slice(0, logo.length > 4 ? 3 : 4)
+    : [logo];
+  for (const url of urls) {
+    if (!imageUrl(url) || portraits.has(url)) continue;
+    if (portraits.size >= 24) portraits.delete(portraits.keys().next().value!);
+    const image = new Image();
+    portraits.set(url, image);
+    image.fetchPriority = "low";
+    image.onerror = () => {
+      if (portraits.get(url) === image) portraits.delete(url);
+    };
+    image.src = url;
+    void image.decode?.().catch(() => {});
+  }
+}
 export function rememberLogo(owner: Owner) {
   const url = normalize(owner.avatar);
   if (!url) return;
+  logoListeners.get(owner.id)?.forEach((receive) => receive(url));
   const entry = { url, expires: Date.now() + 7 * 86400000, by: owner.by };
   // For solo uploads the channel is the durable key. Keep the extra video
   // alias in memory so visiting a channel doesn't persist a list of its videos.
@@ -140,6 +173,8 @@ export function cachedLogo(v: Owner): Logo | undefined {
 export function clearLogos() {
   generation++;
   known.clear();
+  portraits.clear();
+  logoListeners.clear();
   shortTitles.clear();
   shortOwners.clear();
   pending.clear();

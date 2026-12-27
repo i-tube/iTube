@@ -1,6 +1,10 @@
 # Using iTube
 
 ## What's new in 1.51
+When a Home pull returns mostly familiar videos, Mobile Home now looks for four distinct unseen videos below 90% watched, even when one or two of the top results changed. It checks up to two extra pages, or four with **Look deeper on refresh**. YouTube may supply fewer.
+
+Shorts shelves now prepare channel portraits before you tap, even when the tile shows only a title and thumbnail. The player also picks up an unfinished portrait request without waiting for the full video details. Data-saving and low-power limits still apply.
+
 When you resume a paused native HLS video after returning to iTube, a stuck clock with only the current frame available now triggers a stream refresh check after 1.8 seconds. Playback progress or a new pause cancels early recovery. This shortens detection time while leaving network and decoder startup time dependent on the device and connection.
 
 
