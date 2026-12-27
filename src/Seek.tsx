@@ -162,6 +162,7 @@ function chapterTick() {
 }
 
 export function Timeline({
+  selection,
   short,
   board,
   media,
@@ -171,6 +172,7 @@ export function Timeline({
 }: {
   media: Media;
   short: boolean;
+  selection?: { a: number; b?: number };
   board?: Board;
   chapters: Chapter[];
   marks: Marks;
@@ -421,6 +423,15 @@ export function Timeline({
               style={{ left: pct(c.time) }}
             />
           ))}
+          {selection?.b && (
+            <i
+              className="practiceSpan"
+              style={{
+                left: pct(selection.a),
+                width: pct(selection.b - selection.a),
+              }}
+            />
+          )}
           {highlight !== undefined && (
             <i className="highlight" style={{ left: pct(highlight) }} />
           )}

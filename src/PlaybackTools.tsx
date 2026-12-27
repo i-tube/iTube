@@ -3,7 +3,11 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { clock, type Chapter } from "./chapters";
 import { recordViewing } from "./Personal";
 type Media = RefObject<HTMLMediaElement | null>;
-type Range = { a: number; b?: number };
+type Range = { a: number; b?: number; limit?: number; pass?: number };
+function stamp(t: number) {
+  const tenths = Math.floor(t * 10);
+  return clock(tenths / 10) + "." + (tenths % 10);
+}
 export function usePlaybackTools(
   media: Media,
   by: string,
@@ -12,7 +16,41 @@ export function usePlaybackTools(
   retry: number,
   videoId: string,
 ) {
-  const [loop, set] = useState<Range>();
+  const [loop, renderLoop] = useState<Range>();
+  const active = useRef<Range | undefined>(undefined);
+  function set(range?: Range) {
+    active.current = range;
+    renderLoop(range);
+    warn("");
+  }
+  // Both ended and the precision timer can run before React renders again.
+  function wrap(el: HTMLMediaElement) {
+    const r = active.current;
+    if (!r?.b || live) return false;
+    if (r.limit) {
+      const pass = r.pass ?? 1;
+      if (pass >= r.limit) {
+        set();
+        return false;
+      }
+      set({ ...r, pass: pass + 1 });
+    }
+    el.currentTime = r.a;
+    return true;
+  }
+  function select(a: number, b: number, limit?: number) {
+    const el = media.current!;
+    if (!Number.isFinite(el.duration) || !Number.isFinite(a + b))
+      return warn(tr("Wait for the duration to load."));
+    if (a < 0 || b > el.duration || b - a < 1)
+      return warn(tr("Keep at least one second inside the video."));
+    set({ a, b, limit });
+    el.currentTime = a;
+  }
+  function recent(seconds: number) {
+    const t = media.current!.currentTime;
+    select(Math.max(0, t - seconds), t);
+  }
   const channel = useRef(by);
   channel.current = by;
   const [error, warn] = useState("");
@@ -63,7 +101,7 @@ export function usePlaybackTools(
   useEffect(() => {
     if (!loop?.b || live) return;
     const el = media.current!,
-      { a, b } = loop;
+      { b } = loop;
     let timer = 0;
     function check() {
       clearTimeout(timer);
@@ -75,8 +113,8 @@ export function usePlaybackTools(
         !Number.isFinite(el.duration)
       )
         return;
-      if (el.currentTime >= b) {
-        el.currentTime = a;
+      if (el.currentTime >= b && active.current === loop) {
+        wrap(el);
         return;
       }
       const ms = (1000 * (b - el.currentTime)) / el.playbackRate;
@@ -99,10 +137,15 @@ export function usePlaybackTools(
     };
   }, [media, retry, loop, live]);
   function repeatEnd() {
-    if (!loop?.b || live) return false;
     const el = media.current!;
-    el.currentTime = loop.a;
-    void el.play().catch(() => set(undefined));
+    if (!wrap(el)) return false;
+    const pending = active.current;
+    void el.play().catch(() => {
+      if (active.current === pending) {
+        set();
+        warn(tr("Tap play to resume."));
+      }
+    });
     return true;
   }
   const current = () => media.current!;
@@ -123,6 +166,11 @@ export function usePlaybackTools(
     undo,
     repeatEnd,
     looping: !!loop,
+    selection: live ? undefined : loop,
+    crossesLoopEnd: (end: number) =>
+      !!active.current?.b &&
+      end >= active.current.b &&
+      active.current.b < media.current!.duration,
     stopLoop: () => set(undefined),
     range: (a: number, b: number) => {
       set({ a, b });
@@ -133,9 +181,9 @@ export function usePlaybackTools(
         {loop && (
           <small>
             {tr("From ")}
-            {clock(loop.a)}{" "}
+            {stamp(loop.a)}{" "}
             {loop.b !== undefined
-              ? "to " + clock(loop.b)
+              ? tr("to") + " " + stamp(loop.b) + " · " + stamp(loop.b - loop.a)
               : tr("· Seek ahead to set the end")}
           </small>
         )}
@@ -204,6 +252,86 @@ export function usePlaybackTools(
             </button>
           )}
         </div>
+        {!loop && (
+          <details className="practice">
+            <summary>{tr("Quick replay")}</summary>
+            <div className="personalChips">
+              <button onClick={() => recent(10)}>
+                {tr("Last 10 seconds")}
+              </button>
+              <button onClick={() => recent(30)}>
+                {tr("Last 30 seconds")}
+              </button>
+              <button onClick={() => select(0, current().duration)}>
+                {tr("Repeat video")}
+              </button>
+            </div>
+          </details>
+        )}
+        {loop?.b && (
+          <div className="practice">
+            <div className="personalChips">
+              <button onClick={() => (current().currentTime = loop.a)}>
+                {tr("Restart section")}
+              </button>
+              <button
+                onClick={() =>
+                  (current().currentTime = Math.max(loop.a, loop.b! - 2))
+                }
+              >
+                {tr("Preview end")}
+              </button>
+            </div>
+            <div
+              className="personalChips"
+              role="group"
+              aria-label={tr("Total passes")}
+            >
+              <span>
+                {tr("Pass")} {loop.pass ?? 1}
+              </span>
+              {[2, 3, 5, 0].map((n) => (
+                <button
+                  key={n}
+                  aria-pressed={(loop.limit ?? 0) === n}
+                  onClick={() => select(loop.a, loop.b!, n || undefined)}
+                >
+                  {n ? n + "×" : tr("Forever")}
+                </button>
+              ))}
+            </div>
+            {loop.limit && (
+              <small>{tr("Playback continues after the last pass.")}</small>
+            )}
+            <details>
+              <summary>{tr("Adjust section")}</summary>
+              {(["A", "B", tr("Move both")] as const).map((label) => (
+                <div key={label} className="adjustLoop">
+                  <span>{label}</span>
+                  {[-1, 1].map((sign) => {
+                    const step = label === "A" || label === "B" ? 0.5 : 5;
+                    const text = (sign < 0 ? "−" : "+") + step + " s";
+                    return (
+                      <button
+                        key={sign}
+                        aria-label={label + " " + text}
+                        onClick={() =>
+                          select(
+                            loop.a + (label === "B" ? 0 : sign * step),
+                            loop.b! + (label === "A" ? 0 : sign * step),
+                            loop.limit,
+                          )
+                        }
+                      >
+                        {text}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </details>
+          </div>
+        )}
         {error && <small role="alert">{tr(error)}</small>}
       </div>
     ),

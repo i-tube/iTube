@@ -4437,3 +4437,11 @@ nav:has(button:nth-child(4):last-child) {
 .list .speedControls button:disabled {opacity:.45}
 .speedControls .rateQuick {flex-wrap:wrap}
 .list .speedControls :is(.ratePins,.rateQuick) button {min-width:44px}
+
+.rail .practiceSpan { background:#51dcff99; border-inline:2px solid #b0f3ff; pointer-events:none; }
+.practice { margin-top:10px; font-size:14px; }
+.practice summary { padding:13px 0; font-weight:600; }
+.practice .personalChips { margin:8px 0; gap:6px; }
+.practice .personalChips button { min-width:44px; padding:8px 10px; min-height:44px; }
+.adjustLoop { display:grid; grid-template-columns:1fr 72px 72px; align-items:center; gap:8px; margin:6px 0; }
+.adjustLoop button { background:var(--soft); border-radius:14px; min-height:44px; font-size:14px; }

@@ -1928,6 +1928,7 @@ export function Player({
     const controller = new AbortController();
     let parts: Segment[] = [],
       timer = 0,
+      manualLoopSkip = false,
       last: Segment | undefined;
     lookupStatus("Checking…");
     function inspect() {
@@ -1961,10 +1962,12 @@ export function Player({
         last = undefined;
         return;
       }
-      if (last === part) return;
+      const manual = part.auto && tools.crossesLoopEnd(part.end);
+      if (last === part && manualLoopSkip === manual) return;
+      manualLoopSkip = manual;
       last = part;
       clearTimeout(timer);
-      if (part.auto) {
+      if (part.auto && !manual) {
         tools.skipped(
           (Math.min(part.end, video.duration) - video.currentTime) /
             (video.playbackRate || 1),
@@ -2875,6 +2878,7 @@ export function Player({
             !error && <LiveTimeline media={media} />
           ) : (
             <Timeline
+              selection={tools.selection}
               short={!!item.short}
               board={source?.board}
               media={media}
