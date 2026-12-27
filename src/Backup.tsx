@@ -1,3 +1,4 @@
+import { sequences } from "./sequences";
 import { tr } from "./locale";
 import { syncProfile } from "./sync";
 import { Vault } from "./Vault";
@@ -43,6 +44,7 @@ const captions = z.object({
 const settings = z
   .strictObject({
     saved: z.array(video),
+    chapterSequences: sequences,
     clipFavorites: z.array(video),
     creatorLimit: z.literal([0, 1, 2, 3]),
     ignoreCount: z.literal([0, 2, 3, 5]),
@@ -292,6 +294,11 @@ export default function Backup() {
               {tr(" moments ·")} {Object.keys(pending).length}
               {tr(" groups. Export your current data first.")}
             </p>
+            {pending.chapterSequences && (
+              <p>
+                {tr("Saved sequences")} · {pending.chapterSequences.length}
+              </p>
+            )}
             <button
               onClick={() => {
                 try {

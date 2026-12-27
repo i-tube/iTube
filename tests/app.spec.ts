@@ -13742,3 +13742,223 @@ test.describe("release 153 · chapter sequence", () => {
     await expect(plan.locator("summary")).toBeVisible();
   });
 });
+
+test.describe("release 154 · saved sequences", () => {
+  test.use({ viewport: { width: 320, height: 680 }, hasTouch: true });
+  const key =
+    "itube:profile:00000000-0000-4000-8000-000000000001:chapterSequences";
+  const saved = {
+    name: "Practice",
+    video: { id: "abcdefghijk", title: "Ocean sunset", by: "Blue" },
+    parts: [
+      { time: 75, end: 200, title: "Waves" },
+      { time: 0, end: 75, title: "Start" },
+    ],
+    rounds: 3,
+    pause: false,
+    round: 2,
+    index: 1,
+    position: 23,
+  };
+  async function setup(page: Page, record?: typeof saved) {
+    const { tick } = await fixture(page, "Off");
+    if (record)
+      await page.evaluate(
+        ([k, s]) => localStorage.setItem(k, s),
+        [key, JSON.stringify([record])],
+      );
+    await tick(25);
+    const open = () => page.getByLabel("Chapters", { exact: true }).tap();
+    const sheet = page.getByRole("dialog"),
+      plan = sheet.locator(".chapterPlan"),
+      video = page.locator("video");
+    const editor = async () => {
+      await open();
+      await plan.locator("summary").tap();
+    };
+    await editor();
+    return { tick, open, editor, sheet, plan, video };
+  }
+  test("save, reopen, edit and explicitly replace a sequence", async ({
+    page,
+  }) => {
+    const { plan, editor, sheet, video } = await setup(page);
+    await plan.getByText("Add matches · 2").tap();
+    await plan.getByLabel("Move up · Waves").tap();
+    await plan.getByLabel("Passes").selectOption("3");
+    await plan.getByLabel("Sequence name").fill("Practice");
+    await plan.getByText("Save sequence", { exact: true }).tap();
+    await expect(plan.getByRole("status")).toHaveText("Sequence saved");
+    await sheet.getByLabel("Close", { exact: true }).tap();
+    await editor();
+    await plan.getByText("Edit sequence").tap();
+    await expect(plan.locator("li span")).toHaveText(["1. Waves", "2. Start"]);
+    await expect(plan.getByLabel("Passes")).toHaveValue("3");
+    await plan.getByLabel("Remove · Start").tap();
+    await plan.getByText("Replace saved sequence").tap();
+    await expect(video).toHaveJSProperty("currentTime", 25);
+    const data = await page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!),
+      key,
+    );
+    expect(data).toHaveLength(1);
+    expect(data[0].parts).toEqual(saved.parts.slice(0, 1));
+  });
+  test("resume checkpoint on correct pass, save another checkpoint without seeking", async ({
+    page,
+  }) => {
+    const { plan, video, open, tick } = await setup(page, saved);
+    await plan.getByText("Resume sequence").tap();
+    await expect(video).toHaveJSProperty("currentTime", 23);
+    await tick(44);
+    await open();
+    await expect(plan.locator("strong")).toContainText("2/2");
+    await expect(plan.locator("small").first()).toContainText("Pass 2/3");
+    await plan.getByLabel("Sequence name").fill("Later");
+    await plan.getByText("Save checkpoint").tap();
+    await expect(plan.getByRole("status")).toHaveText("Checkpoint saved");
+    expect(
+      await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!)[0], key),
+    ).toMatchObject({ position: 44, index: 1, round: 2, pause: false });
+    await expect(video).toHaveJSProperty("currentTime", 44);
+  });
+  test("changed markers require review and unmatched chapters stay out", async ({
+    page,
+  }) => {
+    const { plan, video } = await setup(page, {
+      ...saved,
+      parts: [
+        { time: 84, end: 200, title: "Waves" },
+        { time: 0, end: 84, title: "Gone" },
+      ],
+    });
+    await expect(plan.getByRole("alert")).toContainText("Unmatched · 1");
+    await expect(plan.getByText("Resume sequence")).toHaveCount(0);
+    await plan.getByRole("button", { name: "Review matches" }).tap();
+    await expect(plan.locator("li span")).toHaveText(["1. Waves"]);
+    await expect(video).toHaveJSProperty("currentTime", 25);
+  });
+  test("failure to write leaves existing sequences intact", async ({
+    page,
+  }) => {
+    const { plan } = await setup(page, saved);
+    await plan.getByText("Edit sequence").tap();
+    await plan.getByLabel("Sequence name").fill("New");
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("Full", "QuotaExceededError");
+      };
+    });
+    await plan.getByText("Save sequence", { exact: true }).tap();
+    await expect(plan.getByRole("status")).toContainText(
+      "Check device storage",
+    );
+    expect(
+      await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!), key),
+    ).toEqual([saved]);
+  });
+  test("profile library supports search, rename, delete, undo and opening a timestamp", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      ([k, s]) => {
+        localStorage.setItem(k, s);
+        localStorage.setItem(
+          "itube:profile:guest:chapterSequences",
+          s.replace("Practice", "Guest only"),
+        );
+      },
+      [key, JSON.stringify([saved])],
+    );
+    await page.getByRole("button", { name: "You", exact: true }).tap();
+    await page
+      .getByRole("button", { name: "Saved sequences", exact: true })
+      .tap();
+    const shelf = page.locator(".sequenceShelf");
+    await expect(shelf.locator("summary")).toHaveCount(1);
+    await shelf.getByLabel("Find a sequence").fill("not here");
+    await expect(shelf.getByText("No matches")).toBeVisible();
+    await shelf.getByLabel("Find a sequence").fill("wav");
+    await shelf.locator("summary").tap();
+    await shelf.getByLabel("Sequence name").fill("Study");
+    await shelf.getByText("Rename").tap();
+    await shelf.locator("summary").tap();
+    await shelf.getByText("Remove", { exact: true }).tap();
+    await shelf.getByText("Undo removal · Study").tap();
+    await shelf.locator("summary").tap();
+    expect(await shelf.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await shelf.getByText("Open video · 0:23").tap();
+    const video = page.locator(".watch video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await video.dispatchEvent("loadedmetadata");
+    await expect(video).toHaveJSProperty("currentTime", 23);
+  });
+  test("opening an older sequence preselects it in Chapters", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      ([k, s]) => localStorage.setItem(k, s),
+      [key, JSON.stringify([{ ...saved, name: "Newest" }, saved])],
+    );
+    await page.getByRole("button", { name: "You", exact: true }).tap();
+    await page
+      .getByRole("button", { name: "Saved sequences", exact: true })
+      .tap();
+    const row = page
+      .locator(".sequenceShelf details")
+      .filter({ hasText: "Practice" });
+    await row.locator("summary").tap();
+    await row.getByText("Open video · 0:23").tap();
+    await page.getByLabel("Chapters", { exact: true }).tap();
+    await page.locator(".chapterPlan summary").tap();
+    await expect(page.locator(".savedSequence select")).toHaveValue(
+      "abcdefghijk:practice",
+    );
+  });
+  test("backup preserves sequence but rejects invalid checkpoint before restore", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      ([k, s]) => localStorage.setItem(k, s),
+      [key, JSON.stringify([saved])],
+    );
+    await page.getByRole("button", { name: "Settings", exact: true }).tap();
+    await page.getByText("Privacy and storage", { exact: true }).tap();
+    const download = page.waitForEvent("download");
+    await page
+      .getByRole("button", { name: "Export backup", exact: true })
+      .tap();
+    let raw = "";
+    for await (const chunk of await (await download).createReadStream())
+      raw += chunk;
+    const backup = JSON.parse(raw);
+    expect(backup.data.chapterSequences).toEqual([saved]);
+    const valid = JSON.stringify(backup);
+    backup.data.chapterSequences[0].position = 9999;
+    await page.getByLabel("Restore backup").setInputFiles({
+      name: "invalid.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(backup)),
+    });
+    await expect(page.getByRole("alert")).toContainText("No changes");
+    await page.evaluate((k) => localStorage.removeItem(k), key);
+    await page.getByLabel("Restore backup").setInputFiles({
+      name: "valid.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(valid),
+    });
+    await expect(page.getByText("Saved sequences · 1")).toBeVisible();
+    await Promise.all([
+      page.waitForEvent("load"),
+      page.getByText("Replace and reload").tap(),
+    ]);
+    expect(
+      await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!), key),
+    ).toEqual([saved]);
+  });
+});

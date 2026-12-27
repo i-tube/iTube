@@ -46,7 +46,7 @@ export function usePlaybackTools(
   }
   const plan: PlanActions = {
     active: loop?.plan,
-    start(p) {
+    start(p, at) {
       const el = media.current;
       if (
         !el ||
@@ -55,7 +55,10 @@ export function usePlaybackTools(
         p.parts.some((c) => c.end > el.duration)
       )
         return notify(tr("Wait for the duration to load."));
-      enter(el, p);
+      const part = p.parts[p.index];
+      enter(el, p, false);
+      el.currentTime =
+        at !== undefined && at >= part.time && at < part.end ? at : part.time;
       if (el.paused) resume(el);
     },
     jump(index) {

@@ -153,6 +153,9 @@ export function ChapterList({
         Number.isFinite(duration) &&
         duration > 0 && (
           <ChapterPlan
+            key={video.id}
+            video={video}
+            currentTime={() => media.current?.currentTime ?? position}
             chapters={chapters}
             actions={plan}
             position={position}
