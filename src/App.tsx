@@ -2267,7 +2267,8 @@ export function App({
             <header className="top">
               {tab === "Search" ? (
                 <SearchBox
-                  play={(v) => play(v)}
+                  review={paste.review}
+                  play={(v, time) => play(v, undefined, time)}
                   key={arg}
                   user={user}
                   initial={arg}
@@ -2464,6 +2465,14 @@ export function App({
         <Sheet title={tr("Shared video")} close={() => receive(undefined)}>
           <div className="list">
             <Thumbnail id={shared.video.id} short={shared.video.short} />
+            {shared.time !== undefined && (
+              <small>
+                {tr("Start at")} {formatTime(shared.time)}
+                {shared.video.sectionEnd
+                  ? " – " + formatTime(shared.video.sectionEnd)
+                  : ""}
+              </small>
+            )}
             <button
               onClick={() => {
                 receive(undefined);
@@ -2481,7 +2490,7 @@ export function App({
               <button
                 onClick={() => {
                   receive(undefined);
-                  enqueue(shared.video, false);
+                  enqueue({ ...shared.video, queueStart: shared.time }, false);
                 }}
               >
                 {tr("Add to queue")}

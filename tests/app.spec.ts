@@ -7803,6 +7803,138 @@ test.describe("clipboard links", () => {
     expect(await page.evaluate(() => Reflect.get(window, "reads"))).toBe(1);
     return sheet;
   }
+  test("release 145 · search honors embed bounds without storing the URL", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.getByLabel("Search", { exact: true }).click();
+    await page
+      .getByLabel("Search YouTube")
+      .fill(
+        "https://www.youtube-nocookie.com/embed/abcdefghijk?start=1:12&end=81&si=private-token",
+      );
+    await expect(page.locator(".searchStart")).toHaveText(
+      "Start at 1:12 – 1:21",
+    );
+    await page.getByText("Open video in iTube").click();
+    const v = page.locator(".watch video");
+    await expect(v).toHaveAttribute("data-stream", /googlevideo/);
+    await v.dispatchEvent("loadedmetadata");
+    await expect(v).toHaveJSProperty("currentTime", 72);
+    expect(
+      await page.evaluate(() => JSON.stringify(localStorage)),
+    ).not.toContain("private-token");
+  });
+  test("release 145 · search reviews a message locally and queues only selected videos", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    const requests: string[] = [];
+    page.on("request", (r) => requests.push(r.url() + (r.postData() || "")));
+    await page.getByLabel("Search", { exact: true }).click();
+    const field = page.getByLabel("Search YouTube");
+    await field.fill(
+      "private-note https://youtu.be/otherclip12 https://youtu.be/abcdefghijk?t=42&si=secret-tag",
+    );
+    await page.getByRole("button", { name: "Review links" }).click();
+    await expect(field).toHaveValue("");
+    await page.getByLabel("Include in queue").first().uncheck();
+    await page.getByText(/Queue selected 1/).click();
+    await page.getByRole("button", { name: "Home", exact: true }).click();
+    await page.getByLabel("Queue", { exact: true }).click();
+    await expect(page.locator(".queueItem strong")).toHaveText([
+      "Ocean sunset",
+    ]);
+    expect(requests.join(" ")).not.toMatch(
+      /private-note|secret-tag|suggestqueries/,
+    );
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(
+      /private-note|secret-tag/,
+    );
+  });
+  test("release 145 · cached section survives editing, copying and playback", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    const sheet = await setup(
+      page,
+      "https://youtu.be/abcdefghijk?t=1m&end=90&si=example",
+    );
+    await expect(sheet).toContainText("Start at 1:00 – 1:30");
+    await page.evaluate(() =>
+      Object.assign(navigator.clipboard, {
+        writeText: async (s: string) => Reflect.set(window, "copied", s),
+      }),
+    );
+    await sheet.getByText("Timing and sharing").click();
+    await sheet.getByLabel("Start time").fill("95");
+    await sheet.getByText("Apply timing").click();
+    await expect(sheet.getByRole("status")).toContainText("Enter valid times");
+    await sheet.getByLabel("Start time").fill("75");
+    await sheet.getByText("Apply timing").click();
+    await sheet.getByText("Timing and sharing").click();
+    await sheet.getByText("Copy iTube link").click();
+    await expect(sheet.getByRole("status")).toHaveText("Link copied");
+    expect(
+      await page.evaluate(() =>
+        decodeURIComponent(Reflect.get(window, "copied")),
+      ),
+    ).toBe(
+      new URL(page.url()).origin +
+        "/#share=https://youtu.be/abcdefghijk?t=75&end=90",
+    );
+    await sheet.getByText("Play now").click();
+    const v = page.locator(".watch video");
+    await expect(v).toHaveAttribute("data-stream", /googlevideo/);
+    await v.dispatchEvent("loadedmetadata");
+    await expect(v).toHaveJSProperty("currentTime", 75);
+    await v.evaluate((e: HTMLVideoElement) => {
+      e.pause = () => {
+        e.dataset.stops = String(Number(e.dataset.stops || 0) + 1);
+      };
+      e.currentTime = 90;
+      e.dispatchEvent(new Event("timeupdate"));
+      e.dispatchEvent(new Event("timeupdate"));
+    });
+    await expect(v).toHaveAttribute("data-stops", "1");
+  });
+  test("release 145 · explicit zero overrides an existing resume point", async ({
+    page,
+  }) => {
+    const sheet = await setup(page, "https://youtu.be/abcdefghijk?t=0");
+    await expect(sheet).toContainText("Start at 0:00");
+    await page.evaluate(() =>
+      localStorage.setItem(
+        "itube:profile:00000000-0000-4000-8000-000000000001:pos:abcdefghijk",
+        JSON.stringify({ time: 64, length: 200 }),
+      ),
+    );
+    await sheet.getByText("Play now").click();
+    const v = page.locator(".watch video");
+    await expect(v).toHaveAttribute("data-stream", /googlevideo/);
+    await v.dispatchEvent("loadedmetadata");
+    await expect(v).toHaveJSProperty("currentTime", 0);
+  });
+  test("release 145 · a shared launch keeps the time when queued", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate(
+      () =>
+        (location.hash =
+          "share=" +
+          encodeURIComponent("https://youtu.be/abcdefghijk?t=42&end=94")),
+    );
+    const sheet = page.getByRole("dialog", { name: "Shared video" });
+    await expect(sheet).toContainText("Start at 0:42 – 1:34");
+    await sheet.getByText("Add to queue").tap();
+    await page.getByLabel("Queue", { exact: true }).tap();
+    await page.getByText("Play next", { exact: true }).tap();
+    const video = page.locator(".watch video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await video.dispatchEvent("loadedmetadata");
+    await expect(video).toHaveJSProperty("currentTime", 42);
+  });
   test("preview stays private and Play now honors a copied timestamp", async ({
     page,
   }) => {

@@ -3,7 +3,7 @@ import { language } from "./locale";
 import { Copy } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { read, store } from "./library";
-import { sharedVideo } from "./Search";
+import { fromSharedText } from "./sharedLinks";
 
 export function incoming() {
   const hash = new URLSearchParams(location.hash.slice(1)),
@@ -18,31 +18,6 @@ export function incoming() {
   }
 }
 
-export function fromSharedText(input: string | null) {
-  for (const token of input?.slice(0, 4096).split(/\s+/) ?? []) {
-    const word = token.replace(/^[<("'“]+|[>"'”.,!?)]+$/g, "");
-    const video = sharedVideo(word);
-    if (video) {
-      const url = new URL(word);
-      const params = url.searchParams;
-      const match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(
-        params.get("t") ||
-          params.get("start") ||
-          new URLSearchParams(url.hash.slice(1)).get("t") ||
-          "",
-      );
-      const time = match
-        ? Number(match[1] || 0) * 3600 +
-          Number(match[2] || 0) * 60 +
-          Number(match[3] || 0)
-        : 0;
-      const end = Number(params.get("end"));
-      if (Number.isFinite(end) && end > time && end <= 604800)
-        video.sectionEnd = end;
-      return { video, time: time > 0 && time <= 604800 ? time : undefined };
-    }
-  }
-}
 const defaults = {
   theme: "light dark",
   compact: false,

@@ -3,57 +3,21 @@ import { useEffect, useRef, useState } from "react";
 import { read, Thumbnail } from "./library";
 import { History, ArrowUpLeft, ChevronLeft, Search } from "lucide-react";
 import type { Client, Video } from "./browser";
-export function sharedVideo(term: string): Video | undefined {
-  try {
-    if (!/^https?:\/\//i.test(term)) return;
-    const u = new URL(term);
-    if (
-      !["https:", "http:"].includes(u.protocol) ||
-      u.username ||
-      u.password ||
-      u.port
-    )
-      return;
-    const [, kind, value] = u.pathname.split("/");
-    const short = kind === "shorts";
-    const id =
-      u.hostname === "youtu.be"
-        ? kind
-        : [
-              "youtube.com",
-              "www.youtube.com",
-              "m.youtube.com",
-              "music.youtube.com",
-            ].includes(u.hostname)
-          ? kind === "watch"
-            ? u.searchParams.get("v")
-            : short || kind === "live"
-              ? value
-              : null
-          : null;
-    if (id && /^[-\w]{11}$/.test(id))
-      return {
-        id,
-        short,
-        title: short ? "Short" : "Video",
-        by: "",
-        channel: "",
-        stats: "",
-        duration: "",
-        progress: 0,
-      };
-  } catch {}
-}
+import { fromSharedText } from "./sharedLinks";
+import { clock } from "./chapters";
+const containsUrl = (s: string) => /https?:\/\//i.test(s);
 export function SearchBox({
   user,
   initial,
   submit,
   play,
+  review,
 }: {
   user: Client;
   initial: string;
   submit: (value: string) => void;
-  play: (video: Video) => void;
+  play: (video: Video, time?: number) => void;
+  review: (text: string) => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const [query, edit] = useState("");
@@ -63,13 +27,15 @@ export function SearchBox({
   const [previews] = useState(
     () => new Map(read<[string, string][]>("searchPreviews", [])),
   );
-  const shared = sharedVideo(query.trim());
+  const shared = /^https?:\/\/\S+$/i.test(query.trim())
+    ? fromSharedText(query.trim())
+    : undefined;
   const [active, highlight] = useState(-1);
   useEffect(() => {
     highlight(-1);
     const term = query.trim();
     const prefix = term.toLocaleLowerCase();
-    if (composing) {
+    if (composing || containsUrl(term)) {
       set([]);
       return;
     }
@@ -133,8 +99,13 @@ export function SearchBox({
     edit("");
     set([]);
     ref.current?.blur();
-    const video = sharedVideo(value.trim());
-    if (video) play(video);
+    const text = value.trim();
+    const link = /^https?:\/\/\S+$/i.test(text)
+      ? fromSharedText(text)
+      : undefined;
+    if (containsUrl(text)) ref.current!.value = "";
+    if (link) play(link.video, link.time);
+    else if (containsUrl(text)) review(text);
     else if (value.trim()) submit(value.trim());
   }
   return (
@@ -197,13 +168,40 @@ export function SearchBox({
         <div className="recent suggestions">
           <div>
             <button type="submit">
-              <Thumbnail id={shared.id} short={shared.short} />
+              <Thumbnail id={shared.video.id} short={shared.video.short} />
               <strong>
                 {tr("Open ")}
-                {shared.short ? tr("Short") : tr("video")}
+                {shared.video.short ? tr("Short") : tr("video")}
                 {tr(" in iTube")}
               </strong>
             </button>
+            <button
+              type="button"
+              aria-label={tr("Review links")}
+              onClick={() => {
+                review(query);
+                edit("");
+                ref.current!.value = "";
+                ref.current!.blur();
+              }}
+            >
+              <ArrowUpLeft />
+            </button>
+          </div>
+          {shared.time !== undefined && (
+            <small className="searchStart">
+              {tr("Start at")} {clock(shared.time)}
+              {shared.video.sectionEnd
+                ? " – " + clock(shared.video.sectionEnd)
+                : ""}
+            </small>
+          )}
+        </div>
+      )}
+      {!shared && containsUrl(query) && (
+        <div className="recent suggestions">
+          <div>
+            <button type="submit">{tr("Review links")}</button>
           </div>
         </div>
       )}

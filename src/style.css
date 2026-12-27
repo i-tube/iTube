@@ -4496,3 +4496,12 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .resumePlay small {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:3px;}
 .resumeActions {flex-wrap:wrap; gap:2px;}
 .resumeActions small {margin-left:auto;}
+
+.searchStart {display:block; padding:0 16px 12px; color:var(--dim);}
+.linkOptions summary {cursor:pointer; padding:12px 0; font-weight:600; font-size:15px;}
+.linkOptions > div {display:flex; gap:8px; margin-block:8px;}
+.linkOptions label,.linkOptions button {min-width:0; flex:1; font-size:14px;}
+.linkOptions input {margin-top:5px;}
+.linkOptions button {background:var(--soft); border-radius:16px; padding:8px; min-height:44px;}
+.pasteVideo button:disabled {opacity:.5;}
+.pasteEntry input[type=checkbox] {width:23px;min-height:23px; height:23px; accent-color:var(--red);}

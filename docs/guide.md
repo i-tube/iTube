@@ -1,6 +1,15 @@
 # Using iTube
 
-## What's new in 1.44
+## What's new in 1.45
+
+Paste a YouTube video URL into **Search** to open it at the shared time. Standard watch, short, live and embed links are recognized, including privacy-enhanced YouTube embeds. Seconds, `1m12s`, `1:12` and `1:02:03` work. An explicit zero starts at the beginning even if you have a saved position.
+
+- Paste a message containing links and tap **Review links**. Search keeps text containing HTTP or HTTPS links out of search suggestions and history. Review extracts supported links locally. Previews can request thumbnails and public details by ID.
+- For multiple videos, uncheck any you want to leave out before queueing. The first occurrence of each video sets its position and timing.
+- Open **Timing and sharing**, set a start and optional stop for a recorded video, then tap **Apply timing**. Clear both to resume normally. The player pauses once at the section end. Shorts support a start only.
+- **Copy iTube link** creates a link for this installation with the video ID and applied times. It drops surrounding text and tracking parameters. Opening the link asks whether to play or queue a regular video. iOS may open it in a browser tab. You can also paste it into the installed app.
+
+## Continue watching in 1.44
 
 Open **Continue watching → View all** in History, You or an enabled Home shelf. The list includes unfinished videos already loaded for that view and profile. It does not fetch your complete YouTube history. Home still respects hidden channels and videos.
 
