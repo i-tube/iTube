@@ -3930,10 +3930,10 @@ test("repeat Home refresh uses TV continuations without reshuffling new videos o
       token === "root"
         ? "ABCDEFG"
         : token === "one"
-          ? "BHI"
+          ? "BHIQR"
           : token === "fresh"
-            ? "LMN"
-            : "JIK";
+            ? "LMNOP"
+            : "JIKST";
     return r.fulfill({
       json: {
         responseContext: { mainAppWebResponseContext: { loggedOut: false } },
@@ -3960,7 +3960,7 @@ test("repeat Home refresh uses TV continuations without reshuffling new videos o
       },
     });
   });
-  for (const order of ["ABCDEFG", "HIABCDEFG", "JKABCDEFGI"]) {
+  for (const order of ["ABCDEFG", "HIQRABCDEFG", "JKSTABCDEFGI"]) {
     await page.getByLabel("Refresh", { exact: true }).click();
     await expect(page.locator("article .caption")).toHaveText(order.split(""));
   }
@@ -3973,7 +3973,7 @@ test("repeat Home refresh uses TV continuations without reshuffling new videos o
     page.getByText("No new recommendations right now."),
   ).toBeVisible();
   await expect(page.locator("article .caption")).toHaveText(
-    "LMNABCDEFGJIK".split(""),
+    "LMNOPABCDEFGJIKST".split(""),
   );
 });
 test("autoplay prepares one stream near the end and respects the preload limit", async ({
@@ -13223,4 +13223,150 @@ test.describe("release 151 · native resume", () => {
         expect(calls).toHaveLength(0);
       }
     });
+});
+test.describe("release 1511 · Shorts avatars", () => {
+  test.use({ hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  for (const mode of ["early", "pending", "cached"])
+    test(
+      "titled feed Short loads its hidden portrait · " + mode,
+      async ({ page }) => {
+        const image = "https://yt3.ggpht.com/short-portrait";
+        if (mode === "cached")
+          await page.addInitScript(
+            (url) =>
+              localStorage.setItem(
+                "itube:logo:short100000",
+                JSON.stringify({ url, expires: Date.now() + 60000 }),
+              ),
+            image,
+          );
+        await fixture(page, "Off", false, "", false);
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        let lookups = 0,
+          images = 0;
+        await page.route(image, (r) => {
+          images++;
+          return r.fulfill({
+            contentType: "image/svg+xml",
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88"><circle cx="44" cy="44" r="44" fill="blue"/></svg>',
+          });
+        });
+        await page.route("**/relay", async (r) => {
+          const { url, body } = r.request().postDataJSON();
+          if (url.includes("/browse"))
+            return r.fulfill({
+              json: {
+                contents: ["short100000", "short200000"].map((videoId, i) => ({
+                  reelItemRenderer: {
+                    videoId,
+                    headline: { simpleText: "Titled clip " + i },
+                  },
+                })),
+              },
+            });
+          if (
+            url.includes("/next") &&
+            JSON.parse(body).videoId === "short100000"
+          ) {
+            if (
+              !new URL(url).searchParams.get("fields")?.includes("avatarStack")
+            )
+              return r.fulfill({ json: {} });
+            lookups++;
+            if (mode === "pending") await gate;
+            const owner = {
+              thumbnail: { thumbnails: [{ url: image, width: 88 }] },
+            };
+            const results = {
+              contents: [
+                {
+                  itemSectionRenderer: {
+                    contents: [
+                      {
+                        videoMetadataRenderer: {
+                          owner: { videoOwnerRenderer: owner },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            };
+            return r.fulfill({
+              json: {
+                contents: {
+                  singleColumnWatchNextResults: { results: { results } },
+                },
+              },
+            });
+          }
+          return r.fallback();
+        });
+        await page.locator(".feed-refresh").dispatchEvent("click");
+        const tile = page.locator('[data-short-id="short100000"]');
+        await expect(tile).toBeVisible();
+        await expect(tile.locator(".avatar")).toHaveCount(0);
+        if (mode === "pending") await expect.poll(() => lookups).toBe(1);
+        else await expect.poll(() => images).toBe(1);
+        expect(lookups).toBe(mode === "cached" ? 0 : 1);
+        await tile.tap();
+        await expect(page.locator(".reel video")).toHaveCount(1);
+        release();
+        await expect(page.locator(".reel .avatar img").first()).toHaveAttribute(
+          "src",
+          image,
+        );
+      },
+    );
+});
+test("release 1511 · a nearly identical Home page still seeks four new videos", async ({
+  page,
+}) => {
+  await fixture(page, "Off", false, "", false);
+  let round = 0;
+  const calls: string[] = [];
+  await page.route("**/relay", (r) => {
+    const { url, body } = r.request().postDataJSON();
+    if (!url.includes("/browse")) return r.fallback();
+    const token = JSON.parse(body).continuation || "root";
+    calls.push(token);
+    const names =
+      token === "second"
+        ? "AII"
+        : token === "third"
+          ? "JKLM"
+          : ++round === 1
+            ? "ABCDEFG"
+            : "AHBCDEF";
+    return r.fulfill({
+      json: {
+        contents: [...names].map((n) => ({
+          videoRenderer: {
+            title: { simpleText: n },
+            videoId: n.padEnd(11, "0"),
+          },
+        })),
+        continuations: [
+          {
+            nextContinuationData: {
+              continuation:
+                token === "root"
+                  ? "second"
+                  : token === "second"
+                    ? "third"
+                    : "fourth",
+            },
+          },
+        ],
+      },
+    });
+  });
+  const refresh = () => page.locator(".feed-refresh").dispatchEvent("click");
+  await refresh();
+  const titles = page.locator("article .caption");
+  await expect(titles).toHaveText([..."ABCDEFG"]);
+  await refresh();
+  await expect(titles).toHaveText([..."HIJKLMABCDEF"]);
+  expect(calls).toEqual(["root", "root", "second", "third"]);
 });

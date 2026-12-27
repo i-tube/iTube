@@ -3,10 +3,10 @@ import { rankClips } from "./discovery";
 import { read } from "./library";
 import { isGuest } from "./guest";
 import { anticipate } from "./lookahead";
-import { prepareSelection } from "./playback";
+import { canLoadAhead, prepareSelection } from "./playback";
 import { fromCard } from "./motion";
 import { Skeletons } from "./Skeletons";
-import { loadLogo, shortTitles } from "./logos";
+import { cachedLogo, loadLogo, shortTitles, warmLogo } from "./logos";
 import { useContext, useEffect, useState, useRef } from "react";
 import { Context, Thumbnail } from "./library";
 import type { Client, Page, Video } from "./browser";
@@ -73,12 +73,20 @@ function Clip({ v, index, queue }: { v: Video; index: number; queue: Page }) {
       pending = false;
     const stop = anticipate(ref.current!, (near) => {
       visible = near;
-      if (!near || pending || document.hidden || v.title !== "Short" || title)
-        return;
+      if (!near || pending || document.hidden) return;
+      const needsTitle = v.title === "Short" && !title;
+      const known = cachedLogo(v);
+      if (known && canLoadAhead()) warmLogo(known);
+      if (!needsTitle && (known || !canLoadAhead())) return;
       pending = true;
-      void loadLogo(v, () => active && visible).then(() => {
+      void loadLogo(
+        v,
+        () => active && visible && (needsTitle || canLoadAhead()),
+      ).then((logo) => {
         pending = false;
-        if (active) set(shortTitles.get(v.id));
+        if (!active) return;
+        if (needsTitle) set(shortTitles.get(v.id));
+        if (logo && visible && canLoadAhead()) warmLogo(logo);
       });
     });
     return () => {

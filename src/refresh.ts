@@ -21,21 +21,12 @@ export async function freshRecommendations(
   if (previous.client && previous.client !== first.client) return first;
   const returning = recent.has(user);
   if (active()) recent.set(user, new Set([...seen].slice(-300)));
-  const head = videos(first).slice(0, 3);
-  if (
-    !head.length ||
-    (!deep && !head.every((v) => seen.has(v.id))) ||
-    (deep && head.every((v) => !seen.has(v.id) && !(progress(v) >= 90)))
-  )
-    return first;
-  const earlier = videos(previous);
-  if (
-    !deep &&
-    videos(first).length < 5 &&
-    !head.every((v, i) => earlier[i]?.id === v.id) &&
-    !returning
-  )
-    return first;
+  // One different head item can hide an otherwise repeated TV page.
+  // Count distinct, playable recommendations across the whole response.
+  const novel = (v: Page["items"][number]) =>
+    !seen.has(v.id) && !v.live && !v.upcoming && !(progress(v) >= 90);
+  const candidates = videos(first);
+  if (!candidates.length || candidates.every(novel)) return first;
   const pages = [first];
   const tokens = new Set<string>();
   // Repeated pulls should advance past the last batch, even when the
@@ -44,9 +35,6 @@ export async function freshRecommendations(
     returning && previous.client === first.client && previous.token
       ? { ...first, token: previous.token }
       : first;
-  // Deep pulls should not stop on a full page of finished videos.
-  const novel = (v: Page["items"][number]) =>
-    !seen.has(v.id) && (!deep || !(progress(v) >= 90));
   const freshCount = () =>
     new Set(
       pages.flatMap((p) =>
@@ -55,12 +43,7 @@ export async function freshRecommendations(
           .map((v) => v.id),
       ),
     ).size;
-  for (
-    let i = 0;
-    i < (deep ? 4 : 2) &&
-    (deep ? freshCount() < 4 : !videos(page).some((v) => !seen.has(v.id)));
-    i++
-  ) {
+  for (let i = 0; i < (deep ? 4 : 2) && freshCount() < 4; i++) {
     if (!page.token || tokens.has(page.token) || !active()) break;
     tokens.add(page.token);
     try {
@@ -79,7 +62,7 @@ export async function freshRecommendations(
       (!page.token || tokens.has(page.token)) &&
       first.token &&
       !tokens.has(first.token) &&
-      !videos(page).some((v) => !seen.has(v.id))
+      freshCount() < 4
     )
       page = first;
   }
