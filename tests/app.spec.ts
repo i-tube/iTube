@@ -8395,7 +8395,7 @@ test.describe("release 128", () => {
       v.dispatchEvent(new Event("durationchange"));
     });
     await expect(el).toHaveJSProperty("playbackRate", 1.5);
-    await page.locator(".speedControls button").last().click();
+    await page.locator(".rateQuick").getByRole("button",{name:"2×",exact:true}).click();
     await page.getByLabel("Videos 30 min or longer").selectOption("1");
     await expect(el).toHaveJSProperty("playbackRate", 2);
   });
@@ -11791,5 +11791,175 @@ test.describe("release 140 · sleep controls", () => {
     }
     await expect(video).toHaveAttribute("data-stream", /googlevideo/);
     await expect(video).not.toHaveAttribute("data-restarted", "yes");
+  });
+});
+
+test.describe("release 141 · playback speed", () => {
+  test.use({ viewport: { width: 320, height: 680 }, hasTouch: true });
+  async function setup(page: Page) {
+    const { tick } = await fixture(page, "Off");
+    await tick(20);
+    await page.getByLabel("Playback settings").tap();
+    const controls = page.locator(".speedControls");
+    const button = (name: string) =>
+      controls.getByRole("button", { name, exact: true });
+    const video = page.locator(".watch video");
+    return { tick, controls, button, video };
+  }
+  test("fine steps, active rate, pitch and automatic reset", async ({
+    page,
+  }) => {
+    const { controls, button, video } = await setup(page);
+    await button("Increase speed").tap();
+    await expect(video).toHaveJSProperty("playbackRate", 1.05);
+    await button("Decrease speed").tap();
+    await expect(video).toHaveJSProperty("playbackRate", 1);
+    await button("2×").tap();
+    await expect(button("Increase speed")).toBeDisabled();
+    await video.evaluate((v) => {
+      v.playbackRate = 1.5;
+      v.dispatchEvent(new Event("ratechange"));
+    });
+    await expect(controls).toContainText("Current playback rate · 1.5×");
+    await button("Automatic · 1×").tap();
+    await expect(video).toHaveJSProperty("playbackRate", 1);
+    await expect(controls).toContainText("Video preset");
+    const pitch = controls.getByRole("switch", { name: "Preserve pitch" });
+    if (await video.evaluate((v) => "preservesPitch" in v)) {
+      await pitch.uncheck();
+      await expect(video).toHaveJSProperty("preservesPitch", false);
+    } else await expect(pitch).toHaveCount(0);
+  });
+  test("fit the remaining video and reject impossible budgets", async ({
+    page,
+  }) => {
+    const { controls, video, button, tick } = await setup(page);
+    await controls.getByText("Favorites and timing").tap();
+    await expect(controls).toContainText("3:00 left");
+    const minutes = controls.getByLabel("Minutes available");
+    await minutes.fill("1");
+    await expect(controls).toContainText("Even 2× needs more time");
+    await minutes.fill("2");
+    await button("Fit at 1.5×").tap();
+    await expect(video).toHaveJSProperty("playbackRate", 1.5);
+    await expect(controls).toContainText("2:00 left");
+    await expect(controls).toContainText("1:00 faster than 1×");
+    await tick(51);
+    await expect(button("Fit at 1.25×")).toBeVisible();
+    expect(
+      await page
+        .getByRole("dialog")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await page
+      .getByRole("dialog")
+      .screenshot({ path: test.info().outputPath("speed.png") });
+  });
+  test("an unsupported rate leaves the last working selection available", async ({
+    page,
+  }) => {
+    const { controls, button, video } = await setup(page);
+    await video.evaluate((el) => {
+      let value = 1;
+      Object.defineProperty(el, "playbackRate", {
+        get: () => value,
+        set: (rate: number) => {
+          if (rate > 1.5)
+            throw new DOMException("Unsupported", "NotSupportedError");
+          value = rate;
+        },
+      });
+    });
+    await button("2×").tap();
+    await expect(controls.getByRole("alert")).toBeVisible();
+    await expect(video).toHaveJSProperty("playbackRate", 1);
+    await button("1.5×").tap();
+    await expect(controls.getByRole("alert")).toHaveCount(0);
+    await expect(video).toHaveJSProperty("playbackRate", 1.5);
+  });
+  test("speed favorites survive reopening and stay profile scoped", async ({
+    page,
+  }) => {
+    const { controls, button, video } = await setup(page);
+    await button("Increase speed").tap();
+    await controls.getByText("Favorites and timing").tap();
+    await button("Save favorite · 1.05×").tap();
+    await button("1×").tap();
+    await page.getByLabel("Close", { exact: true }).tap();
+    await page.getByLabel("Playback settings").tap();
+    await button("Use favorite 1.05×").tap();
+    await expect(video).toHaveJSProperty("playbackRate", 1.05);
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem("itube:profile:guest:speedFavorites"),
+      ),
+    ).toBeNull();
+    await controls.getByText("Favorites and timing").tap();
+    await button("Remove favorite · 1.05×").tap();
+    await expect(button("Use favorite 1.05×")).toHaveCount(0);
+  });
+  test("live streams ignore recorded channel speeds and keep them intact", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false);
+    const key =
+      "itube:profile:00000000-0000-4000-8000-000000000001:channelSpeeds";
+    await page.evaluate(
+      (k) =>
+        localStorage.setItem(
+          k,
+          JSON.stringify({ UCabcdefghijklmnopqrstuv: 1.75 }),
+        ),
+      key,
+    );
+    await page.route("**/relay", (r) => {
+      const { url, body } = r.request().postDataJSON();
+      if (
+        url.includes("/browse") &&
+        JSON.parse(body).browseId === "FEsubscriptions"
+      )
+        return r.fulfill({
+          json: {
+            contents: [
+              {
+                videoRenderer: {
+                  title: { simpleText: "Studio live" },
+                  videoId: "abcdefghijk",
+                  shortBylineText: {
+                    runs: [
+                      {
+                        text: "Blue",
+                        navigationEndpoint: {
+                          browseEndpoint: {
+                            browseId: "UCabcdefghijklmnopqrstuv",
+                          },
+                        },
+                      },
+                    ],
+                  },
+                  thumbnailBadgeViewModel: {
+                    text: "LIVE",
+                    badgeStyle: "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE",
+                  },
+                },
+              },
+            ],
+          },
+        });
+      return r.fallback();
+    });
+    await page
+      .getByRole("button", { name: "Subscriptions", exact: true })
+      .tap();
+    await page.getByText("Studio live").tap();
+    const video = page.locator(".watch video");
+    await expect(video).toHaveAttribute("data-stream", /googlevideo/);
+    await page.getByLabel("Playback settings").tap();
+    await expect(page.locator(".speedControls")).toContainText("Live default");
+    await expect(video).toHaveJSProperty("playbackRate", 1);
+    await expect(page.getByLabel("Remember for this channel")).toHaveCount(0);
+    expect(await page.evaluate((k) => localStorage.getItem(k), key)).toContain(
+      "1.75",
+    );
   });
 });
