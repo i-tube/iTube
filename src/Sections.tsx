@@ -1,52 +1,297 @@
+import { moments } from "./Moments";
+import { ChevronUp, ChevronDown, Ellipsis } from "lucide-react";
 import { tr } from "./locale";
-import { useRef, useEffect, useState, useContext, type RefObject } from "react";
-import { read, store, Context } from "./library";
+import {
+  useMemo,
+  useRef,
+  useEffect,
+  useState,
+  useContext,
+  type RefObject,
+} from "react";
+import { read, store, Context, Thumbnail } from "./library";
 import type { Video } from "./browser";
 import { clock, type Chapter } from "./chapters";
 type Line = { start: number; end: number; text: string };
 type Index = { video: Video; lines: Line[] };
 const index = () => read<Index[]>("transcriptIndex", []);
-export function TranscriptLibrary() {
+const fold = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+function prepare({ video, lines }: Index) {
+  let text = "";
+  const starts = lines.map((line) => {
+    const start = text.length;
+    text += fold(line.text) + " ";
+    return start;
+  });
+  return { video, lines, text, starts };
+}
+function hits(
+  { text, starts, lines }: ReturnType<typeof prepare>,
+  term: string,
+) {
+  if (!term) return [];
+  const results: { first: number; last: number }[] = [];
+  let i = 0;
+  for (
+    let p = text.indexOf(term);
+    p !== -1;
+    p = text.indexOf(term, p + term.length)
+  ) {
+    while (starts[i + 1] <= p) i++;
+    if (results.at(-1)?.first === i) continue;
+    let last = i;
+    while (starts[last + 1] < p + term.length) last++;
+    if (last < lines.length) results.push({ first: i, last });
+  }
+  return results;
+}
+function TranscriptCard({
+  entry,
+  term,
+  forget,
+  close,
+}: {
+  entry: ReturnType<typeof prepare>;
+  term: string;
+  forget: () => void;
+  close: () => void;
+}) {
+  const { play } = useContext(Context);
+  const { video, lines } = entry;
+  const [limit, more] = useState(20);
+  const [open, expand] = useState(!!term);
+  const [active, pick] = useState<number>();
+  const [message, tell] = useState("");
+  const [fallback, manual] = useState("");
+  const found = useMemo(() => hits(entry, term), [entry, term]);
+  if (term && !found.length) return null;
+  const count = term ? found.length : lines.length;
+  const shown = !open
+    ? []
+    : term
+      ? found.slice(0, limit)
+      : lines.slice(0, limit).map((_, i) => ({ first: i, last: i }));
+  function jump(line: Line) {
+    close();
+    play(video, undefined, line.start);
+  }
+  return (
+    <section className="indexCard">
+      <button
+        className="indexTitle"
+        aria-expanded={open}
+        onClick={() => expand(!open)}
+      >
+        <Thumbnail id={video.id} short={video.short} />
+        <span>
+          <strong>{video.title}</strong>
+          <small>{video.by}</small>
+          <small>
+            {count}{" "}
+            {tr(
+              term
+                ? count === 1
+                  ? "matching line"
+                  : "matching lines"
+                : count === 1
+                  ? "caption line"
+                  : "caption lines",
+            )}
+          </small>
+        </span>
+        {open ? <ChevronUp /> : <ChevronDown />}
+      </button>
+      {shown.map(({ first, last }) => {
+        const line = lines[first],
+          time = Math.floor(line.start);
+        const excerpt = lines
+          .slice(first, last + 1)
+          .map((l) => l.text)
+          .join(" ");
+        const selected = first === active;
+        return (
+          <div key={first} className="indexLine">
+            <div className="indexJump">
+              <button onClick={() => jump(line)}>
+                <time>{clock(line.start)}</time>
+                <span>{excerpt}</span>
+              </button>
+              <button
+                aria-expanded={selected}
+                aria-label={tr("Passage options") + " " + clock(line.start)}
+                onClick={() => {
+                  pick(selected ? undefined : first);
+                  tell("");
+                  manual("");
+                }}
+              >
+                <Ellipsis />
+              </button>
+            </div>
+            {selected && (
+              <div className="indexActions">
+                {first > 0 && (
+                  <button onClick={() => jump(lines[first - 1])}>
+                    <time>{clock(lines[first - 1].start)}</time>{" "}
+                    {lines[first - 1].text}
+                  </button>
+                )}
+                {last + 1 < lines.length && (
+                  <button onClick={() => jump(lines[last + 1])}>
+                    <time>{clock(lines[last + 1].start)}</time>{" "}
+                    {lines[last + 1].text}
+                  </button>
+                )}
+                <div className="personalChips">
+                  <button
+                    onClick={() => {
+                      const before = moments();
+                      const exists = () =>
+                        moments().some(
+                          (m) => m.video.id === video.id && m.time === time,
+                        );
+                      if (exists())
+                        return tell(tr("Moment already saved here"));
+                      store("moments", [
+                        { video, time, note: excerpt },
+                        ...before,
+                      ]);
+                      tell(
+                        tr(
+                          exists()
+                            ? "Moment saved"
+                            : "Couldn’t save on this device",
+                        ),
+                      );
+                    }}
+                  >
+                    {tr("Save moment")}
+                  </button>
+                  <button
+                    onClick={async () => {
+                      const url = "https://youtu.be/" + video.id + "?t=" + time;
+                      try {
+                        await navigator.clipboard.writeText(url);
+                        tell(tr("Link copied"));
+                        manual("");
+                      } catch {
+                        manual(url);
+                        tell(tr("Select the link to copy it"));
+                      }
+                    }}
+                  >
+                    {tr("Copy timed link")}
+                  </button>
+                </div>
+                {fallback && (
+                  <input
+                    aria-label={tr("Timed link")}
+                    readOnly
+                    value={fallback}
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                )}
+                <small role="status">{message}</small>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div className="personalChips">
+        {shown.length > 0 && shown.length < count && (
+          <button onClick={() => more(limit + 20)}>
+            {tr("More lines")} · {count - shown.length}
+          </button>
+        )}
+        <button onClick={forget}>{tr("Forget transcript")}</button>
+      </div>
+    </section>
+  );
+}
+export function TranscriptLibrary({ close }: { close: () => void }) {
   const [query, search] = useState(""),
     [list, set] = useState(index);
-  const { play } = useContext(Context);
-  const term = query.trim().toLowerCase();
+  const [scope, choose] = useState(""),
+    [removed, undo] = useState<Index[]>();
+  const [error, warn] = useState("");
+  const prepared = useMemo(() => list.map(prepare), [list]);
+  const term = fold(query);
+  function write(next: Index[], restore = false) {
+    if (JSON.stringify(index()) !== JSON.stringify(list))
+      return warn(tr("Library changed. Reopen to refresh."));
+    store("transcriptIndex", next);
+    if (JSON.stringify(index()) !== JSON.stringify(next))
+      return warn(tr("Couldn’t save on this device"));
+    warn("");
+    undo(restore ? undefined : list);
+    set(next);
+    choose("");
+  }
   return (
-    <div className="lab">
-      <p>
-        {tr(
-          "Use Index transcript while reading a video. Up to 12 recent selections are kept on this device.",
-        )}
-      </p>
-      <input
-        placeholder={tr("Search indexed transcripts")}
-        type="search"
-        value={query}
-        onChange={(e) => search(e.target.value)}
-      />
-      {list.map(({ video, lines }) => (
-        <div key={video.id}>
-          <strong>{video.title}</strong>
-          {term &&
-            lines
-              .filter((l) => l.text.toLowerCase().includes(term))
-              .slice(0, 20)
-              .map((l, i) => (
-                <button key={i} onClick={() => play(video, undefined, l.start)}>
-                  {clock(l.start)} · {l.text}
-                </button>
-              ))}
-          <button
-            onClick={() => {
-              const next = list.filter((x) => x.video.id !== video.id);
-              set(next);
-              store("transcriptIndex", next);
-            }}
+    <div className="transcriptShelf">
+      {!!list.length && (
+        <div className="indexFilters">
+          <input
+            aria-label={tr("Search indexed transcripts")}
+            placeholder={tr("Search indexed transcripts")}
+            type="search"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+          <select
+            aria-label={tr("Search within video")}
+            value={scope}
+            onChange={(e) => choose(e.target.value)}
           >
-            {tr("Forget transcript")}
-          </button>
+            <option value="">{tr("All videos")}</option>
+            {list.map(({ video }) => (
+              <option value={video.id} key={video.id}>
+                {video.title} · {video.by}
+              </option>
+            ))}
+          </select>
         </div>
-      ))}
+      )}
+      {error && <p role="alert">{error}</p>}
+      {removed && (
+        <div className="personalChips" role="status">
+          {tr("Transcript removed")}
+          <button onClick={() => write(removed, true)}>{tr("Undo")}</button>
+        </div>
+      )}
+      {!list.length ? (
+        <p>
+          {tr(
+            "Use Index transcript while reading a video. Up to 12 recent selections are kept on this device.",
+          )}
+        </p>
+      ) : (
+        <>
+          {term &&
+            !prepared.some(
+              (e) => (!scope || e.video.id === scope) && e.text.includes(term),
+            ) && <p role="status">{tr("No matching lines")}</p>}
+          {prepared
+            .filter((e) => !scope || e.video.id === scope)
+            .map((e) => (
+              <TranscriptCard
+                key={e.video.id + ":" + term}
+                entry={e}
+                term={term}
+                close={close}
+                forget={() =>
+                  write(list.filter((x) => x.video.id !== e.video.id))
+                }
+              />
+            ))}
+        </>
+      )}
     </div>
   );
 }
@@ -90,7 +335,7 @@ export function Passage({
             next.pop();
           if (next.length) store("transcriptIndex", next);
           tell(
-            next.length && index()[0]?.video.id === video.id
+            next.length && JSON.stringify(index()) === JSON.stringify(next)
               ? "Indexed on this device · You → Transcripts"
               : "Not enough storage",
           );

@@ -12671,3 +12671,135 @@ test.describe("release 147 · Shorts library", () => {
     );
   });
 });
+test.describe("release 148 · transcript library", () => {
+  test.use({ hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  const prefix = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  async function library(page: Page) {
+    await page.addInitScript((p) => {
+      const video = {
+        id: "abcdefghijk",
+        title: "Ocean waves",
+        by: "Blue",
+        duration: "4:00",
+        progress: 0,
+        stats: "",
+        channel: "",
+      };
+      const lines = Array.from({ length: 28 }, (_, i) => ({
+        start: i * 5,
+        end: i * 5 + 5,
+        text: ["Opening", "Café at", "the beach", "Closing"][i] || "Study " + i,
+      }));
+      localStorage.setItem(
+        p + "transcriptIndex",
+        JSON.stringify([
+          { video, lines },
+          {
+            video: { ...video, id: "12345678901", title: "Another film" },
+            lines: [lines[0]],
+          },
+        ]),
+      );
+      localStorage.setItem(
+        "itube:profile:guest:transcriptIndex",
+        JSON.stringify([{ video: { ...video, title: "Private clip" }, lines }]),
+      );
+    }, prefix);
+    await fixture(page, "Off", false, "", false);
+    await page.getByRole("button", { name: "You", exact: true }).tap();
+    await page.getByRole("button", { name: "Transcripts", exact: true }).tap();
+    const lib = page.locator(".transcriptShelf");
+    await expect(lib.locator(".indexCard")).toHaveCount(2);
+    return lib;
+  }
+  test("cross-caption search shows context and seeks from the start of the phrase", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    const lib = await library(page);
+    await lib.getByRole("searchbox").fill("CAFE   at the");
+    await expect(lib.locator(".indexCard")).toHaveCount(1);
+    await lib.getByLabel(/Passage options/).tap();
+    await expect(lib.locator(".indexActions")).toContainText("Opening");
+    await expect(lib.locator(".indexActions")).toContainText("Closing");
+    expect(
+      await lib.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await lib.getByText("Café at the beach").tap();
+    await expect(lib).toHaveCount(0);
+    const media = page.locator(".watch video");
+    await expect(media).toHaveAttribute("data-stream", /googlevideo/);
+    await media.dispatchEvent("loadedmetadata");
+    await expect(media).toHaveJSProperty("currentTime", 5);
+  });
+  test("browse, scope, page beyond twenty results and undo removal", async ({
+    page,
+  }) => {
+    const lib = await library(page);
+    await lib.getByRole("button", { name: /Ocean waves/ }).tap();
+    await expect(lib.locator(".indexLine")).toHaveCount(20);
+    await lib.getByRole("searchbox").fill("study");
+    await lib.getByText(/More lines/).tap();
+    await expect(lib.getByText("Study 27")).toBeVisible();
+    await lib.getByLabel("Search within video").selectOption("12345678901");
+    await expect(lib.getByText("No matching lines")).toBeVisible();
+    await lib.getByRole("searchbox").fill("");
+    await lib.getByText("Forget transcript").tap();
+    await expect(lib.locator(".indexCard")).toHaveCount(1);
+    await lib.getByText("Undo").tap();
+    await expect(lib.locator(".indexCard")).toHaveCount(2);
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem("itube:profile:guest:transcriptIndex"),
+      ),
+    ).toContain("Private clip");
+  });
+  test("save once, copy a clean link and recover when clipboard and storage are blocked", async ({
+    page,
+  }) => {
+    const lib = await library(page);
+    await lib.getByRole("searchbox").fill("at the");
+    await lib.getByLabel(/Passage options/).tap();
+    await lib.getByText("Save moment", { exact: true }).tap();
+    await lib.getByText("Save moment", { exact: true }).tap();
+    await expect(lib.getByText("Moment already saved here")).toBeVisible();
+    expect(
+      await page.evaluate(
+        (p) => JSON.parse(localStorage.getItem(p + "moments")!),
+        prefix,
+      ),
+    ).toEqual([
+      expect.objectContaining({ time: 5, note: "Café at the beach" }),
+    ]);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (s: string) => {
+            document.body.dataset.link = s;
+          },
+        },
+      });
+    });
+    await lib.getByText("Copy timed link").tap();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-link",
+      "https://youtu.be/abcdefghijk?t=5",
+    );
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { value: undefined });
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (k.endsWith(":transcriptIndex")) throw new Error("quota");
+        save.call(this, k, v);
+      };
+    });
+    await lib.getByText("Copy timed link").tap();
+    await expect(lib.getByLabel("Timed link", { exact: true })).toHaveValue(
+      "https://youtu.be/abcdefghijk?t=5",
+    );
+    await lib.getByText("Forget transcript").tap();
+    await expect(lib.getByRole("alert")).toBeVisible();
+    await expect(lib.locator(".indexCard")).toHaveCount(1);
+  });
+});

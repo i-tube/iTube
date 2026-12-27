@@ -478,7 +478,7 @@ export function PersonalLibrary({
             {page === "Shorts library" ? (
               <ClipLibrary close={() => show("")} />
             ) : page === "Transcripts" ? (
-              <TranscriptLibrary />
+              <TranscriptLibrary close={() => show("")} />
             ) : page === "Collections" ? (
               <Studio
                 items={saved}
