@@ -4677,3 +4677,24 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .startNudge input {text-align:center;font-variant-numeric:tabular-nums;}
 .startChoices {display:flex;flex-wrap:wrap;gap:6px;}
 .startChoices button {font-size:14px;}
+
+.transferReview .transferEntry {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:4px;
+  padding:10px 12px;
+  background:var(--soft);
+  border-radius:16px;
+}
+.transferReview .transferEntry label {
+  display:grid;
+  grid-template-columns:24px minmax(0,1fr);
+  min-height:44px;
+  overflow-wrap:anywhere;
+}
+.transferEntry small {display:block;margin-top:3px;}
+.transferEntry input[type=checkbox] {width:20px;height:20px;margin:0;}
+.transferReview button:disabled {opacity:.55;}
+.lab.transferReview {background:var(--bg);grid-template-columns:minmax(0,1fr);}
+.transferReview .labRow {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.transferReview .labRow button {font-size:14px;padding:8px;}

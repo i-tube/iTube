@@ -2504,18 +2504,19 @@ export function App({
       {transfer && (
         <Sheet title={tr("Receive queue")} close={() => take(undefined)}>
           <Review
+            key={transfer.map((v) => v.id + ":" + v.queueStart).join(",")}
             items={transfer}
-            accept={(list, start) => {
+            queued={upNext}
+            current={video || undefined}
+            accept={(list, mode) => {
               take(undefined);
-              if (start) {
+              if (mode === "play") {
                 play(list[0], undefined, list[0].queueStart);
                 updateQueue(list.slice(1));
               } else {
-                const ids = new Set(upNext.map((v) => v.id));
-                updateQueue([
-                  ...upNext,
-                  ...list.filter((v) => !ids.has(v.id) && ids.add(v.id)),
-                ]);
+                updateQueue(
+                  mode === "next" ? [...list, ...upNext] : [...upNext, ...list],
+                );
                 showQueue(true);
               }
             }}
