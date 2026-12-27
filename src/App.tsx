@@ -52,6 +52,7 @@ import { EditPlaylist, NewPlaylist } from "./Playlists";
 import { clock as formatTime } from "./chapters";
 import { retitle } from "./navigation";
 import { sections } from "./browser";
+import { RecentFeeds } from "./RecentFeeds";
 import { freshRecommendations, balanceHome } from "./refresh";
 import { HomeRows, mergeRows, useHomeHeader } from "./HomeRows";
 import { CompareFeeds, refreshHome } from "./CompareFeeds";
@@ -434,7 +435,16 @@ function Feed({
     generation,
   );
   const [previousHome, rememberHome] = useState(new Set<string>());
+  const [archive, archiveFeeds] = useState<Page[]>([]);
   function commitHome(next: Page) {
+    if (
+      page?.items.length &&
+      JSON.stringify(page.layout) !== JSON.stringify(next.layout)
+    ) {
+      archiveFeeds((old) =>
+        [page, ...old.filter((p) => p !== next && p !== page)].slice(0, 3),
+      );
+    }
     rememberHome(new Set(page?.items.map((v) => v.id)));
     stage(undefined);
     renew((n) => n + 1);
@@ -448,18 +458,17 @@ function Feed({
     if (document.hidden || !remote) return;
     if (loading.current && (background || prev || !refreshingQuietly.current))
       return;
-    if (home && pendingHome && !background && !prev && filter === "All") {
-      if (Date.now() - (pendingHome.fetchedAt ?? 0) < 15 * 60000) {
-        current.current++;
-        loading.current = false;
-        wait(false);
-        fail(false);
-        same(false);
-        commitHome(pendingHome);
-        return;
-      }
+    const staged =
+      home &&
+      pendingHome &&
+      !background &&
+      !prev &&
+      filter === "All" &&
+      Date.now() - (pendingHome.fetchedAt ?? 0) < 15 * 60000
+        ? pendingHome
+        : undefined;
+    if (home && pendingHome && !background && !prev && filter === "All")
       stage(undefined);
-    }
     refreshingQuietly.current = background;
     const seq = ++current.current;
     loading.current = true;
@@ -487,7 +496,8 @@ function Feed({
       }
       const params = base?.channelInfo?.params[section];
       let next =
-        channel && route.selection && !params && base && !prev
+        staged ??
+        (channel && route.selection && !params && base && !prev
           ? { ...base }
           : home && page && !prev
             ? await refreshHome(user, () => seq === current.current)
@@ -499,8 +509,8 @@ function Feed({
                 channel ? params : route.selection,
                 prev?.client ??
                   (topic ? cache.get("Home/")?.client : undefined),
-              );
-      if (guest && home && !prev && seq === current.current)
+              ));
+      if (!staged && guest && home && !prev && seq === current.current)
         await personalize(user, next, () => seq === current.current);
       if (channel) {
         const owner = base?.channelInfo || next.channelInfo;
@@ -519,7 +529,10 @@ function Feed({
           page,
           next,
           () => seq === current.current,
-          hidden,
+          (v) =>
+            !hidden.has(v.id) &&
+            !hidden.has(v.channel) &&
+            allowed(v, rulesLocal),
           read("freshPull", false) &&
             !read("economy", false) &&
             !(navigator as Navigator & { connection?: { saveData?: boolean } })
@@ -1288,6 +1301,30 @@ function Feed({
               {tr(x)}
             </button>
           ))}
+          {home && page && archive.length > 0 && (
+            <RecentFeeds
+              current={page}
+              archive={archive}
+              busy={busy}
+              visible={(v) =>
+                !hidden.has(v.id) &&
+                !hidden.has(v.channel) &&
+                allowed(v, rulesLocal)
+              }
+              clear={() => archiveFeeds([])}
+              restore={(p) => {
+                if (loading.current) return;
+                choose("All");
+                setTopicWord("");
+                same(false);
+                fail(false);
+                lastAttempt.current = Date.now();
+                commitHome(p);
+                rememberHome(new Set());
+                feedScroller().scrollTo(0, 0);
+              }}
+            />
+          )}
           {dynamic.map((t) => (
             <button
               key={"topic" + t}

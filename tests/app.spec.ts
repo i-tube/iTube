@@ -13370,3 +13370,195 @@ test("release 1511 · a nearly identical Home page still seeks four new videos",
   await expect(titles).toHaveText([..."HIJKLMABCDEF"]);
   expect(calls).toEqual(["root", "root", "second", "third"]);
 });
+
+test.describe("release 152 · recover Home recommendations", () => {
+  async function home(
+    page: import("@playwright/test").Page,
+    pages: string[],
+    tokens: Record<string, string> = {},
+  ) {
+    await fixture(page, "Off", false, "", false);
+    const calls: string[] = [];
+    await page.route("**/relay", (r) => {
+      const { url, body } = r.request().postDataJSON();
+      if (!url.includes("/browse")) return r.fallback();
+      const { browseId } = JSON.parse(body);
+      if (browseId && browseId !== "FEwhat_to_watch") return r.fallback();
+      const token = JSON.parse(body).continuation || "root";
+      if (token !== "root" && !(token in tokens)) return r.fallback();
+      calls.push(token);
+      const [names, next] = (
+        token === "root" ? pages.shift() : tokens[token]
+      )!.split("/");
+      return r.fulfill({
+        json: {
+          contents: [...names].map((n) => ({
+            videoRenderer: {
+              title: { simpleText: n },
+              videoId: n.padEnd(11, "0"),
+              shortBylineText: { runs: [{ text: "Channel " + n }] },
+            },
+          })),
+          continuations: next
+            ? [{ nextContinuationData: { continuation: next } }]
+            : [],
+        },
+      });
+    });
+    const refresh = async () => {
+      await page.locator(".feed-refresh").dispatchEvent("click");
+    };
+    const titles = page.locator("article .caption");
+    await refresh();
+    await expect(titles).toHaveText([..."ABCDEFG"]);
+    return { calls, refresh, titles };
+  }
+  test("hidden words cannot satisfy the refresh target", async ({ page }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "itube:profile:00000000-0000-4000-8000-000000000001:localFilters",
+        JSON.stringify({ words: ["h"], muted: [] }),
+      ),
+    );
+    const { refresh, calls, titles } = await home(
+      page,
+      ["ABCDEFG", "HIJK/next"],
+      { next: "LMNO" },
+    );
+    await refresh();
+    await expect(titles).toHaveText([..."IJKLMNO"]);
+    expect(calls).toEqual(["root", "root", "next"]);
+    await page
+      .getByRole("button", { name: "Recent feeds", exact: true })
+      .click();
+    await expect(page.getByText("Added · 7")).toBeVisible();
+  });
+  test("keeps three earlier feeds and drops snapshots on leaving Home", async ({
+    page,
+  }) => {
+    const { refresh, titles } = await home(page, [
+      "ABCDEFG",
+      "HIJKLM",
+      "NOPQRS",
+      "TUVWXY",
+      "123456",
+      "123456",
+    ]);
+    for (const name of "HNT1") {
+      await refresh();
+      await expect(titles.first()).toHaveText(name);
+    }
+    const button = page.getByRole("button", {
+      name: "Recent feeds",
+      exact: true,
+    });
+    await button.click();
+    await expect(page.getByText(/Earlier feed/)).toHaveCount(3);
+    await page.getByRole("dialog").getByLabel("Close", { exact: true }).click();
+    await page.getByRole("button", { name: "History", exact: true }).click();
+    await page.getByRole("button", { name: "Home", exact: true }).click();
+    await expect(titles.first()).toHaveText("1");
+    await expect(button).toHaveCount(0);
+  });
+  test("a staged partial repeat is checked on demand without another root request", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const { calls, refresh, titles } = await home(
+      page,
+      ["ABCDEFG", "ABCDEFGH/next"],
+      { next: "IJKL" },
+    );
+    await page.evaluate(() => scrollTo(0, 200));
+    await page.clock.fastForward(16 * 60000);
+    await expect.poll(() => calls.length).toBe(2);
+    await expect(titles.first()).toHaveText("A");
+    await page.evaluate(() => scrollTo(0, 0));
+    await refresh();
+    await expect(titles.first()).toHaveText("H");
+    expect(calls).toEqual(["root", "root", "next"]);
+  });
+  test("small fresh page fills up from the next page", async ({ page }) => {
+    const { calls, refresh, titles } = await home(
+      page,
+      ["ABCDEFG", "HI/next"],
+      { next: "JKLM" },
+    );
+    await refresh();
+    await expect(titles).toHaveText([..."HIJKLM"]);
+    expect(calls).toEqual(["root", "root", "next"]);
+  });
+  test("continues after two completely repeated pages", async ({ page }) => {
+    const { refresh, calls, titles } = await home(
+      page,
+      ["ABCDEFG", "ABCDEFG/a", "ABCDEFG/a"],
+      { a: "ABCDEFG/b", b: "ABCDEFG/c", c: "HIJK" },
+    );
+    await refresh();
+    await expect(
+      page.getByText("No new recommendations right now."),
+    ).toBeVisible();
+    await refresh();
+    await expect(titles.first()).toHaveText("H");
+    expect(calls).toEqual(["root", "root", "a", "b", "root", "c"]);
+  });
+  test("compares both directions, searches by channel and restores without a fetch", async ({
+    page,
+  }) => {
+    const { refresh, calls, titles } = await home(page, ["ABCDEFG", "ABHIJK"]);
+    await refresh();
+    await expect(titles.first()).toHaveText("H");
+    const review = page.getByRole("button", {
+      name: "Recent feeds",
+      exact: true,
+    });
+    await review.click();
+    const d = page.getByRole("dialog");
+    await expect(d.locator(".reviewVideo")).toHaveCount(5);
+    await d.getByRole("button", { name: "Added · 4" }).click();
+    await expect(d.locator(".reviewVideo")).toHaveCount(4);
+    await d.getByRole("button", { name: "In both · 2" }).click();
+    await d.getByRole("searchbox").fill("Channel B");
+    await expect(d.locator(".reviewVideo")).toHaveCount(1);
+    expect(await d.evaluate((x) => x.scrollWidth <= x.clientWidth)).toBe(true);
+    await d.getByText("Restore feed").click();
+    await expect(titles).toHaveText([..."ABCDEFG"]);
+    await review.click();
+    await d.getByText("Restore feed").click();
+    await expect(titles.first()).toHaveText("H");
+    expect(calls).toEqual(["root", "root"]);
+    await review.click();
+    await d.getByText("Clear recent feeds").click();
+    await expect(review).toHaveCount(0);
+  });
+  for (const action of ["Save", "Add to queue"])
+    test(action + " selected missing recommendations", async ({ page }) => {
+      const { refresh, titles } = await home(page, ["ABCDEFG", "ABHIJK"]);
+      await refresh();
+      await expect(titles.first()).toHaveText("H");
+      await page
+        .getByRole("button", { name: "Recent feeds", exact: true })
+        .click();
+      const d = page.getByRole("dialog");
+      await d.getByLabel("Select C", { exact: true }).check();
+      await d.getByLabel("Select D", { exact: true }).check();
+      await d.getByText(action + " · 2").click();
+      await expect(d).toHaveCount(0);
+      if (action === "Add to queue") {
+        await page.getByLabel("Queue", { exact: true }).click();
+        await expect(page.locator(".queueItem strong")).toHaveText(["C", "D"]);
+      } else
+        await expect
+          .poll(() =>
+            page.evaluate(() =>
+              Object.entries(localStorage)
+                .filter(([k]) => k.endsWith(":saved"))
+                .map(([, v]) =>
+                  JSON.parse(v).map((i: { title: string }) => i.title),
+                )
+                .flat(),
+            ),
+          )
+          .toEqual(["C", "D"]);
+    });
+});

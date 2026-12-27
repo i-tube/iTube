@@ -1,6 +1,14 @@
 # Using iTube
 
-## What's new in 1.51
+## What's new in 1.52
+
+On **Home → All**, pull down to refresh. With **Mobile Home layout** enabled, iTube now checks short batches and recommendations prepared in the background when you request them. Muted creators and blocked titles don't count toward the goal of four fresh uploads. When every extra page repeats videos, another pull can continue from the next available page. The existing limit of two extra requests (four with **Look deeper on refresh**) still applies. YouTube can run out of recommendations.
+
+After Home changes, swipe along the filter row to **Recent feeds**. Pick one of up to three earlier feeds, most recent first. **Gone**, **Added** and **In both** compare regular videos by ID, excluding Shorts, live and scheduled streams. Search by title or channel, tap to play, or check several videos to save or append them to the queue. Switching comparisons or editing the search clears the selection.
+
+**Restore feed** brings back the loaded page including shelves. You can switch back the same way. Current visibility rules still apply. Earlier feeds stay in memory for this Home visit. Use **Clear recent feeds** to drop them sooner. Restoring a feed makes it the current Home page and uses the usual Home cache. The comparison doesn’t send feed history anywhere.
+
+## 1.51
 When a Home pull returns mostly familiar videos, Mobile Home now looks for four distinct unseen videos below 90% watched, even when one or two of the top results changed. It checks up to two extra pages, or four with **Look deeper on refresh**. YouTube may supply fewer.
 
 Shorts shelves now prepare channel portraits before you tap, even when the tile shows only a title and thumbnail. The player also picks up an unfinished portrait request without waiting for the full video details. Data-saving and low-power limits still apply.
