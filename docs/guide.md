@@ -1,6 +1,17 @@
 # Using iTube
 
-## What's new in 1.41
+## What's new in 1.42
+
+On a recorded video, open **Playback settings → Quick replay**. Pick the last 10 or 30 seconds, or **Repeat video** to start over and loop the whole video. Near the start, replay uses the available portion. Wait until at least one second has played.
+
+- The blue strip on the timeline marks the selected range. You can also use **Set start A** and **Set end B** or repeat a chapter.
+- Choose 2, 3 or 5 total passes to restart at A and continue normally after the last pass. **Forever** repeats until you tap **Stop loop**. The counter resets when you change the range or pass limit.
+- Under **Adjust section**, move either endpoint by half a second or shift both by five seconds. **Preview end** seeks to the final two seconds. **Restart section** returns to A. Both preserve the current pass and pause state.
+- SponsorBlock offers a manual skip when an automatic skip would cross the selected end before the video finishes. Other skips still apply.
+
+Ranges stay in the current player. Seeking and event timing depend on the stream and browser. If iOS interrupts playback, tap play to resume.
+
+## Playback speed in 1.41
 
 Open the player gear and scroll to **Playback speed**.
 

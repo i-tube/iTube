@@ -8132,6 +8132,83 @@ test.describe("personal tools", () => {
       34,
     );
   });
+  test("release 142 · tune and shift a recent section on a small phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    const { tick } = await fixture(page, "Off", true);
+    await tick(40);
+    await button(page, "Playback settings").click();
+    await page.getByText("Quick replay", { exact: true }).click();
+    await button(page, "Last 10 seconds").click();
+    const video = page.locator(".watch video");
+    await expect(video).toHaveJSProperty("currentTime", 30);
+    await page.getByText("Adjust section").click();
+    for (const name of ["A +0.5 s", "B −0.5 s", "Move both +5 s"])
+      await button(page, name).click();
+    await expect(video).toHaveJSProperty("currentTime", 35.5);
+    await button(page, "Preview end").click();
+    await expect(video).toHaveJSProperty("currentTime", 42.5);
+    await button(page, "Restart section").click();
+    await expect(video).toHaveJSProperty("currentTime", 35.5);
+    await expect(page.locator(".practiceSpan")).toHaveCount(1);
+    await close(page);
+    expect(await tick(44.6)).toBe(35.5);
+  });
+  test("release 142 · finish two passes and continue without an extra seek", async ({
+    page,
+  }) => {
+    const { tick } = await fixture(page, "Off", true);
+    await tick(17);
+    await button(page, "Playback settings").click();
+    await page.getByText("Quick replay").click();
+    await button(page, "Last 30 seconds").click();
+    await page.getByText("Adjust section").click();
+    await button(page, "A −0.5 s").click();
+    await expect(
+      page.getByText("Keep at least one second inside the video."),
+    ).toBeVisible();
+    await page
+      .locator(".practice")
+      .getByRole("button", { name: "2×", exact: true })
+      .click();
+    expect(await tick(17)).toBe(0);
+    await expect(page.getByText("Pass 2", { exact: true })).toBeVisible();
+    expect(await tick(17)).toBe(17);
+    await expect(page.locator(".practiceSpan")).toHaveCount(0);
+    expect(await tick(18)).toBe(18);
+  });
+  test("release 142 · whole video restarts on ended", async ({ page }) => {
+    const { tick } = await fixture(page, "Off", true);
+    await tick(17);
+    await button(page, "Playback settings").click();
+    await page.getByText("Quick replay").click();
+    await button(page, "Repeat video").click();
+    await close(page);
+    await tick(199);
+    const video = page.locator(".watch video");
+    await video.dispatchEvent("ended");
+    await expect(video).toHaveJSProperty("currentTime", 0);
+  });
+  test("release 142 · auto skip cannot jump over B and returns after stopping", async ({
+    page,
+  }) => {
+    const { tick } = await fixture(page, "Auto");
+    await tick(5);
+    const gear = button(page, "Playback settings");
+    await gear.click();
+    await button(page, "Set start A").click();
+    await page
+      .locator(".watch video")
+      .evaluate((v: HTMLVideoElement) => (v.currentTime = 16));
+    await button(page, "Set end B").click();
+    await close(page);
+    expect(await tick(11)).toBe(11);
+    await gear.click();
+    await button(page, "Stop loop").click();
+    await close(page);
+    expect(await tick(12)).toBe(24);
+  });
   test("A–B and chapter loops, remaining time and turning repeat off", async ({
     page,
   }) => {
