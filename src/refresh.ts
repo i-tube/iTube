@@ -8,16 +8,14 @@ export async function freshRecommendations(
   previous: Page,
   first: Page,
   active: () => boolean,
-  hidden: Set<string>,
+  eligible: (v: Page["items"][number]) => boolean,
   deep: boolean,
   progress: (v: Page["items"][number]) => number,
 ) {
   const seen = new Set(recent.get(user));
   for (const v of previous.items) seen.add(v.id);
   const videos = (page: Page) =>
-    page.items.filter(
-      (v) => !v.short && !hidden.has(v.id) && !hidden.has(v.channel),
-    );
+    page.items.filter((v) => !v.short && eligible(v));
   if (previous.client && previous.client !== first.client) return first;
   const returning = recent.has(user);
   if (active()) recent.set(user, new Set([...seen].slice(-300)));
@@ -25,8 +23,7 @@ export async function freshRecommendations(
   // Count distinct, playable recommendations across the whole response.
   const novel = (v: Page["items"][number]) =>
     !seen.has(v.id) && !v.live && !v.upcoming && !(progress(v) >= 90);
-  const candidates = videos(first);
-  if (!candidates.length || candidates.every(novel)) return first;
+  if (!first.layout?.length && !first.token) return first;
   const pages = [first];
   const tokens = new Set<string>();
   // Repeated pulls should advance past the last batch, even when the
@@ -43,6 +40,7 @@ export async function freshRecommendations(
           .map((v) => v.id),
       ),
     ).size;
+  if (freshCount() >= 4 && videos(first).every(novel)) return first;
   for (let i = 0; i < (deep ? 4 : 2) && freshCount() < 4; i++) {
     if (!page.token || tokens.has(page.token) || !active()) break;
     tokens.add(page.token);
@@ -67,6 +65,21 @@ export async function freshRecommendations(
       page = first;
   }
   if (!active()) return first;
+  // Advance even through a whole budget of repeats. Otherwise each pull
+  // burns the same two continuations and never reaches the next batch.
+  const cursor =
+    pages.length > 1 &&
+    pages
+      .slice(1)
+      .every(
+        (p) =>
+          p.items.every((v) => seen.has(v.id) || !eligible(v)) &&
+          p.layout?.every(
+            (row) => row.kind === "video" || row.kind === "shorts",
+          ),
+      )
+      ? { token: tokens.has(page.token) ? "" : page.token }
+      : {};
   if (!freshCount()) {
     // Don't bounce back to the original batch on the next pull. Keep
     // genuinely changed shelves and non-video cards from the new response.
@@ -81,9 +94,14 @@ export async function freshRecommendations(
           previous.layout?.some((r) => r.kind === row.kind && r.id === row.id),
       )
     ) {
-      return { ...previous, fetchedAt: first.fetchedAt, topics: first.topics };
+      return {
+        ...previous,
+        ...cursor,
+        fetchedAt: first.fetchedAt,
+        topics: first.topics,
+      };
     }
-    return first;
+    return { ...first, ...cursor };
   }
   const items = new Map<string, Page["items"][number]>();
   const layout = pages.flatMap((p) => p.layout || []);
@@ -102,7 +120,11 @@ export async function freshRecommendations(
 
   return {
     ...first,
-    token: tokens.has(page.token) ? "" : page.token,
+    token: !tokens.size
+      ? first.token
+      : tokens.has(page.token)
+        ? ""
+        : page.token,
     items: [...items.values()].sort(
       (a, b) => Number(seen.has(a.id)) - Number(seen.has(b.id)),
     ),
