@@ -4654,3 +4654,26 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .indexLine time {font-variant-numeric:tabular-nums;color:var(--dim);font-size:13px;}
 .indexActions {padding-block:8px;}
 .indexActions>button {color:var(--dim);text-align:start;line-height:1.4;}
+
+.queueCaption {min-width:0;}
+.queueCaption small,.startForm small {display:block;font-size:13px;color:var(--dim);line-height:1.4;}
+.queueStarts {margin:6px 0 10px;border-radius:16px;background:var(--soft);}
+.queueStarts summary {padding:14px;font-weight:600;cursor:pointer;}
+.startForm {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:0 12px 12px;}
+.startForm :is(button,input,select) {
+  min-height:44px;
+  min-width:0;
+  max-width:100%;
+  border:0;
+  border-radius:14px;
+  padding:8px 12px;
+  color:var(--fg);
+  background:var(--bg);
+  font-size:16px;
+}
+.startForm .applyStart {background:var(--fg);color:var(--bg);font-weight:600;}
+.startForm button:disabled {opacity:.5;}
+.startNudge {display:grid;grid-template-columns:58px minmax(0,1fr) 58px;gap:8px;}
+.startNudge input {text-align:center;font-variant-numeric:tabular-nums;}
+.startChoices {display:flex;flex-wrap:wrap;gap:6px;}
+.startChoices button {font-size:14px;}

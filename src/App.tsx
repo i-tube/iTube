@@ -2508,8 +2508,8 @@ export function App({
             accept={(list, start) => {
               take(undefined);
               if (start) {
-                updateQueue(list.slice(1));
                 play(list[0], undefined, list[0].queueStart);
+                updateQueue(list.slice(1));
               } else {
                 const ids = new Set(upNext.map((v) => v.id));
                 updateQueue([

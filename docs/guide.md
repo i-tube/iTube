@@ -1,6 +1,16 @@
 # Using iTube
 
-## What's new in 1.48
+## What's new in 1.49
+
+Open **Queue → Queue start times** and pick a waiting video. The editor skips Shorts, live streams and upcoming videos.
+
+- Enter **m:ss** or **h:mm:ss**, adjust by ten seconds, or choose **Beginning** to force playback from zero. When available, pick the local checkpoint, the video’s reported progress or a saved Moment.
+- Check the estimated time remaining at the saved speed, then tap **Set start time**. The queue total and time-budget planner use the new start. If duration is unknown, the editor cannot check the upper bound.
+- Look for **Fixed start** on queue rows or filter by it in **Plan queue**. Use **Use automatic resume** to remove an override. Reset all video starts together when several videos are waiting. **Undo start change** restores the last edit before you leave the sheet or change the queue again.
+- Editing leaves watch history and saved playback positions alone. The override belongs to the waiting entry and is consumed when it plays. It does not carry over to a YouTube playlist.
+- Queue transfers distinguish an explicit zero from automatic resume. Entries without timestamps, including those in older links, now follow the receiving device’s resume rules. To guarantee a restart, set **Beginning** before sending.
+
+## Transcript library (1.48)
 
 Open **You → Transcripts** to revisit captions you indexed with **Show transcript → Passages & transcript library → Index transcript**.
 
