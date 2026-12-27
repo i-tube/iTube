@@ -114,6 +114,7 @@ const settings = z
     ),
     following: z.array(person.extend({ id: channel })),
     captions,
+    speedFavorites: z.array(speed).max(5),
     channelSpeeds: z.record(channel, speed),
     channelDefaults: z.record(
       channel,

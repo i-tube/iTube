@@ -1,5 +1,15 @@
 # Using iTube
 
+## What's new in 1.41
+
+Open the player gear and scroll to **Playback speed**.
+
+- Use **−** and **+** for 0.05× steps. The label shows where the speed came from. Tap **Automatic** after a manual choice to return to the applicable show, channel or video preset. Remembering a channel also updates its saved rate when you adjust it. Live streams start at 1× and leave saved channel preferences alone.
+- When the browser reports a different rate, the current rate appears separately. For recorded video, compare remaining time and estimated finish with normal playback.
+- Under **Favorites and timing**, save up to five speeds per profile. Pick a favorite to apply it or remove it. Favorites are included in local backups.
+- Enter the minutes you have left. **Fit at** rounds up to the nearest 0.05× step between 1× and 2×. The player tells you when even 2× cannot fit. Pauses, buffering, skips and chapter overrides can change the estimate.
+- **Preserve pitch** is on by default for each video. Turn it off to let pitch follow speed. This switch appears on browsers that expose [pitch control](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/preservesPitch). Actual output depends on the device and playback path.
+
 ## What's new in 1.40
 
 Open **Playback settings → More timer options**. The original Sleep timer presets remain available.
@@ -377,7 +387,7 @@ Use the overlay to pause, unmute, seek or switch captions when the stream provid
 ### Player gestures
 
 - Drag the timeline to preview thumbnails when YouTube provides them. Pull up for the five-frame strip and higher for **Extra fine** seeking in tenths of a second. Release to seek. Rotating cancels an uncommitted seek.
-- In Playback settings, set speed from 0.5× to 2× in 0.05× steps. **Remember for this channel** saves the preference locally for up to 200 channel IDs. The switch is available when YouTube supplies a channel ID. Clear local data to remove the preferences.
+- In Playback settings, set speed from 0.5× to 2× in 0.05× steps. **Remember for this channel** saves the preference locally for up to 200 channel IDs. The switch is available for recorded videos when YouTube supplies a channel ID. Clear local data to remove the preferences.
 - Shorts give the next clip priority over the previous one. If the next clip is still loading after a swipe, the player briefly keeps the preview under its controls.
 - If the connection drops, the player can use already buffered media. Reconnecting allows a fresh recovery attempt. When a browser does not report network switches, iTube checks whether playback is progressing after a stall. Offline downloads are not supported.
 

@@ -160,6 +160,12 @@ export function pairAudio(
   const opts = { signal };
   let active = false;
   let generation = 0;
+  function syncPitch() {
+    if ("preservesPitch" in video && "preservesPitch" in audio)
+      audio.preservesPitch = video.preservesPitch;
+  }
+  syncPitch();
+  video.addEventListener("itube-pitch", syncPitch, opts);
   let lastTime = video.currentTime;
   function volume() {
     audio.muted = video.muted;
