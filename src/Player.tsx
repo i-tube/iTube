@@ -2521,9 +2521,7 @@ export function Player({
               </button>
             </div>
           )}
-          {translation && !mini && !listening && (
-            <span className="secondSubtitle">{translation}</span>
-          )}
+          {!mini && !listening && translation}
           {covered && !listening && !error && (
             <img className="frameCover" alt="" src={poster} />
           )}

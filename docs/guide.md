@@ -1,6 +1,15 @@
 # Using iTube
 
-## What's new in 1.42
+## What's new in 1.43
+
+Open **Playback settings → Caption preferences**. Turn on captions to see the tracks the player actually selected. When a preferred language is missing, iTube tries a regional variant first. You can keep a second language selected even on videos that lack it. The status shows when a second track is unavailable.
+
+- Select **Swap caption languages** to exchange two active languages. The primary track uses the native player. The second line needs readable cues from the stream and may disappear in system fullscreen or Picture in Picture.
+- Try **Large print** for white on black, or **Clear view** for outlined yellow text without a box. The sample shows the requested style. Adjust the color, edge, size and background individually. iPhone system settings and native playback may override the sample.
+- **Second line position** automatically moves the second language down when you put the primary captions at the top. Choose an explicit position to avoid covering on-screen text.
+- **Reset style** restores automatic styling and placement without turning off captions or changing languages. Styles follow your profile or the current channel when channel preferences are enabled. Local backups include these choices.
+
+## Replay controls in 1.42
 
 On a recorded video, open **Playback settings → Quick replay**. Pick the last 10 or 30 seconds, or **Repeat video** to start over and loop the whole video. Near the start, replay uses the available portion. Wait until at least one second has played.
 

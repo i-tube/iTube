@@ -28,6 +28,36 @@ function initial(channel: string) {
     read<Preferences>("captions", { language: "", size: "", background: "" })
   );
 }
+function matchLanguage(tracks: TextTrack[], tag?: string) {
+  if (!tag) return;
+  const code = tag.toLowerCase();
+  return (
+    tracks.find((t) => t.language.toLowerCase() === code) ??
+    tracks.find(
+      (t) => t.language.toLowerCase().split("-")[0] === code.split("-")[0],
+    )
+  );
+}
+function trackName(t: TextTrack) {
+  return (
+    [t.label, t.language.toUpperCase()].filter(Boolean).join(" · ") ||
+    tr("Unnamed track")
+  );
+}
+const edges = {
+  shadow: "0 2px 3px #000, 0 0 3px #000",
+  outline: "-1px -1px #000, 1px -1px #000, -1px 1px #000, 1px 1px #000",
+  "": "",
+};
+function captionStyle(pref: Preferences) {
+  return {
+    color: pref.ink || undefined,
+    textShadow: edges[pref.edge || ""] || undefined,
+    backgroundColor: pref.background || undefined,
+    fontSize: pref.size || undefined,
+  };
+}
+
 export function useCaptions(
   media: Media,
   transcript: boolean,
@@ -58,19 +88,18 @@ export function useCaptions(
       );
       const current = available.find((t) => t.mode === "showing");
       const active =
-        available.find((t) => pref.language && t.language === pref.language) ||
-        available.find(
-          (t) =>
-            pref.language &&
-            t.language.split("-")[0] === pref.language.split("-")[0],
-        ) ||
-        current ||
-        available[0];
+        matchLanguage(available, pref.language) || current || available[0];
       const visible = pref.visible ?? !!current;
-      const other =
-        visible && pref.second
-          ? available.find((t) => t !== active && t.language === pref.second)
-          : undefined;
+      const other = visible
+        ? matchLanguage(
+            available.filter(
+              (t) =>
+                t !== active &&
+                t.language.toLowerCase() !== active?.language.toLowerCase(),
+            ),
+            pref.second,
+          )
+        : undefined;
       second(other);
       for (const t of available) {
         const mode =
@@ -120,6 +149,7 @@ export function useCaptions(
       [
         ...tracks.map((t) => t.language).filter(Boolean),
         pref.language,
+        pref.second || "",
         "en",
         "de",
         "fr",
@@ -129,9 +159,39 @@ export function useCaptions(
       ].filter(Boolean),
     ),
   ];
+  const appearance = captionStyle(pref);
+  const lower = pref.placement
+    ? pref.placement === "lower"
+    : pref.position === "top";
   const controls = (
     <details className="captionOptions">
       <summary>{tr("Caption preferences")}</summary>
+      <div className="captionStatus" role="status">
+        {!cc ? (
+          tr("No caption tracks detected yet.")
+        ) : !subtitles ? (
+          tr("Captions off")
+        ) : (
+          <>
+            <strong>{trackName(cc)}</strong>
+            {pref.language &&
+              pref.language.toLowerCase() !== cc.language.toLowerCase() && (
+                <small>
+                  {tr("Using a fallback for")} {pref.language.toUpperCase()}
+                </small>
+              )}
+            {secondary ? (
+              <span>+ {trackName(secondary)}</span>
+            ) : (
+              pref.second && (
+                <small>
+                  {tr("Second track unavailable")} · {pref.second.toUpperCase()}
+                </small>
+              )
+            )}
+          </>
+        )}
+      </div>
       {validChannel(channel) && (
         <label className="row">
           {tr("Remember captions for this channel")}
@@ -162,7 +222,15 @@ export function useCaptions(
         {tr("Preferred language")}
         <select
           value={pref.language}
-          onChange={(e) => change({ language: e.target.value })}
+          onChange={(e) =>
+            change({
+              language: e.target.value,
+              second:
+                e.target.value && e.target.value === pref.second
+                  ? cc?.language || ""
+                  : pref.second,
+            })
+          }
         >
           <option value="">{tr("Automatic")}</option>
           {languages.map((lang) => (
@@ -176,16 +244,115 @@ export function useCaptions(
         {tr("Second caption language")}
         <select
           value={pref.second || ""}
-          onChange={(e) => change({ second: e.target.value, visible: true })}
+          onChange={(e) =>
+            change({
+              second: e.target.value,
+              visible: e.target.value ? true : pref.visible,
+            })
+          }
         >
           <option value="">{tr("Off")}</option>
           {languages
-            .filter((lang) => lang !== cc?.language)
+            .filter((lang) => lang !== cc?.language || lang === pref.second)
             .map((lang) => (
               <option key={lang} value={lang}>
                 {lang.toUpperCase()}
               </option>
             ))}
+        </select>
+      </label>
+      {secondary && cc?.language && (
+        <button
+          className="captionSwap"
+          onClick={() =>
+            change({ language: secondary.language, second: cc.language })
+          }
+        >
+          {tr("Swap caption languages")}
+        </button>
+      )}
+      {pref.second && (
+        <label className="row">
+          {tr("Second line position")}
+          <select
+            value={pref.placement || ""}
+            onChange={(e) =>
+              change({ placement: e.target.value as Preferences["placement"] })
+            }
+          >
+            <option value="">{tr("Automatic")}</option>
+            <option value="upper">{tr("Upper")}</option>
+            <option value="lower">{tr("Lower")}</option>
+          </select>
+        </label>
+      )}
+      <div
+        className="captionSample"
+        aria-label={tr("Caption sample")}
+        role="group"
+      >
+        <span style={appearance}>{tr("A day by the sea")}</span>
+      </div>
+      <div className="captionPresets">
+        <button
+          onClick={() =>
+            change({ size: "24px", ink: "white", edge: "", background: "#000" })
+          }
+        >
+          {tr("Large print")}
+        </button>
+        <button
+          onClick={() =>
+            change({
+              size: "18px",
+              ink: "yellow",
+              edge: "outline",
+              background: "transparent",
+            })
+          }
+        >
+          {tr("Clear view")}
+        </button>
+        <button
+          onClick={() =>
+            change({
+              size: "",
+              ink: "",
+              edge: "",
+              background: "",
+              placement: "",
+              position: "",
+            })
+          }
+        >
+          {tr("Reset style")}
+        </button>
+      </div>
+      <label className="row">
+        {tr("Caption color")}
+        <select
+          value={pref.ink || ""}
+          onChange={(e) =>
+            change({ ink: e.target.value as Preferences["ink"] })
+          }
+        >
+          <option value="">{tr("Automatic")}</option>
+          <option value="white">{tr("White")}</option>
+          <option value="yellow">{tr("Yellow")}</option>
+          <option value="cyan">{tr("Cyan")}</option>
+        </select>
+      </label>
+      <label className="row">
+        {tr("Text edge")}
+        <select
+          value={pref.edge || ""}
+          onChange={(e) =>
+            change({ edge: e.target.value as Preferences["edge"] })
+          }
+        >
+          <option value="">{tr("Automatic")}</option>
+          <option value="shadow">{tr("Shadow")}</option>
+          <option value="outline">{tr("Outline")}</option>
         </select>
       </label>
       <label className="row">
@@ -234,6 +401,10 @@ export function useCaptions(
   );
   useEffect(() => {
     const el = media.current!;
+    el.style.setProperty("--cc-ink", pref.ink || "");
+    el.style.setProperty("--cc-edge", edges[pref.edge || ""]);
+    el.toggleAttribute("data-cc-ink", !!pref.ink);
+    el.toggleAttribute("data-cc-edge", !!pref.edge);
     el.style.setProperty("--cc-size", pref.size);
     el.style.setProperty("--cc-bg", pref.background);
     el.toggleAttribute("data-cc-size", !!pref.size);
@@ -279,7 +450,21 @@ export function useCaptions(
     cc,
     subtitles,
     controls,
-    translation,
+    translation:
+      secondary && translation ? (
+        <span
+          className="secondSubtitle"
+          lang={secondary.language}
+          dir="auto"
+          style={{
+            ...appearance,
+            top: lower ? "auto" : "24%",
+            bottom: lower ? "18%" : "auto",
+          }}
+        >
+          {translation}
+        </span>
+      ) : null,
     toggleCaptions: () => change({ visible: !subtitles }),
   };
 }

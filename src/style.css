@@ -4445,3 +4445,18 @@ nav:has(button:nth-child(4):last-child) {
 .practice .personalChips button { min-width:44px; padding:8px 10px; min-height:44px; }
 .adjustLoop { display:grid; grid-template-columns:1fr 72px 72px; align-items:center; gap:8px; margin:6px 0; }
 .adjustLoop button { background:var(--soft); border-radius:14px; min-height:44px; font-size:14px; }
+
+video[data-cc-ink]::cue { color:var(--cc-ink); }
+video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
+.captionStatus { display:grid; gap:4px; font-size:14px; overflow-wrap:anywhere; padding-block:4px 10px; }
+.captionSample {
+  display:grid; place-items:center; min-height:84px; border-radius:14px;
+  background:linear-gradient(155deg,#50688e,#aac6dc 52%,#267189 53%,#153449);
+  margin:12px 0; color:white; text-align:center;
+}
+.captionSample span { background:#000b; padding:2px 6px; border-radius:4px; }
+.captionPresets { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+.captionPresets button,.captionOptions .captionSwap {
+  background:var(--soft); min-height:44px; padding:8px 12px; font-size:14px;
+  border-radius:16px; font-weight:600;
+}

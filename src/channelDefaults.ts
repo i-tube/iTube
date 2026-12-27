@@ -3,6 +3,9 @@ import { profileKey } from "./profileStorage";
 export type CaptionPreferences = {
   language: string;
   second?: string;
+  ink?: "" | "white" | "yellow" | "cyan";
+  edge?: "" | "shadow" | "outline";
+  placement?: "" | "upper" | "lower";
   visible?: boolean;
   size: string;
   background: string;
