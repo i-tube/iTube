@@ -1,3 +1,5 @@
+import { Play, Shuffle, Star, Check } from "lucide-react";
+import { shuffled } from "./Collections";
 import { tr } from "./locale";
 import { useContext, useEffect, useState, type RefObject } from "react";
 import { read, store, Context, Thumbnail } from "./library";
@@ -5,47 +7,255 @@ import type { Video } from "./browser";
 function saved() {
   return read<Video[]>("clipFavorites", []);
 }
-export function ClipLibrary() {
-  const [fav, choose] = useState(false),
-    [items, set] = useState(() => read<Video[]>("clipHistory", []));
+type ClipKey = "clipHistory" | "clipFavorites";
+export function ClipLibrary({ close }: { close: () => void }) {
   const { play } = useContext(Context);
-  const rows = fav ? saved() : items;
+  const [tab, choose] = useState<ClipKey>("clipHistory");
+  const [data, setData] = useState(() => ({
+    clipHistory: read<Video[]>("clipHistory", []),
+    clipFavorites: saved(),
+  }));
+  const [query, search] = useState(""),
+    [sort, order] = useState("Newest"),
+    [filter, limit] = useState("All");
+  const [selection, select] = useState<string[] | null>(null);
+  const [undo, setUndo] = useState<{ key: ClipKey; before: Video[] } | null>(
+    null,
+  );
+  const [error, warn] = useState("");
+  const history = tab === "clipHistory";
+  const stars = new Set(data.clipFavorites.map((v) => v.id));
+  const matches = data[tab].filter(
+    (v) =>
+      (!history ||
+        filter === "All" ||
+        stars.has(v.id) === (filter === "Favorites")) &&
+      [v.title, v.by]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(query.trim().toLocaleLowerCase()),
+  );
+  if (sort === "Oldest") matches.reverse();
+  if (sort === "Channel")
+    matches.sort((a, b) => (a.by || "").localeCompare(b.by || ""));
+  const picked = matches.filter((v) => selection?.includes(v.id));
+  const ids = new Set(picked.map((v) => v.id));
+  const additions = picked.filter((v) => !stars.has(v.id));
+  function update(key: ClipKey, next: Video[], restoring = false) {
+    const before = data[key];
+    if (JSON.stringify(read(key, [])) !== JSON.stringify(before)) {
+      warn(tr("Library changed. Reopen to refresh."));
+      return;
+    }
+    store(key, next);
+    if (JSON.stringify(read(key, null)) !== JSON.stringify(next)) {
+      warn(tr("Could not save on this device."));
+      return;
+    }
+    warn("");
+    setUndo(restoring ? null : { key, before });
+    setData({ ...data, [key]: next });
+    select(null);
+  }
+  function start(items: Video[], video = items[0]) {
+    if (!video) return;
+    close();
+    play(video, { items, token: "", clipLibrary: true });
+  }
   return (
-    <div className="lab">
-      <div className="labRow">
-        {["Shorts history", "Favorites"].map((n, i) => (
+    <div className="clipLibrary">
+      <div className="personalChips">
+        {(["clipHistory", "clipFavorites"] as const).map((key) => (
           <button
-            key={n}
-            aria-pressed={fav === !!i}
-            onClick={() => choose(!!i)}
+            key={key}
+            aria-pressed={tab === key}
+            onClick={() => {
+              choose(key);
+              limit("All");
+              select(null);
+              search("");
+            }}
           >
-            {n}
+            {tr(key === "clipHistory" ? "Shorts history" : "Favorites")}
           </button>
         ))}
       </div>
-      {!fav && items.length > 0 && (
-        <button
-          onClick={() => {
-            store("clipHistory", []);
-            set([]);
-          }}
-        >
-          {tr("Clear local Shorts history")}
-        </button>
+      {!!data[tab].length && (
+        <>
+          <input
+            type="search"
+            aria-label={tr("Find Shorts or channels")}
+            placeholder={tr("Find Shorts or channels")}
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              select(null);
+            }}
+          />
+          <div className="clipFilters">
+            {history && (
+              <select
+                aria-label={tr("Filter Shorts")}
+                value={filter}
+                onChange={(e) => {
+                  limit(e.target.value);
+                  select(null);
+                }}
+              >
+                {["All", "Favorites", "Not in favorites"].map((x) => (
+                  <option key={x} value={x}>
+                    {tr(x)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              aria-label={tr("Sort Shorts")}
+              value={sort}
+              onChange={(e) => order(e.target.value)}
+            >
+              {["Newest", "Oldest", "Channel"].map((x) => (
+                <option key={x} value={x}>
+                  {tr(x)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
       )}
-      {!rows.length && <p>{tr("No clips here yet.")}</p>}
-      {rows.map((v) => (
-        <button
-          className="miniRow"
-          key={v.id}
-          onClick={() => play(v, { items: rows, token: "" })}
-        >
-          <Thumbnail id={v.id} short />
-          <span>
-            {v.title} · {v.by}
-          </span>
-        </button>
-      ))}
+      {matches.length > 0 && (
+        <div className="personalChips">
+          {selection ? (
+            <>
+              <button onClick={() => select(null)}>{tr("Cancel")}</button>
+              <button
+                onClick={() =>
+                  select(
+                    ids.size === matches.length ? [] : matches.map((v) => v.id),
+                  )
+                }
+              >
+                {tr(
+                  ids.size === matches.length ? "Deselect all" : "Select all",
+                )}
+              </button>
+              <output>
+                {ids.size} / {matches.length}
+              </output>
+              {!!ids.size && (
+                <>
+                  {!!additions.length && (
+                    <button
+                      onClick={() =>
+                        update("clipFavorites", [
+                          ...additions,
+                          ...data.clipFavorites,
+                        ])
+                      }
+                    >
+                      {tr("Add to favorites")}
+                    </button>
+                  )}
+                  {additions.length < ids.size && (
+                    <button
+                      onClick={() =>
+                        update(
+                          "clipFavorites",
+                          data.clipFavorites.filter((v) => !ids.has(v.id)),
+                        )
+                      }
+                    >
+                      {tr("Remove from favorites")}
+                    </button>
+                  )}
+                  {history && (
+                    <button
+                      onClick={() =>
+                        update(
+                          "clipHistory",
+                          data.clipHistory.filter((v) => !ids.has(v.id)),
+                        )
+                      }
+                    >
+                      {tr("Remove from local history")}
+                    </button>
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <button className="primaryLocal" onClick={() => start(matches)}>
+                <Play size={16} /> {tr("Play all")} · {matches.length}
+              </button>
+              {matches.length > 1 && (
+                <button onClick={() => start(shuffled(matches))}>
+                  <Shuffle size={16} /> {tr("Shuffle")}
+                </button>
+              )}
+              <button onClick={() => select([])}>{tr("Select")}</button>
+            </>
+          )}
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {undo && (
+        <div className="personalChips" role="status">
+          {tr(
+            undo.key === "clipHistory"
+              ? "History updated"
+              : "Favorites updated",
+          )}
+          <button onClick={() => update(undo.key, undo.before, true)}>
+            {tr("Undo")}
+          </button>
+        </div>
+      )}
+      {!matches.length && (
+        <p>
+          {tr(data[tab].length ? "No matching Shorts" : "No clips here yet.")}
+        </p>
+      )}
+      <div className="clipGrid">
+        {matches.map((v) => (
+          <button
+            key={v.id}
+            className="miniRow"
+            aria-pressed={selection ? ids.has(v.id) : undefined}
+            onClick={() =>
+              selection
+                ? select(
+                    ids.has(v.id)
+                      ? selection.filter((id) => id !== v.id)
+                      : [...selection, v.id],
+                  )
+                : start(matches, v)
+            }
+          >
+            <span className="clipPoster">
+              <Thumbnail id={v.id} short />
+              {stars.has(v.id) && (
+                <Star
+                  size={23}
+                  fill="currentColor"
+                  aria-label={tr("Favorites")}
+                />
+              )}
+              {selection && <i>{ids.has(v.id) && <Check size={18} />}</i>}
+            </span>
+            <strong>{v.title || v.id}</strong>
+            <small>{v.by}</small>
+          </button>
+        ))}
+      </div>
+      {history &&
+        !selection &&
+        !!matches.length &&
+        matches.length === data.clipHistory.length && (
+          <button onClick={() => update("clipHistory", [])}>
+            {tr("Clear local Shorts history")}
+          </button>
+        )}
     </div>
   );
 }

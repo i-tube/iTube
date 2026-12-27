@@ -476,7 +476,7 @@ export function PersonalLibrary({
         <Sheet title={page} close={() => show("")}>
           <div className="personal">
             {page === "Shorts library" ? (
-              <ClipLibrary />
+              <ClipLibrary close={() => show("")} />
             ) : page === "Transcripts" ? (
               <TranscriptLibrary />
             ) : page === "Collections" ? (
