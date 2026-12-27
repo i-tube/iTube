@@ -1,6 +1,19 @@
 # Using iTube
 
-## What's new in 1.47
+## What's new in 1.48
+
+Open **You → Transcripts** to revisit captions you indexed with **Show transcript → Passages & transcript library → Index transcript**.
+
+- Expand a video to read its lines without searching. Use the video picker to narrow your search.
+- Search ignores case, accents and extra whitespace. A phrase can span several adjacent captions. Each matching start line counts once. **More lines** reveals another 20 results.
+- Tap a line to play from its timestamp. Tap **…** to see and play the lines before or after the passage.
+- **Save moment** adds the passage to **You → Moments** without overwriting an existing note at that second.
+- **Copy timed link** copies a YouTube link to the start of the passage. If clipboard access fails, select the displayed link to copy it manually.
+- **Forget transcript** removes the local index entry. **Undo** restores the last removal while the library stays open.
+
+Only indexed lines in this profile are searchable. Indexing keeps up to 12 videos and 2,500 lines per video within a shared size limit. Browser storage can be evicted. Playing a video still requires a network connection.
+
+## Shorts library (1.47)
 
 Open **You → Shorts library** to browse the current profile’s history and favorites in a portrait grid. A star marks each favorite.
 
