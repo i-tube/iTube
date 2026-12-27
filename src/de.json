@@ -1,4 +1,13 @@
 {
+  "Review links": "Links prüfen",
+  "Queue selected": "Auswahl einreihen ·",
+  "Include in queue": "In Warteschlange aufnehmen",
+  "Timing and sharing": "Zeit und Teilen",
+  "Start time": "Startzeit",
+  "Use seconds or m:ss. Clear both times to resume normally.": "Sekunden oder m:ss. Beide Felder leeren, um regulär fortzusetzen.",
+  "Apply timing": "Zeiten übernehmen",
+  "Copy iTube link": "iTube-Link kopieren",
+  "Enter valid times with the end after the start.": "Gültige Zeiten eingeben. Das Ende muss nach dem Start liegen.",
   "Browse unfinished videos": "Angefangene Videos durchsuchen",
   "View all": "Alle anzeigen",
   "Search unfinished videos": "Angefangene Videos suchen",
