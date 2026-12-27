@@ -1,6 +1,17 @@
 # Using iTube
 
-## What's new in 1.52
+## What's new in 1.53
+
+On a recorded video with at least two chapters and a known duration, open **Chapters → Chapter sequence**.
+
+- Pick chapters in playback order or filter by title and tap **Add matches**. Changing the search keeps your selections. Adding the same chapter twice has no effect. Adjust the order with the arrows or remove individual entries.
+- Choose one, two, three or five passes. The estimate uses the current playback speed and excludes buffering and future speed changes or skips. **Pause after sequence** is on by default. Turn it off to continue normally after the last selection.
+- Tap **Play sequence** to replace the current replay loop. Adjacent chapters play through. Other transitions seek on the same player. Reopen Chapters to check time remaining, step through your picks, restart the current chapter or stop the sequence without seeking. An ordinary chapter jump exits the sequence.
+- Active sequences last for this player. Closing the drawer discards unstarted edits. The sleep timer still takes priority. If Safari declines playback, tap play to resume.
+
+iTube uses the markers and timestamped descriptions already loaded for this video. The [YouTube video resource](https://developers.google.com/youtube/data/reference/rest/v3/videos) has no separate chapter field. Progress events vary in frequency and [WebKit can suspend background work](https://webkit.org/blog/8970/how-web-content-can-affect-power-usage/). Chapter changes can run late, especially on the lock screen.
+
+## 1.52
 
 On **Home → All**, pull down to refresh. With **Mobile Home layout** enabled, iTube now checks short batches and recommendations prepared in the background when you request them. Muted creators and blocked titles don't count toward the goal of four fresh uploads. When every extra page repeats videos, another pull can continue from the next available page. The existing limit of two extra requests (four with **Look deeper on refresh**) still applies. YouTube can run out of recommendations.
 

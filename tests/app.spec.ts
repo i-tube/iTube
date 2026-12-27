@@ -13562,3 +13562,183 @@ test.describe("release 152 · recover Home recommendations", () => {
           .toEqual(["C", "D"]);
     });
 });
+
+test.describe("release 153 · chapter sequence", () => {
+  test.use({ viewport: { width: 320, height: 680 }, hasTouch: true });
+  async function setup(page: Page) {
+    const { tick } = await fixture(page, "Off");
+    await tick(25);
+    const video = page.locator("video");
+    const open = () => page.getByLabel("Chapters", { exact: true }).tap();
+    const sheet = page.getByRole("dialog");
+    const plan = sheet.locator(".chapterPlan");
+    await open();
+    await plan.locator("summary").tap();
+    const start = () =>
+      plan.getByRole("button", { name: /Play sequence/ }).tap();
+    const add = () => plan.getByRole("button", { name: /Add matches/ }).tap();
+    const finish = () =>
+      video.evaluate((el: HTMLVideoElement) => {
+        el.currentTime = 200;
+        el.dispatchEvent(new Event("ended"));
+      });
+    return { video, tick, plan, sheet, open, start, add, finish };
+  }
+  test("search, merge matches, reorder and remove without seeking", async ({
+    page,
+  }) => {
+    const { plan, video, sheet } = await setup(page);
+    const search = plan.getByLabel("Filter chapters");
+    await search.fill("wav");
+    await plan.getByText("Add matches · 1").tap();
+    await search.fill("");
+    await plan.getByText("Add matches · 2").tap();
+    await expect(plan.locator("li span")).toHaveText(["1. Waves", "2. Start"]);
+    await plan.getByLabel("Move up · Start").tap();
+    await expect(plan.locator("li span")).toHaveText(["1. Start", "2. Waves"]);
+    await plan.getByLabel("Remove · Waves").tap();
+    await expect(plan.getByText("Play sequence · ≈ 1:15")).toBeVisible();
+    expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await plan.getByText("Clear selection").tap();
+    await expect(plan.locator("li")).toHaveCount(0);
+    await expect(video).toHaveJSProperty("currentTime", 25);
+  });
+  test("speed and pass count update duration, contiguous chapters play through", async ({
+    page,
+  }) => {
+    const { video, plan, add, start, tick, open } = await setup(page);
+    await video.evaluate((v: HTMLVideoElement) => {
+      v.playbackRate = 2;
+      v.currentTime = 26;
+      v.dispatchEvent(new Event("timeupdate"));
+    });
+    await add();
+    await plan.getByLabel("Passes").selectOption("3");
+    await expect(plan.getByText("Play sequence · ≈ 5:00")).toBeVisible();
+    await start();
+    await expect(video).toHaveJSProperty("currentTime", 0);
+    await expect.poll(() => tick(75.4)).toBe(75.4);
+    await open();
+    await expect(plan.locator("strong")).toContainText("2/2");
+    await expect(plan.locator("small")).toContainText("Pass 1/3");
+  });
+  test("reverse order advances on ended and pauses at the last selection", async ({
+    page,
+  }) => {
+    const { video, plan, add, start, finish, tick } = await setup(page);
+    await add();
+    await plan.getByLabel("Move down · Start").tap();
+    await start();
+    await expect(video).toHaveJSProperty("currentTime", 75);
+    await finish();
+    await expect(video).toHaveJSProperty("currentTime", 0);
+    await video.evaluate(
+      (v: HTMLVideoElement) =>
+        (v.pause = () => {
+          v.dataset.stopped = "yes";
+        }),
+    );
+    await tick(75.1);
+    await expect(video).toHaveAttribute("data-stopped", "yes");
+    expect(await tick(90)).toBe(90);
+  });
+  test("repeat selection twice and release into ordinary playback", async ({
+    page,
+  }) => {
+    const { plan, start, tick, open } = await setup(page);
+    await plan.getByRole("checkbox", { name: "Start 1:15" }).check();
+    await plan.getByLabel("Passes").selectOption("2");
+    await plan.getByLabel("Pause after sequence").uncheck();
+    await start();
+    await expect.poll(() => tick(76)).toBe(0);
+    await open();
+    await expect(plan.locator("small")).toContainText("Pass 2/2");
+    expect(await tick(78)).toBe(78);
+    await expect(plan.locator("summary")).toBeVisible();
+  });
+  test("step within the selection, restart and cancel without jumping", async ({
+    page,
+  }) => {
+    const { plan, video, open, start, add, tick } = await setup(page);
+    await add();
+    await start();
+    await open();
+    await plan.getByText("Next in sequence").tap();
+    await expect(video).toHaveJSProperty("currentTime", 75);
+    await tick(98);
+    await plan.getByText("Restart chapter").tap();
+    await expect(video).toHaveJSProperty("currentTime", 75);
+    await plan.getByText("Previous in sequence").tap();
+    await expect(video).toHaveJSProperty("currentTime", 0);
+    await tick(31);
+    await plan.getByText("Stop sequence").tap();
+    await expect(video).toHaveJSProperty("currentTime", 31);
+    expect(await tick(84)).toBe(84);
+  });
+  test("paused media cannot advance until play resumes", async ({ page }) => {
+    const { plan, video, start, tick } = await setup(page);
+    await plan.getByRole("checkbox", { name: "Start 1:15" }).check();
+    await plan.getByLabel("Passes").selectOption("2");
+    await start();
+    await video.evaluate((v) => {
+      Object.defineProperty(v, "paused", { value: true, configurable: true });
+    });
+    expect(await tick(76)).toBe(76);
+    await video.evaluate((v) => {
+      Object.defineProperty(v, "paused", { value: false });
+      v.dispatchEvent(new Event("playing"));
+    });
+    await expect(video).toHaveJSProperty("currentTime", 0);
+  });
+  test("sleep at video end takes precedence over a reverse sequence", async ({
+    page,
+  }) => {
+    const { video, plan, add, start, finish, open, sheet } = await setup(page);
+    await add();
+    await plan.getByLabel("Move down · Start").tap();
+    await start();
+    await page.getByLabel("Playback settings").tap();
+    await sheet.getByLabel("Sleep timer", { exact: true }).selectOption("-1");
+    await sheet.getByLabel("Close", { exact: true }).tap();
+    await finish();
+    await expect(video).toHaveJSProperty("currentTime", 200);
+    await open();
+    await expect(plan.locator("summary")).toBeVisible();
+  });
+  test("if play is declined the chapter remains ready for a manual retry", async ({
+    page,
+  }) => {
+    const { video, plan, start, open } = await setup(page);
+    await plan.getByRole("checkbox", { name: "Waves 2:05" }).check();
+    await video.evaluate((v: HTMLVideoElement) => {
+      Object.defineProperty(v, "paused", { value: true });
+      v.play = async () => {
+        throw new DOMException("Denied", "NotAllowedError");
+      };
+    });
+    await start();
+    await expect(
+      page.getByText("Tap play to resume.", { exact: true }),
+    ).toBeVisible();
+    await expect(video).toHaveJSProperty("currentTime", 75);
+    await open();
+    await expect(plan.locator("strong")).toContainText("1/1");
+  });
+  test("final chapter consumes ended before autoplay", async ({ page }) => {
+    const { video, plan, start, finish, open } = await setup(page);
+    await plan.getByRole("checkbox", { name: "Waves 2:05" }).check();
+    await start();
+    await video.evaluate(
+      (v: HTMLVideoElement) =>
+        (v.pause = () => {
+          v.dataset.stopped = "yes";
+        }),
+    );
+    await finish();
+    await expect(video).toHaveAttribute("data-stopped", "yes");
+    await open();
+    await expect(plan.locator("summary")).toBeVisible();
+  });
+});

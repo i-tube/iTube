@@ -603,6 +603,8 @@ export function Player({
     sections.chapters,
     retry,
     id,
+    pauseIntentionally,
+    notify,
   );
   const marked = saved.some((x) => x.id === id);
   useLayoutEffect(() => {
@@ -2192,6 +2194,7 @@ export function Player({
       (sleep > 0 && Date.now() >= sleep)
     ) {
       stoppedForSleep.current = true;
+      if (tools.plan.active) tools.stopLoop();
       setSleep(0);
       return;
     }
@@ -3256,6 +3259,7 @@ export function Player({
               share={(at) => share(v, at)}
               repeat={tools.range}
               looping={tools.looping}
+              plan={tools.plan}
               stop={tools.stopLoop}
               live={!!(source?.live || item.live)}
             />

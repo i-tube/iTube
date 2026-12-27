@@ -1,9 +1,16 @@
+import type { Plan, PlanActions } from "./ChapterPlan";
 import { tr } from "./locale";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { clock, type Chapter } from "./chapters";
 import { recordViewing } from "./Personal";
 type Media = RefObject<HTMLMediaElement | null>;
-type Range = { a: number; b?: number; limit?: number; pass?: number };
+type Range = {
+  plan?: Plan;
+  a: number;
+  b?: number;
+  limit?: number;
+  pass?: number;
+};
 function stamp(t: number) {
   const tenths = Math.floor(t * 10);
   return clock(tenths / 10) + "." + (tenths % 10);
@@ -15,6 +22,8 @@ export function usePlaybackTools(
   chapters: Chapter[],
   retry: number,
   videoId: string,
+  pause: (el: HTMLMediaElement) => void,
+  notify: (message: string) => void,
 ) {
   const [loop, renderLoop] = useState<Range>();
   const active = useRef<Range | undefined>(undefined);
@@ -23,10 +32,67 @@ export function usePlaybackTools(
     renderLoop(range);
     warn("");
   }
+  function enter(el: HTMLMediaElement, plan: Plan, seek = true) {
+    const part = plan.parts[plan.index];
+    set({ a: part.time, b: part.end, plan });
+    if (seek) el.currentTime = part.time;
+  }
+  function resume(el: HTMLMediaElement) {
+    const pending = active.current;
+    void el.play().catch(() => {
+      if (active.current === pending && media.current === el && el.paused)
+        notify(tr("Tap play to resume."));
+    });
+  }
+  const plan: PlanActions = {
+    active: loop?.plan,
+    start(p) {
+      const el = media.current;
+      if (
+        !el ||
+        live ||
+        !Number.isFinite(el.duration) ||
+        p.parts.some((c) => c.end > el.duration)
+      )
+        return notify(tr("Wait for the duration to load."));
+      enter(el, p);
+      if (el.paused) resume(el);
+    },
+    jump(index) {
+      const p = active.current?.plan;
+      if (p?.parts[index] && media.current)
+        enter(media.current, { ...p, index });
+    },
+    stop() {
+      set();
+    },
+  };
   // Both ended and the precision timer can run before React renders again.
   function wrap(el: HTMLMediaElement) {
     const r = active.current;
     if (!r?.b || live) return false;
+    if (r.plan) {
+      const p = r.plan;
+      const last = p.index + 1 === p.parts.length;
+      if (last && p.round === p.rounds) {
+        set();
+        if (p.pause) pause(el);
+        return p.pause;
+      }
+      const next = {
+        ...p,
+        index: last ? 0 : p.index + 1,
+        round: p.round + Number(last),
+      };
+      // Let adjacent chapters play through without rebuffering.
+      const part = next.parts[next.index];
+      enter(
+        el,
+        next,
+        part.time !== r.b || el.currentTime >= part.end || el.ended,
+      );
+      return true;
+    }
     if (r.limit) {
       const pass = r.pass ?? 1;
       if (pass >= r.limit) {
@@ -114,6 +180,8 @@ export function usePlaybackTools(
       )
         return;
       if (el.currentTime >= b && active.current === loop) {
+        // Let ended handle the final frame once, including autoplay suppression.
+        if (loop?.plan && b >= el.duration) return;
         wrap(el);
         return;
       }
@@ -130,6 +198,9 @@ export function usePlaybackTools(
       "ratechange",
     ])
       el.addEventListener(event, check, { signal: controller.signal });
+    document.addEventListener("visibilitychange", check, {
+      signal: controller.signal,
+    });
     check();
     return () => {
       controller.abort();
@@ -139,6 +210,11 @@ export function usePlaybackTools(
   function repeatEnd() {
     const el = media.current!;
     if (!wrap(el)) return false;
+    if (!active.current) return true;
+    if (active.current.plan) {
+      resume(el);
+      return true;
+    }
     const pending = active.current;
     void el.play().catch(() => {
       if (active.current === pending) {
@@ -165,6 +241,7 @@ export function usePlaybackTools(
     skipped,
     undo,
     repeatEnd,
+    plan,
     looping: !!loop,
     selection: live ? undefined : loop,
     crossesLoopEnd: (end: number) =>
@@ -176,7 +253,15 @@ export function usePlaybackTools(
       set({ a, b });
       current().currentTime = a;
     },
-    controls: (
+    controls: loop?.plan ? (
+      <div className="loopRange">
+        <small>
+          {tr("Chapter sequence")} · {loop.plan.index + 1}/
+          {loop.plan.parts.length} · {loop.plan.parts[loop.plan.index].title}
+        </small>
+        <button onClick={plan.stop}>{tr("Stop sequence")}</button>
+      </div>
+    ) : (
       <div className="loopRange">
         {loop && (
           <small>
