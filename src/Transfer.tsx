@@ -8,7 +8,7 @@ function encode(v: Video) {
   return (
     (v.short ? "s" : "v") +
     v.id +
-    (v.queueStart ? ":" + Math.floor(v.queueStart) : "")
+    (v.queueStart !== undefined ? ":" + Math.floor(v.queueStart) : "")
   );
 }
 export function incomingQueue(value = location.href) {
@@ -37,7 +37,7 @@ export function incomingQueue(value = location.href) {
         duration: "",
         progress: 0,
         short: parts[1] === "s",
-        queueStart: Number(parts[3] || 0),
+        queueStart: parts[3] === undefined ? undefined : Number(parts[3]),
       } as Video;
     });
   } catch {
@@ -197,9 +197,11 @@ export function Review({
       <Thumbnail id={first.id} />
       <strong>
         {items.length === 1 ? tr("One video") : items.length + " videos"} ·{" "}
-        {clock(remote)}
+        {first.queueStart === undefined
+          ? tr("Automatic resume")
+          : clock(remote)}
       </strong>
-      {Math.abs(local - remote) > 5 && (
+      {first.queueStart !== undefined && Math.abs(local - remote) > 5 && (
         <label>
           {tr("Use this device’s position (")}
           {clock(local)})
@@ -214,7 +216,7 @@ export function Review({
         onClick={() =>
           accept(
             [
-              { ...first, queueStart: here ? local : remote },
+              { ...first, queueStart: here ? local : first.queueStart },
               ...items.slice(1),
             ],
             true,

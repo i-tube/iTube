@@ -4,7 +4,8 @@ import { GripVertical, Repeat, Shuffle } from "lucide-react";
 import { NewPlaylist } from "./Playlists";
 import { isGuest } from "./guest";
 import { Context, read } from "./library";
-import { clock } from "./chapters";
+import { moments } from "./Moments";
+import { clock, timestamp } from "./chapters";
 import { useEffect, useContext, useState } from "react";
 import { shuffled } from "./Collections";
 import { ChevronUp, ChevronDown, X, Play } from "lucide-react";
@@ -95,9 +96,10 @@ export function Queue({
     before: Video[];
     after: Video[];
     repeat: boolean;
+    timing?: boolean;
   }>();
-  function remove(after: Video[]) {
-    remember({ before: items, after, repeat });
+  function remove(after: Video[], timing = false) {
+    remember({ before: items, after, repeat, timing });
     update(after);
   }
   function move(i: number, d: number) {
@@ -128,16 +130,19 @@ export function Queue({
               remember(undefined);
             }}
           >
-            {undo.before.length < items.length
-              ? tr("Undo addition")
-              : undo.before.length === items.length
-                ? tr("Undo reorder")
-                : tr("Undo removal")}
+            {undo.timing
+              ? tr("Undo start change")
+              : undo.before.length < items.length
+                ? tr("Undo addition")
+                : undo.before.length === items.length
+                  ? tr("Undo reorder")
+                  : tr("Undo removal")}
           </button>
         )}
         {items.length ? (
           <>
             <QueueTime items={items} repeat={repeat} />
+            <QueueStarts items={items} apply={(next) => remove(next, true)} />
             {items.length > 1 && (
               <QueuePlanner
                 key={items.map((v) => v.id).join(",")}
@@ -194,7 +199,14 @@ export function Queue({
               >
                 <button onClick={() => play(v)}>
                   <Thumbnail id={v.id} />
-                  <strong>{v.title}</strong>
+                  <span className="queueCaption">
+                    <strong>{v.title}</strong>
+                    {v.queueStart !== undefined && editable(v) && (
+                      <small>
+                        {tr("Fixed start")} · {clock(v.queueStart)}
+                      </small>
+                    )}
+                  </span>
                 </button>
                 <button
                   className="sortGrip"
@@ -255,6 +267,191 @@ export function Queue({
   );
 }
 
+function automatic({ queueStart, ...video }: Video): Video {
+  return video;
+}
+const editable = (v: Video) => !v.live && !v.upcoming && !v.short;
+
+function QueueStarts({
+  items,
+  apply,
+}: {
+  items: Video[];
+  apply: (items: Video[]) => void;
+}) {
+  const [id, choose] = useState("");
+  const choices = items.filter(editable);
+  const current = choices.find((v) => v.id === id) ?? choices[0];
+  if (!current) return null;
+  return (
+    <details className="queueStarts">
+      <summary>{tr("Queue start times")}</summary>
+      <div className="startForm">
+        <select
+          aria-label={tr("Queued video")}
+          value={current.id}
+          onChange={(e) => choose(e.target.value)}
+        >
+          {choices.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.title || v.id}
+            </option>
+          ))}
+        </select>
+        <StartEditor
+          key={current.id + ":" + current.queueStart}
+          video={current}
+          setStart={(time) =>
+            apply(
+              items.map((v) =>
+                v.id !== current.id
+                  ? v
+                  : time === undefined
+                    ? automatic(v)
+                    : { ...v, queueStart: time },
+              ),
+            )
+          }
+        />
+        {choices.length > 1 &&
+          choices.some((v) => v.queueStart !== undefined) && (
+            <button
+              onClick={() =>
+                apply(items.map((v) => (editable(v) ? automatic(v) : v)))
+              }
+            >
+              {tr("Reset all video starts")}
+            </button>
+          )}
+      </div>
+    </details>
+  );
+}
+function StartEditor({
+  video,
+  setStart,
+}: {
+  video: Video;
+  setStart: (time?: number) => void;
+}) {
+  const local = read<{ time: number; length: number } | null>(
+    "pos:" + video.id,
+    null,
+  );
+  const [normal] = estimates([automatic(video)]);
+  const length = local?.length || timestamp(video.duration || "") || 0;
+  const stop = Math.min(length || Infinity, video.sectionEnd || Infinity);
+  const initial = video.queueStart ?? normal.start;
+  const [draft, enter] = useState(() => clock(initial));
+  const time = timestamp(draft.trim());
+  const valid = time !== undefined && time < stop;
+  const marks = moments()
+    .filter((m) => m.video.id === video.id && m.time >= 0 && m.time < stop)
+    .sort((a, b) => a.time - b.time);
+  const [estimate] = estimates([{ ...video, queueStart: time }]);
+  return (
+    <>
+      <small role="status">
+        {video.queueStart === undefined
+          ? tr("Automatic resume")
+          : tr("Fixed start")}{" "}
+        · {clock(initial)}
+      </small>
+      <div className="startNudge">
+        <button
+          aria-label={tr("Start 10 seconds earlier")}
+          disabled={!time}
+          onClick={() => enter(clock(Math.max(0, (time ?? 0) - 10)))}
+        >
+          −10
+        </button>
+        <input
+          aria-label={tr("Start time in queue")}
+          value={draft}
+          placeholder="0:00"
+          autoComplete="off"
+          aria-invalid={!valid}
+          onChange={(e) => enter(e.target.value)}
+        />
+        <button
+          aria-label={tr("Start 10 seconds later")}
+          disabled={time === undefined || time + 10 >= stop}
+          onClick={() => enter(clock((time ?? 0) + 10))}
+        >
+          +10
+        </button>
+      </div>
+      {!valid ? (
+        <small role="alert">
+          {tr(
+            time === undefined ? "Use m:ss or h:mm:ss" : "Time outside video",
+          )}
+        </small>
+      ) : (
+        <small>
+          {estimate.rate
+            ? clock(estimate.seconds) +
+              " " +
+              tr("remaining at") +
+              " " +
+              estimate.rate +
+              "×"
+            : tr("Duration unknown")}
+        </small>
+      )}
+      <div className="startChoices">
+        <button onClick={() => enter("0:00")}>{tr("Beginning")}</button>
+        {local && local.time > 0 && local.time < stop && (
+          <button onClick={() => enter(clock(local.time))}>
+            {tr("On this device")} · {clock(local.time)}
+          </button>
+        )}
+        {video.progress > 0 &&
+          video.progress < 100 &&
+          length > 0 &&
+          (length * video.progress) / 100 < stop && (
+            <button
+              onClick={() => enter(clock((length * video.progress) / 100))}
+            >
+              {tr("Video progress")} · {video.progress}%
+            </button>
+          )}
+      </div>
+      {!!marks.length && (
+        <select
+          aria-label={tr("Start from a moment")}
+          value=""
+          onChange={(e) => enter(e.target.value)}
+        >
+          <option disabled value="">
+            {tr("Start from a moment")}
+          </option>
+          {marks.map((m) => (
+            <option key={m.time} value={clock(m.time)}>
+              {clock(m.time)} · {m.note || m.collection || video.title}
+            </option>
+          ))}
+        </select>
+      )}
+      <button
+        className="applyStart"
+        disabled={!valid || time === video.queueStart}
+        onClick={() => setStart(time)}
+      >
+        {tr("Set start time")}
+      </button>
+      {video.queueStart !== undefined && (
+        <button onClick={() => setStart()}>{tr("Use automatic resume")}</button>
+      )}
+      <small>
+        {tr(
+          "Applies to this queue entry only. Saved progress stays unchanged.",
+        )}
+      </small>
+    </>
+  );
+}
+
 function QueuePlanner({
   items,
   apply,
@@ -283,6 +480,8 @@ function QueuePlanner({
     )
       return false;
     switch (filter) {
+      case "Fixed start":
+        return editable(v) && v.queueStart !== undefined;
       case "In progress":
         return progress(v) > 0 && progress(v) < 98;
       case "Unwatched":
@@ -341,6 +540,7 @@ function QueuePlanner({
       >
         {[
           "All",
+          "Fixed start",
           "In progress",
           "Unwatched",
           "Shorts",

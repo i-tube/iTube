@@ -5392,6 +5392,13 @@ test("settled Shorts grid transfers its first silent preload without a second lo
   page,
 }) => {
   await healthyNetwork(page);
+  // This case exercises decoder reuse. Apple browsers default to lookup only.
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:lookupOnly",
+      "false",
+    ),
+  );
   const ids = lookups(page);
   await fixture(page, "Off", false, "", false);
   await page.route("**/relay", (r) => {
@@ -12801,5 +12808,116 @@ test.describe("release 148 · transcript library", () => {
     await lib.getByText("Forget transcript").tap();
     await expect(lib.getByRole("alert")).toBeVisible();
     await expect(lib.locator(".indexCard")).toHaveCount(1);
+  });
+});
+test.describe("release 149 · queue starts", () => {
+  test.use({ hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  const prefix = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  async function editor(page: Page) {
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.addInitScript((p) => {
+      const video = { id: "11111111111", title: "Two" };
+      localStorage.setItem(
+        p + "pos:" + video.id,
+        JSON.stringify({ time: 82, length: 480 }),
+      );
+      localStorage.setItem(
+        p + "moments",
+        JSON.stringify([{ video, time: 121, note: "Wave" }]),
+      );
+      localStorage.setItem(
+        "itube:profile:guest:moments",
+        JSON.stringify([{ video, time: 92, note: "Other profile" }]),
+      );
+    }, prefix);
+    await openPlaylistQueue(page, ["One", "Two", "Three"]);
+    await page.getByText("Queue start times", { exact: true }).tap();
+    const form = page.locator(".startForm");
+    await expect(form).toBeVisible();
+    return form;
+  }
+  test("validate times, nudge, plan remaining time and play at the chosen cue", async ({
+    page,
+  }) => {
+    const form = await editor(page);
+    const input = form.getByLabel("Start time in queue");
+    await expect(input).toHaveValue("1:22");
+    expect(
+      await form.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    const set = form.getByText("Set start time");
+    for (const bad of ["8:00", "0:60", "-10"]) {
+      await input.fill(bad);
+      await expect(set).toBeDisabled();
+    }
+    await input.fill("2:20");
+    await form.getByLabel("Start 10 seconds earlier").tap();
+    await expect(input).toHaveValue("2:10");
+    await form.getByLabel("Start 10 seconds later").tap();
+    await set.tap();
+    await expect(page.locator(".queueItem small")).toHaveText(
+      "Fixed start · 2:20",
+    );
+    await expect(page.locator(".queueTime")).toContainText("11:40");
+    await page.getByText("Play next", { exact: true }).tap();
+    const media = page.locator(".watch video");
+    await expect(media).toHaveAttribute("data-stream", /googlevideo/);
+    await media.dispatchEvent("loadedmetadata");
+    await expect(media).toHaveJSProperty("currentTime", 140);
+  });
+  test("moments respect profiles, reset and undo leave saved progress alone", async ({
+    page,
+  }) => {
+    const form = await editor(page);
+    await expect(form.locator("option")).not.toContainText(["Other profile"]);
+    await form.getByLabel("Start from a moment").selectOption("2:01");
+    await form.getByText("Set start time").tap();
+    await form.getByLabel("Queued video").selectOption("22222222222");
+    await form.getByText("Beginning", { exact: true }).tap();
+    await form.getByText("Set start time").tap();
+    await expect(page.locator(".queueItem small")).toHaveCount(2);
+    await form.getByText("Reset all video starts").tap();
+    await expect(page.locator(".queueItem small")).toHaveCount(0);
+    await page.getByText("Undo start change").tap();
+    await expect(page.locator(".queueItem small")).toHaveText([
+      "Fixed start · 2:01",
+      "Fixed start · 0:00",
+    ]);
+    await form.getByLabel("Queued video").selectOption("11111111111");
+    await form.getByText("Use automatic resume").tap();
+    await expect(form.getByLabel("Start time in queue")).toHaveValue("1:22");
+    expect(
+      await page.evaluate(
+        (p) => JSON.parse(localStorage.getItem(p + "pos:11111111111")!).time,
+        prefix,
+      ),
+    ).toBe(82);
+  });
+  test("transfer preserves an explicit zero and automatic resume independently", async ({
+    page,
+  }) => {
+    const form = await editor(page);
+    await form.getByText("Beginning", { exact: true }).tap();
+    await form.getByText("Set start time").tap();
+    await page.getByText("Transfer between devices").tap();
+    await page.getByText("Send entire queue").tap();
+    const link = page.getByRole("dialog").locator("input[readonly]");
+    await expect(link).toHaveValue(/,v11111111111:0,v22222222222$/);
+    await page
+      .getByPlaceholder("Paste transfer link")
+      .fill(locationFor(await link.inputValue()));
+    function locationFor(value: string) {
+      return value.replace(/#queue=[^,]+,/, "#queue=");
+    }
+    await page.getByText("Review transfer").tap();
+    await page.getByText("Play and replace queue").tap();
+    const media = page.locator(".watch video");
+    await expect(media).toHaveAttribute("data-stream", /googlevideo/);
+    await media.dispatchEvent("loadedmetadata");
+    await expect(media).toHaveJSProperty("currentTime", 0);
+    await page.getByLabel("Minimize", { exact: true }).tap();
+    await page.getByRole("button", { name: "Queue", exact: true }).tap();
+    await expect(page.locator(".queueItem strong")).toHaveText(["Three"]);
+    await expect(page.locator(".queueItem small")).toHaveCount(0);
   });
 });
