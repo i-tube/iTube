@@ -196,3 +196,66 @@
   justify-content: center;
   font-weight: 600;
 }
+.savedSequence,
+.saveSequence,
+.sequenceShelf details {
+  border-top: 1px solid var(--hair);
+  margin: 10px 0;
+  padding-top: 10px;
+}
+.savedSequence select {
+  max-width: 54%;
+}
+.saveSequence input,
+.sequenceShelf input {
+  display: block;
+  background: var(--bg);
+  color: inherit;
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  font-size: 16px;
+  width: 100%;
+  min-height: 44px;
+}
+.saveSequence button,
+.sequenceShelf button {
+  font-size: 15px;
+  min-height: 44px;
+  color: light-dark(#065fd4, #65baff);
+}
+.sequenceShelf {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.sequenceShelf summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+.sequenceShelf summary img {
+  width: 86px;
+  aspect-ratio: 16/9;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.sequenceShelf small {
+  display: block;
+  font-size: 14px;
+  color: var(--dim);
+  margin: 6px 0;
+}
+.sequenceShelf form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sequenceShelf form input {
+  min-width: 0;
+}
+.sequenceShelf form button {
+  flex: none;
+  white-space: nowrap;
+}

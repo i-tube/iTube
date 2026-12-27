@@ -1,13 +1,23 @@
 # Using iTube
 
-## What's new in 1.53
+## What's new in 1.54
+
+**Save a chapter sequence.** In **Chapters → Chapter sequence**, pick chapters, set their order, passes and finish behavior, then enter a name and tap **Save sequence**. Save up to 100 sequences per profile, with up to 200 chapters each. Reusing a name on the same video offers **Replace saved sequence**.
+
+**Pick up where you stopped.** During a sequence, reopen Chapters, name your checkpoint and tap **Save checkpoint**. This captures your position, chapter and pass when you tap. Checkpoints are manual. In **You → Saved sequences**, search by name, video, channel or chapter. Expand a result to inspect the order, rename it, remove it or open the video at the stored time. Undo the last removal before leaving the library.
+
+**Resume or revise.** Opening the video plays normally. Choose **Chapters → Chapter sequence → Resume sequence** to reapply the sequence. **Edit sequence** loads the order and playback settings for changes or a fresh start. If markers have moved, review the title matches and check any missing chapters before saving again. If the video no longer has enough chapters, the saved outline remains available in the library.
+
+Guest and signed-in libraries are separate. Export a backup from **Settings → Privacy and storage** to keep a copy. [WebKit can evict local data](https://webkit.org/blog/14403/updates-to-storage-policy/). These sequences stay local to iTube because [YouTube ignores playlist start and end times](https://developers.google.com/youtube/data/reference/rest/v3/playlistItems).
+
+## 1.53
 
 On a recorded video with at least two chapters and a known duration, open **Chapters → Chapter sequence**.
 
 - Pick chapters in playback order or filter by title and tap **Add matches**. Changing the search keeps your selections. Adding the same chapter twice has no effect. Adjust the order with the arrows or remove individual entries.
 - Choose one, two, three or five passes. The estimate uses the current playback speed and excludes buffering and future speed changes or skips. **Pause after sequence** is on by default. Turn it off to continue normally after the last selection.
 - Tap **Play sequence** to replace the current replay loop. Adjacent chapters play through. Other transitions seek on the same player. Reopen Chapters to check time remaining, step through your picks, restart the current chapter or stop the sequence without seeking. An ordinary chapter jump exits the sequence.
-- Active sequences last for this player. Closing the drawer discards unstarted edits. The sleep timer still takes priority. If Safari declines playback, tap play to resume.
+- Active sequences last for this player. Closing the drawer discards unsaved edits. The sleep timer still takes priority. If Safari declines playback, tap play to resume.
 
 iTube uses the markers and timestamped descriptions already loaded for this video. The [YouTube video resource](https://developers.google.com/youtube/data/reference/rest/v3/videos) has no separate chapter field. Progress events vary in frequency and [WebKit can suspend background work](https://webkit.org/blog/8970/how-web-content-can-affect-power-usage/). Chapter changes can run late, especially on the lock screen.
 

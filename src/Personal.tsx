@@ -1,3 +1,4 @@
+import { SequenceLibrary } from "./SequenceLibrary";
 import { Moments, moments } from "./Moments";
 import { tr } from "./locale";
 import { ClipLibrary } from "./ClipTools";
@@ -460,6 +461,7 @@ export function PersonalLibrary({
         [
           ["Collections", ListVideo],
           ["Moments", Bookmark],
+          ["Saved sequences", ListVideo],
           ["Transcripts", ListVideo],
           ["Shorts library", ListVideo],
           ["Smart playlists", ListVideo],
@@ -475,7 +477,9 @@ export function PersonalLibrary({
       {page && (
         <Sheet title={page} close={() => show("")}>
           <div className="personal">
-            {page === "Shorts library" ? (
+            {page === "Saved sequences" ? (
+              <SequenceLibrary close={() => show("")} />
+            ) : page === "Shorts library" ? (
               <ClipLibrary close={() => show("")} />
             ) : page === "Transcripts" ? (
               <TranscriptLibrary close={() => show("")} />

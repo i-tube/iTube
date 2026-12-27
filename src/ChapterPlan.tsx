@@ -1,3 +1,13 @@
+import type { Video } from "./browser";
+import {
+  changeSequence,
+  preferSequence,
+  preferredSequence,
+  keyOf,
+  readSequences,
+  reconcile,
+  type SavedSequence,
+} from "./sequences";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, ListOrdered, X } from "lucide-react";
 import { clock, type Chapter } from "./chapters";
@@ -13,11 +23,13 @@ export type Plan = {
 };
 export type PlanActions = {
   active?: Plan;
-  start: (p: Plan) => void;
+  start: (p: Plan, at?: number) => void;
   jump: (index: number) => void;
   stop: () => void;
 };
 export function ChapterPlan({
+  video,
+  currentTime,
   actions,
   chapters,
   duration,
@@ -25,6 +37,8 @@ export function ChapterPlan({
   rate,
   close,
 }: {
+  video: Video;
+  currentTime: () => number;
   actions: PlanActions;
   chapters: Chapter[];
   duration: number;
@@ -59,6 +73,63 @@ export function ChapterPlan({
     result.splice(i + by, 0, t);
     select(result);
   }
+  const [library, setLibrary] = useState(() =>
+    readSequences().filter((s) => s.video.id === video.id),
+  );
+  const [name, rename] = useState("");
+  const [message, tell] = useState("");
+  const [picked, pick] = useState(preferredSequence);
+  const saved = library.find((s) => keyOf(s) === picked) ?? library[0];
+  const match =
+    saved && expanded && !active ? reconcile(saved, parts) : undefined;
+  const existing = library.find(
+    (s) => s.name.toLowerCase() === name.trim().toLowerCase(),
+  );
+  function save(before?: SavedSequence) {
+    const p = active ?? { parts: rows, index: 0, round: 1, rounds, pause };
+    const c = p.parts[p.index];
+    const at = currentTime();
+    const record: SavedSequence = {
+      ...p,
+      video: {
+        id: video.id,
+        title: video.title.slice(0, 512),
+        by: (video.by || "").slice(0, 512),
+      },
+      name: name.trim(),
+      position: active && at >= c.time && at < c.end ? at : c.time,
+    };
+    const error = changeSequence(before, record);
+    if (error) return tell(error);
+    setLibrary(readSequences().filter((s) => s.video.id === video.id));
+    pick(keyOf(record));
+    preferSequence(keyOf(record));
+    rename("");
+    tell(active ? "Checkpoint saved" : "Sequence saved");
+  }
+  const saving = (
+    <div className="saveSequence">
+      <input
+        type="text"
+        maxLength={64}
+        placeholder={tr("Sequence name")}
+        aria-label={tr("Sequence name")}
+        value={name}
+        onChange={(e) => {
+          rename(e.target.value);
+          tell("");
+        }}
+      />
+      <button disabled={!name.trim()} onClick={() => save(existing)}>
+        {existing
+          ? tr("Replace saved sequence")
+          : active
+            ? tr("Save checkpoint")
+            : tr("Save sequence")}
+      </button>
+      {message && <small role="status">{tr(message)}</small>}
+    </div>
+  );
   if (active) {
     const part = active.parts[active.index];
     const remaining =
@@ -92,6 +163,7 @@ export function ChapterPlan({
           </button>
           <button onClick={actions.stop}>{tr("Stop sequence")}</button>
         </div>
+        {saving}
       </section>
     );
   }
@@ -111,6 +183,72 @@ export function ChapterPlan({
               "Pick chapters in playback order. Starting replaces any replay loop.",
             )}
           </small>
+          {saved && match && (
+            <section className="savedSequence">
+              <label>
+                {tr("Saved sequences")}
+                <select
+                  value={keyOf(saved)}
+                  onChange={(e) => {
+                    pick(e.target.value);
+                    preferSequence(e.target.value);
+                    tell("");
+                  }}
+                >
+                  {library.map((s) => (
+                    <option key={keyOf(s)} value={keyOf(s)}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <small>
+                {saved.parts[saved.index].title} · {clock(saved.position)} ·{" "}
+                {tr("Pass")} {saved.round}/{saved.rounds}
+              </small>
+              {!match.exact && (
+                <small role="alert">
+                  {tr("Chapters changed. Review matches before playing.")}{" "}
+                  {tr("Unmatched")} · {match.missing}
+                </small>
+              )}
+              <div className="planButtons">
+                {match.exact && (
+                  <button
+                    onClick={() => {
+                      const resolved = match.times.map((t) => byTime.get(t)!);
+                      actions.start(
+                        {
+                          parts: resolved,
+                          index: saved.index,
+                          round: saved.round,
+                          rounds: saved.rounds,
+                          pause: saved.pause,
+                        },
+                        saved.position,
+                      );
+                      close();
+                    }}
+                  >
+                    {tr("Resume sequence")}
+                  </button>
+                )}
+                <button
+                  disabled={!match.times.length}
+                  onClick={() => {
+                    select(match.times);
+                    search("");
+                    count(saved.rounds);
+                    finish(saved.pause);
+                    rename(saved.name);
+                    tell("");
+                  }}
+                >
+                  {match.exact ? tr("Edit sequence") : tr("Review matches")}
+                </button>
+              </div>
+            </section>
+          )}
           <input
             type="search"
             aria-label={tr("Filter chapters")}
@@ -215,6 +353,7 @@ export function ChapterPlan({
               >
                 {tr("Play sequence")} · {estimate(length(rows) * rounds)}
               </button>
+              {saving}
             </>
           )}
         </>
