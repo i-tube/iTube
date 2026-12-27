@@ -1,4 +1,11 @@
 {
+  "Mini-player controls": "Miniplayer-Steuerung",
+  "Mini-player position": "Wiedergabeposition im Miniplayer",
+  "Seek backward": "Zurückspulen",
+  "Seek forward": "Vorspulen",
+  "Jump to chapter": "Zum Kapitel springen",
+  "Choose a chapter": "Kapitel auswählen",
+  "Up next": "Als Nächstes",
   "Review links": "Links prüfen",
   "Queue selected": "Auswahl einreihen ·",
   "Include in queue": "In Warteschlange aufnehmen",

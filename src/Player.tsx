@@ -16,6 +16,7 @@ import { SegmentEditor, channelRules } from "./SegmentEditor";
 import { useLearning, signal as learnFeedback } from "./DiscoveryLab";
 import { markShort } from "./discovery";
 import { supportsMedia } from "./directMedia";
+import { MiniControls, MiniProgress } from "./MiniControls";
 import { usePlaybackTools } from "./PlaybackTools";
 import { SaveMoment } from "./Personal";
 import { backgroundTrace } from "./background";
@@ -2065,7 +2066,6 @@ export function Player({
       if (!paused) toggle();
     }, 255);
   }
-  const miniBar = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const el = screen.current!;
     el.hidden = listening;
@@ -2075,13 +2075,8 @@ export function Player({
       el.poster = poster;
     el.onvolumechange = () => mute(el.muted);
     el.onended = ended;
-    el.ontimeupdate = () => {
-      if (miniBar.current && Number.isFinite(el.duration) && el.duration)
-        miniBar.current.style.width =
-          (100 * el.currentTime) / el.duration + "%";
-    };
     return () => {
-      el.onvolumechange = el.onended = el.ontimeupdate = null;
+      el.onvolumechange = el.onended = null;
     };
   });
   const air = media.current as
@@ -2480,16 +2475,6 @@ export function Player({
             muted={muted}
             onEnded={ended}
             preload="none"
-            onTimeUpdate={(e) => {
-              const el = e.currentTarget;
-              if (
-                miniBar.current &&
-                Number.isFinite(el.duration) &&
-                el.duration
-              )
-                miniBar.current.style.width =
-                  (100 * el.currentTime) / el.duration + "%";
-            }}
           />
           <div
             ref={host}
@@ -2887,7 +2872,7 @@ export function Player({
           ))}
         {mini && (
           <>
-            <span ref={miniBar} className="miniBar" />
+            <MiniProgress media={media} live={!!(source?.live || item.live)} />
             {edge ? (
               <span className={edge < 0 ? "edge right" : "edge left"}>
                 {edge < 0 ? "›" : "‹"}
@@ -2896,13 +2881,32 @@ export function Player({
               <>
                 <button
                   className="miniAction left"
-                  aria-label={paused ? tr("Play") : tr("Pause")}
-                  onClick={toggle}
+                  aria-label={
+                    error ? tr("Retry") : paused ? tr("Play") : tr("Pause")
+                  }
+                  onClick={error ? reloadStream : toggle}
                 >
-                  {paused ? (
+                  {error ? (
+                    <RotateCw size={19} />
+                  ) : paused ? (
                     <Play size={19} fill="white" />
                   ) : (
                     <Pause size={19} fill="white" />
+                  )}
+                </button>
+                <button
+                  className="miniAction miniMenu"
+                  aria-label={tr("Mini-player controls")}
+                  onClick={() => show("Mini-player controls")}
+                >
+                  {status === "loading" && !error ? (
+                    <span
+                      className="miniWaiting"
+                      role="status"
+                      aria-label={tr("Loading video")}
+                    />
+                  ) : (
+                    <Ellipsis size={19} />
                   )}
                 </button>
                 <button
@@ -3123,7 +3127,50 @@ export function Player({
       )}
       {sheet && sheet !== "Comments" && sheet !== "More videos" && (
         <Sheet title={sheet} close={() => show("")}>
-          {sheet === "Segments" ? (
+          {sheet === "Mini-player controls" ? (
+            <MiniControls
+              media={media}
+              live={!!(source?.live || item.live)}
+              title={v.title}
+              author={v.by}
+              chapters={sections.chapters}
+              paused={paused}
+              toggle={toggle}
+              error={error}
+              retry={reloadStream}
+              step={seek || 10}
+              previous={
+                previousVideo
+                  ? () => {
+                      show("");
+                      previousVideo(listening);
+                    }
+                  : undefined
+              }
+              next={
+                next
+                  ? () => {
+                      show("");
+                      advance(listening, next);
+                    }
+                  : undefined
+              }
+              nextTitle={next?.title}
+              queue={() => {
+                show("");
+                showQueue();
+              }}
+              inPip={pip.active}
+              pip={
+                pip.supported && !listening
+                  ? () => {
+                      show("");
+                      void pip.toggle();
+                    }
+                  : undefined
+              }
+            />
+          ) : sheet === "Segments" ? (
             <SegmentEditor
               key={id}
               id={id}

@@ -4505,3 +4505,23 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .linkOptions button {background:var(--soft); border-radius:16px; padding:8px; min-height:44px;}
 .pasteVideo button:disabled {opacity:.5;}
 .pasteEntry input[type=checkbox] {width:23px;min-height:23px; height:23px; accent-color:var(--red);}
+
+.mini > dialog { pointer-events:auto; }
+.mini .miniBar { left:0; z-index:3; }
+.miniAction.miniMenu {
+  left:50%; transform:translateX(-50%); top:3px; width:44px; height:40px;
+  min-height:0; padding:0;
+}
+.miniWaiting {
+  box-sizing:border-box; width:28px; height:28px; border:3px solid #fff5;
+  border-top-color:white; border-radius:50%; animation:shortLoad .8s linear infinite;
+  background:#0006;
+}
+.sheet > .list.miniControls { padding-top:14px; }
+.miniControls > strong,.miniControls > small {display:block;}
+.miniControls small,.miniTimes {font-size:14px; color:var(--dim);}
+.miniControls input[type=range] {width:100%; min-height:44px; accent-color:var(--red);margin:0;}
+.miniTimes,.miniTransport {display:flex; align-items:center; justify-content:space-between; font-variant-numeric:tabular-nums;}
+.miniTransport {justify-content:center; gap:clamp(4px,2vw,14px); margin-block:16px;}
+.miniTransport button {background:var(--soft); border-radius:50%; width:48px; height:48px; padding:0; font-size:14px; font-weight:600;}
+.sheet > .list.miniControls > .miniNext {padding:12px 0 0; border-top:1px solid var(--hair);}
