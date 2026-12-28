@@ -14132,3 +14132,133 @@ test.describe("release 155 · playback recovery", () => {
     ).toBe("untouched");
   });
 });
+
+test.describe("release 156 watch suggestions", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const p = "itube:profile:00000000-0000-4000-8000-000000000001:";
+      localStorage.setItem(
+        p + "pos:00000000001",
+        JSON.stringify({ time: 600, length: 900 }),
+      );
+      localStorage.setItem(
+        p + "saved",
+        JSON.stringify([
+          {
+            id: "00000000002",
+            title: "Night",
+            by: "Green",
+            duration: "20:00",
+            stats: "",
+            channel: "",
+          },
+        ]),
+      );
+    });
+    await fixture(page, "Off", false, "", false);
+    const uploads = ["Café lesson", "Second lesson", "Night", "Special"].map(
+      (title, i) => ({
+        videoRenderer: {
+          title: { simpleText: title },
+          videoId: "0000000000" + i,
+          ownerText: { simpleText: i < 2 ? "Blue" : "Green" },
+          lengthText:
+            i === 3
+              ? undefined
+              : { simpleText: ["12:00", "15:00", "20:00"][i] },
+          publishedTimeText: {
+            simpleText: i === 0 ? "2 days ago" : "2 years ago",
+          },
+        },
+      }),
+    );
+    await page.route("**/relay", (route) =>
+      route.request().postDataJSON().url.includes("/next")
+        ? route.fulfill({ json: { contents: uploads } })
+        : route.fallback(),
+    );
+    await page.getByText("Ocean sunset").click();
+    await expect(page.locator(".suggestionsGrid article")).toHaveCount(4);
+    await page.getByLabel("Refine suggestions").click();
+  });
+  const cards = (page: Page) => page.locator(".suggestionsGrid article");
+  test("word search ignores accents and order, reset restores the source", async ({
+    page,
+  }) => {
+    const field = page.getByLabel("Filter more videos");
+    await field.fill("Blue cafe");
+    await expect(cards(page)).toHaveCount(1);
+    await expect(cards(page)).toContainText("Café");
+    await field.fill("missing");
+    await expect(page.getByText("No matching videos")).toBeVisible();
+    await page.locator(".watchFilters").getByText("Reset filters").click();
+    await expect(cards(page)).toHaveCount(4);
+  });
+  test("time limits use remaining duration and omit unknowns", async ({
+    page,
+  }) => {
+    await page.getByLabel("Remaining watch time").selectOption("Under 10 min");
+    await expect(cards(page)).toHaveCount(1);
+    await expect(cards(page)).toContainText("Second lesson");
+    await page.getByLabel("Remaining watch time").selectOption("Under 20 min");
+    await expect(cards(page)).toHaveCount(2);
+  });
+  test("progress combines with category and reset", async ({ page }) => {
+    await page.getByLabel("Viewing progress").selectOption("In progress");
+    await expect(cards(page)).toHaveCount(1);
+    await page.getByLabel("Refine suggestions").click();
+    await page.locator(".watchFilters").getByText("Recently uploaded").click();
+    await expect(cards(page)).toHaveCount(0);
+    await page.locator(".suggestionsGrid button").getByText("Reset").click();
+    await expect(cards(page)).toContainText("Café");
+  });
+  test("saved only respects the active library", async ({ page }) => {
+    await page.locator(".watchFilters").getByText("Saved only").click();
+    await expect(cards(page)).toHaveCount(1);
+    await expect(cards(page)).toContainText("Night");
+  });
+  test("sorts by time with unknowns last", async ({ page }) => {
+    const select = page.getByLabel("Suggestion order");
+    await select.selectOption("Quickest first");
+    await expect(cards(page).first()).toContainText("Second lesson");
+    await select.selectOption("Longest first");
+    await expect(cards(page).first()).toContainText("Night");
+    await expect(cards(page).last()).toContainText("Special");
+  });
+  test("channel rounds keep source order per creator", async ({ page }) => {
+    await page.getByLabel("Suggestion order").selectOption("Mix channels");
+    await expect(cards(page).nth(1)).toContainText("Night");
+    await expect(cards(page).nth(2)).toContainText("Second lesson");
+  });
+  test("queue filtered matches once in displayed order without replacing playback", async ({
+    page,
+  }) => {
+    const media = await page.locator("video").elementHandle();
+    await page.getByLabel("Filter more videos").fill("lesson");
+    await page.getByLabel("Suggestion order").selectOption("Quickest first");
+    const add = page.locator(".watchFilters").getByText("Queue matches");
+    await add.click();
+    await add.click();
+    await expect(page.getByText("Already in queue")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Next in queue Second lesson" }),
+    ).toBeVisible();
+    await page.locator(".nextQueued").click();
+    await expect(page.locator(".queueItem")).toHaveCount(2);
+    await expect(page.locator(".queueItem").last()).toContainText("Café");
+    expect(await media!.evaluate((el) => el.isConnected)).toBe(true);
+  });
+  test("rotation keeps query and active tools", async ({ page }) => {
+    await page.getByLabel("Filter more videos").fill("Café");
+    await page.getByLabel("Filter more videos").blur();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page
+      .getByRole("button", { name: "More videos", exact: true })
+      .click();
+    await expect(page.getByLabel("Filter more videos")).toHaveValue("Café");
+    await expect(cards(page)).toHaveCount(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator(".videoDrawer")).toHaveCount(0);
+    await expect(cards(page)).toHaveCount(1);
+  });
+});
