@@ -13421,6 +13421,111 @@ test("release 1511 · a nearly identical Home page still seeks four new videos",
 });
 
 test.describe("release 152 · recover Home recommendations", () => {
+  test("release 163 · German filters fit a narrow viewport and exclude watched videos", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.addInitScript(() =>
+      localStorage.setItem("itube:language", "de"),
+    );
+    const { refresh, titles } = await home(page, ["ABCDEFG", "AHIJKL"]);
+    await refresh();
+    await expect(titles.first()).toHaveText("H");
+    await page.evaluate(() =>
+      localStorage.setItem(
+        "itube:profile:00000000-0000-4000-8000-000000000001:pos:B0000000000",
+        JSON.stringify({ time: 10, length: 120 }),
+      ),
+    );
+    await page
+      .getByRole("button", { name: "Letzte Feeds", exact: true })
+      .click();
+    const d = page.getByRole("dialog");
+    await expect(d.locator(".reviewVideo")).toHaveCount(6);
+    await d.getByText("Nur ungesehene Videos").click();
+    await expect(d.locator(".reviewVideo")).toHaveCount(5);
+    expect(await d.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  });
+  test("release 163 · returning videos are excluded, clear restores All", async ({
+    page,
+  }) => {
+    const { refresh, calls, titles } = await home(page, [
+      "ABCDEFG",
+      "AHIJKL",
+      "BAHMNOP",
+    ]);
+    await refresh();
+    await expect(titles.first()).toHaveText("H");
+    await refresh();
+    await expect(titles.first()).toHaveText("M");
+    await page
+      .getByRole("button", { name: "New to feed", exact: true })
+      .click();
+    await expect(titles).toHaveText([..."MNOP"]);
+    await page
+      .getByRole("button", { name: "Recent feeds", exact: true })
+      .click();
+    const d = page.getByRole("dialog");
+    await d.getByText("All earlier feeds").click();
+    await expect(d.getByText("Restore feed")).toHaveCount(0);
+    await d.getByText("Repeated · 3").click();
+    await d.getByText("Most appearances").click();
+    await expect(d.locator(".reviewVideo").first()).toContainText("Channel A");
+    await expect(d.locator(".reviewVideo").first()).toContainText("3 / 4");
+    await d.getByRole("button", { name: "Clear recent feeds" }).click();
+    await expect(titles).toHaveCount(7);
+    await expect(
+      page.getByRole("button", { name: "New to feed", exact: true }),
+    ).toHaveCount(0);
+    expect(calls).toHaveLength(3);
+  });
+  test("release 163 · aggregate deduplicates lost videos and queues visible matches", async ({
+    page,
+  }) => {
+    const { refresh, titles } = await home(page, [
+      "ABCDEFG",
+      "AHIJKL",
+      "MNOPQ",
+    ]);
+    await refresh();
+    await expect(titles.first()).toHaveText("H");
+    await refresh();
+    await expect(titles.first()).toHaveText("M");
+    await page
+      .getByRole("button", { name: "Recent feeds", exact: true })
+      .click();
+    const d = page.getByRole("dialog");
+    await d.getByText("All earlier feeds").click();
+    await expect(d.getByText("Earlier only · 14")).toBeVisible();
+    await d.getByRole("searchbox").fill("B chánnel");
+    await expect(d.locator(".reviewVideo")).toHaveCount(1);
+    await d.getByText("Select displayed").click();
+    await d.getByText("Unwatched only").click();
+    await expect(d.getByText("Deselect all")).toHaveCount(0);
+    await d.getByText("Select displayed").click();
+    await d.getByText("Add to queue · 1").click();
+    await page.getByLabel("Queue", { exact: true }).click();
+    await expect(page.locator(".queueItem strong")).toHaveText(["B"]);
+  });
+  test("release 163 · pull from fresh view still checks continuations", async ({
+    page,
+  }) => {
+    const { refresh, calls, titles } = await home(
+      page,
+      ["ABCDEFG", "HIJKLM", "HIJKLMN/page"],
+      { page: "OPQ" },
+    );
+    await refresh();
+    await expect(titles.first()).toHaveText("H");
+    await page
+      .getByRole("button", { name: "New to feed", exact: true })
+      .click();
+    await refresh();
+    await expect(titles).toHaveText([..."NOPQ"]);
+    expect(calls).toEqual(["root", "root", "root", "page"]);
+  });
   async function home(
     page: import("@playwright/test").Page,
     pages: string[],
@@ -13578,7 +13683,7 @@ test.describe("release 152 · recover Home recommendations", () => {
     await expect(titles.first()).toHaveText("H");
     expect(calls).toEqual(["root", "root"]);
     await review.click();
-    await d.getByText("Clear recent feeds").click();
+    await d.getByRole("button", { name: "Clear recent feeds" }).click();
     await expect(review).toHaveCount(0);
   });
   for (const action of ["Save", "Add to queue"])

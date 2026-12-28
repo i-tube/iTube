@@ -13,7 +13,12 @@ export async function freshRecommendations(
   progress: (v: Page["items"][number]) => number,
 ) {
   const seen = new Set(recent.get(user));
-  for (const v of previous.items) seen.add(v.id);
+  // Set.add alone does not move repeats to the back. Keep the latest
+  // visible head when a long feed exceeds the bounded history.
+  for (const v of previous.items.slice().reverse()) {
+    seen.delete(v.id);
+    seen.add(v.id);
+  }
   const videos = (page: Page) =>
     page.items.filter((v) => !v.short && eligible(v));
   if (previous.client && previous.client !== first.client) return first;
