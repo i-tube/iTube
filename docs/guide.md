@@ -1,5 +1,16 @@
 # Using iTube
 
+## Playback interruptions (1.62)
+
+Open **Playback settings → Playback timeline** after a stutter. **Freeze readings** holds the latest 30 samples and 24 events for inspection while playback continues. **Resume updates** returns to the live window. **Issues only** filters the list on screen. Copying still includes surrounding events from the displayed window.
+
+- The low-buffer count shows how many samples had less than a second ready. Samples include transitions, so a low reading alone does not establish a network problem.
+- Orange bars mark intervals with dropped frames. The percentage uses reported drops divided by total frames across recent samples with counters. [Browser counters](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/getVideoPlaybackQuality) can be unavailable. A missing measurement is shown separately from zero drops.
+- A stopped clock during active playback appears in the event list. The foreground watchdog starts a fresh observation after returning to the app. [WebKit can suspend background pages](https://webkit.org/blog/8970/how-web-content-can-affect-power-usage/).
+- For a small gap in a recorded native HLS video, the player checks once more if the next segment was missing at the first check. Pausing, seeking or leaving the app cancels the check. The existing recovery timeout still applies.
+
+Readings stay with the open player. Copying the report includes numeric frame counts when available. It does not send the timeline to a server. Measurements come from the media element. [YouTube's iframe playback events](https://developers.google.com/youtube/iframe_api_reference#Events) apply to embedded players.
+
 ## Plan a break (1.61)
 
 On **Home** or **Subscriptions**, swipe along the filter row and tap **Plan a break**. The planner works with the loaded videos in the current selection. Open it again after loading more. Shorts, live or scheduled items and videos without a usable duration are excluded.

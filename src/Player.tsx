@@ -692,9 +692,13 @@ export function Player({
     ] as const)
       on(event, () => health.event(video, name));
     function snapshot() {
-      metrics.sampleFrames(screen.current!);
+      const delta = metrics.sampleFrames(screen.current!);
       const { ahead } = bufferWindow(video);
-      health.sample(video, ahead);
+      health.sample(
+        video,
+        ahead,
+        listening || suspended || document.hidden ? undefined : delta,
+      );
       report({
         buffer: Math.round(ahead),
         frames: metrics.frames,
@@ -1133,7 +1137,7 @@ export function Player({
     function cancelGap() {
       clearTimeout(gapTimer);
     }
-    function checkGap() {
+    function checkGap(second = false) {
       if (
         !started ||
         listening ||
@@ -1147,32 +1151,40 @@ export function Player({
       const at = video.currentTime;
       if (at < 1 || Math.abs(at - lastBridge) < 2) return;
       cancelGap();
-      gapTimer = window.setTimeout(() => {
-        if (
-          !alive ||
-          !waiting ||
-          failed ||
-          refreshing ||
-          suspended ||
-          document.hidden ||
-          video.paused ||
-          video.ended ||
-          video.seeking ||
-          video.error ||
-          video.currentTime !== at ||
-          !video.playbackRate
-        )
-          return;
-        const { bridge } = bufferWindow(video);
-        if (bridge === undefined) return;
-        try {
-          video.currentTime = bridge;
-          lastBridge = bridge;
-          health.event(video, "Gap crossed");
-        } catch {
-          /* The existing watchdog still owns recovery. */
-        }
-      }, 900);
+      gapTimer = window.setTimeout(
+        () => {
+          if (
+            !alive ||
+            !waiting ||
+            failed ||
+            refreshing ||
+            suspended ||
+            document.hidden ||
+            video.paused ||
+            video.ended ||
+            video.seeking ||
+            video.error ||
+            video.currentTime !== at ||
+            !video.playbackRate
+          )
+            return;
+          const { bridge } = bufferWindow(video);
+          if (bridge === undefined) {
+            // A segment can finish downloading after the first check. One
+            // bounded recheck, with the original watchdog left untouched.
+            if (!second) checkGap(true);
+            return;
+          }
+          try {
+            video.currentTime = bridge;
+            lastBridge = bridge;
+            health.event(video, "Gap crossed");
+          } catch {
+            /* The existing watchdog still owns recovery. */
+          }
+        },
+        second ? 1100 : 900,
+      );
     }
     for (const event of ["pause", "seeking", "playing", "ended", "error"])
       on(event, cancelGap);
@@ -1596,6 +1608,10 @@ export function Player({
     function foreground() {
       if (!suspended || document.hidden) return;
       health.event(video, "Foreground");
+      // Do not attribute suspended time or background rendering to this interval.
+      sampled = -1;
+      frozenSince = performance.now();
+      metrics.sampleFrames(screen.current!);
       trace?.finish();
       suspended = false;
       if (video.ended) return;
@@ -1786,7 +1802,7 @@ export function Player({
     let sampled = -1,
       frozenSince = 0;
     const timer = setInterval(() => {
-      if (!video.paused && !document.hidden) snapshot();
+      if (!suspended && !video.paused && !document.hidden) snapshot();
       if (
         !started ||
         failed ||
@@ -1808,8 +1824,10 @@ export function Player({
       if (
         performance.now() - frozenSince >=
         (activeStream?.file && !listening ? 20000 : 9000)
-      )
+      ) {
+        health.event(video, "Clock stopped");
         broken("timeout");
+      }
     }, 3000);
     async function start() {
       const reused = warm.current;

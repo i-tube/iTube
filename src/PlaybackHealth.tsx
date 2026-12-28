@@ -3,6 +3,14 @@ import { tr } from "./locale";
 
 // One snapshot per read. Native HLS ranges can change between property reads.
 export function bufferWindow(media: HTMLMediaElement) {
+  try {
+    return inspectRanges(media);
+  } catch {
+    // The media source may be detached during a retry.
+    return { ahead: 0, bridge: undefined };
+  }
+}
+function inspectRanges(media: HTMLMediaElement) {
   const at = media.currentTime,
     ranges = media.buffered;
   let ahead = 0,
@@ -10,6 +18,14 @@ export function bufferWindow(media: HTMLMediaElement) {
   for (let i = 0; i < ranges.length; i++) {
     const start = ranges.start(i),
       end = ranges.end(i);
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      start < 0 ||
+      end <= start ||
+      start < edge
+    )
+      return { ahead: 0, bridge: undefined };
     if (start <= at) {
       ahead = Math.max(0, end - at);
       edge = end;
@@ -42,7 +58,8 @@ type EventName =
   | "Clock stopped"
   | "Background"
   | "Foreground";
-type Sample = { at: number; buffer: number; ready: number };
+type Frames = { frames: number; dropped: number };
+type Sample = { at: number; buffer: number; ready: number; quality?: Frames };
 export function playbackHealth() {
   const origin = performance.now();
   const samples: Sample[] = [];
@@ -57,9 +74,15 @@ export function playbackHealth() {
   return {
     samples,
     events,
-    sample(media: HTMLMediaElement, ahead: number) {
-      const point = capture(media, ahead);
-      if (samples.at(-1)?.at === point.at) samples.pop();
+    sample(media: HTMLMediaElement, ahead: number, delta?: Frames) {
+      const point: Sample = capture(media, ahead);
+      const prior =
+        samples.at(-1)?.at === point.at ? samples.pop()?.quality : undefined;
+      if (prior || delta?.frames)
+        point.quality = {
+          frames: (prior?.frames || 0) + (delta?.frames || 0),
+          dropped: (prior?.dropped || 0) + (delta?.dropped || 0),
+        };
       samples.push(point);
       if (samples.length > 30) samples.shift();
     },
@@ -81,11 +104,31 @@ export function PlaybackHealth({
 }) {
   const [message, set] = useState("");
   const [fallback, show] = useState("");
+  const [held, hold] = useState<Pick<typeof log, "events" | "samples">>();
+  const [issues, filter] = useState(false);
+  const data = held ?? log;
+  const events = data.events.filter(
+    (e) =>
+      !issues ||
+      [
+        "Waiting",
+        "Stalled",
+        "Recovery",
+        "Gap crossed",
+        "Offline",
+        "Media error",
+        "Clock stopped",
+      ].includes(e.name),
+  );
+  const measured = data.samples.filter((s) => s.quality);
+  const frames = measured.reduce((n, s) => n + s.quality!.frames, 0);
+  const dropped = measured.reduce((n, s) => n + s.quality!.dropped, 0);
+  const low = data.samples.filter((s) => s.buffer < 1).length;
   async function copy() {
     const report = JSON.stringify({
       version,
-      events: log.events,
-      samples: log.samples,
+      events: data.events,
+      samples: data.samples,
     });
     try {
       await navigator.clipboard.writeText(report);
@@ -99,20 +142,60 @@ export function PlaybackHealth({
   return (
     <details className="healthLog">
       <summary>{tr("Playback timeline")}</summary>
+      <div className="healthTools">
+        <button
+          aria-pressed={!!held}
+          onClick={() => {
+            hold(
+              held
+                ? undefined
+                : { samples: log.samples.slice(), events: log.events.slice() },
+            );
+            show("");
+            set("");
+          }}
+        >
+          {tr(held ? "Resume updates" : "Freeze readings")}
+        </button>
+        <button aria-pressed={issues} onClick={() => filter(!issues)}>
+          {tr("Issues only")}
+        </button>
+      </div>
+      <small>
+        {tr("Samples below 1 s of buffer")} · {low} / {data.samples.length}
+      </small>
+      <small>
+        {tr("Recent frame drops")} ·{" "}
+        {frames
+          ? dropped +
+            " / " +
+            frames +
+            " (" +
+            ((100 * dropped) / frames).toFixed(1) +
+            "%)"
+          : tr("No frame data")}
+      </small>
       <small>{tr("Buffer ahead · latest samples, capped at 30 s")}</small>
       <div className="healthBars" aria-hidden="true">
-        {log.samples.map((p) => (
+        {data.samples.map((p) => (
           <i
             key={p.at}
+            data-drops={!!p.quality?.dropped}
             style={{
               height: Math.max(3, Math.min(100, (p.buffer * 100) / 30)) + "%",
             }}
           />
         ))}
       </div>
+      {dropped > 0 && (
+        <small>{tr("Orange bars mark samples with dropped frames.")}</small>
+      )}
+      {issues && !events.length && (
+        <small>{tr("No issues in recent events.")}</small>
+      )}
       <small>{tr("Elapsed · event · buffer ahead")}</small>
       <ol>
-        {log.events
+        {events
           .slice()
           .reverse()
           .map(({ name, at, buffer }, i) => (

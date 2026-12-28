@@ -1,4 +1,12 @@
 {
+  "Freeze readings": "Messwerte einfrieren",
+  "Resume updates": "Messwerte fortsetzen",
+  "Issues only": "Nur Probleme",
+  "Samples below 1 s of buffer": "Messungen mit weniger als 1 s Puffer",
+  "Recent frame drops": "Zuletzt verworfene Bilder",
+  "No frame data": "Keine Bilddaten",
+  "Orange bars mark samples with dropped frames.": "Orange Balken markieren Messungen mit verworfenen Bildern.",
+  "No issues in recent events.": "Keine Probleme bei den letzten Ereignissen.",
   "Change the required video or adjust your filters and time.": "Pflichtvideo ändern oder Filter und Zeit anpassen.",
   "No regular videos with a known length.": "Keine regulären Videos mit bekannter Länge.",
   "Plan a break": "Pause planen",

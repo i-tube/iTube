@@ -18,6 +18,23 @@ function bucket(ms: number) {
   return Math.max(0, Math.min(600000, Math.round(ms / 100) * 100));
 }
 
+// Optional browser counters must never interrupt playback or cleanup.
+function quality(el: HTMLVideoElement) {
+  try {
+    const q = el.getVideoPlaybackQuality?.();
+    if (
+      q &&
+      Number.isSafeInteger(q.totalVideoFrames) &&
+      Number.isSafeInteger(q.droppedVideoFrames) &&
+      q.droppedVideoFrames >= 0 &&
+      q.totalVideoFrames >= q.droppedVideoFrames
+    )
+      return q;
+  } catch {
+    /* Some engines expose the method without usable counters. */
+  }
+}
+
 // One instance per selected video, across stream retries and audio switches.
 export class PlaybackMetrics {
   private readonly optedIn = sharesPerformance();
@@ -43,19 +60,24 @@ export class PlaybackMetrics {
   dropped = 0;
   private frameBase?: VideoPlaybackQuality;
   startFrames(el: HTMLVideoElement) {
-    this.frameBase = el.getVideoPlaybackQuality?.();
+    this.frameBase = quality(el);
   }
   sampleFrames(el: HTMLVideoElement) {
-    const q = el.getVideoPlaybackQuality?.();
+    const q = quality(el);
     if (!q) return;
     const before = this.frameBase;
-    const reset = !before || before.totalVideoFrames > q.totalVideoFrames;
-    this.frames += q.totalVideoFrames - (reset ? 0 : before.totalVideoFrames);
-    this.dropped += Math.max(
-      0,
-      q.droppedVideoFrames - (reset ? 0 : before.droppedVideoFrames),
-    );
     this.frameBase = q;
+    const reset =
+      !before ||
+      before.totalVideoFrames > q.totalVideoFrames ||
+      before.droppedVideoFrames > q.droppedVideoFrames;
+    const frames = q.totalVideoFrames - (reset ? 0 : before.totalVideoFrames);
+    const dropped =
+      q.droppedVideoFrames - (reset ? 0 : before.droppedVideoFrames);
+    if (dropped > frames) return;
+    this.frames += frames;
+    this.dropped += dropped;
+    return { frames, dropped };
   }
   private baseline = { ...imageStats };
   private done = false;
