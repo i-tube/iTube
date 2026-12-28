@@ -40,7 +40,8 @@ function shortenAge(text: string) {
         " ago",
     );
 }
-export function FeedStats({ stats, id }: { stats: string; id: string }) {
+export function FeedStats({ stats, id }: { stats?: string; id: string }) {
+  if (!stats) return null;
   const full = localStats(stats);
   const match = full.match(
     /^(\d[\d.,\s]*(?:(?:Tsd|Mio|Mrd)\.?|[KMB])?)\s+(?:Aufrufe?|views?)(?:\s*[·•]\s*(.+))?$/i,
