@@ -1,3 +1,4 @@
+import { CommentTimes } from "./CommentTimes";
 import { indexDiscussion } from "./Find";
 import { tr, german } from "./locale";
 import { localStats } from "./locale";
@@ -33,6 +34,7 @@ import {
 } from "./browser";
 
 type Props = {
+  chapters?: Details["chapters"];
   board?: Parameters<typeof Frame>[0]["board"];
   ancestors?: string[];
   memory?: ThreadMemory;
@@ -616,23 +618,6 @@ function CommentSearch({ hits, props }: { hits: Hit[]; props: Props }) {
         (r.author + " " + r.body).toLowerCase().includes(word),
       ),
   );
-  const stamps =
-    filter === "Timestamps"
-      ? found
-          .flatMap(({ row }) =>
-            Array.from(
-              row.body
-                .replace(/https?:\/\/\S+/g, "")
-                .matchAll(/\b(?:\d{1,2}:)?\d{1,3}:[0-5]\d\b/g),
-              ([label]) => ({
-                label,
-                row,
-                time: label.split(":").reduce((n, t) => n * 60 + Number(t), 0),
-              }),
-            ),
-          )
-          .sort((a, b) => a.time - b.time)
-      : [];
   return (
     <>
       <div className="findComments">
@@ -660,37 +645,13 @@ function CommentSearch({ hits, props }: { hits: Hit[]; props: Props }) {
         </small>
       </div>
       {filter === "Timestamps" ? (
-        stamps.length ? (
-          stamps.map(({ label, time, row }, i) => (
-            <button
-              className="stampResult"
-              disabled={!props.media && !props.jump}
-              key={i}
-              onClick={() => {
-                const el = props.media?.current;
-                if (el && time <= el.duration) el.currentTime = time;
-                else if (!el) props.jump?.(time);
-              }}
-            >
-              {i < 12 &&
-              props.board &&
-              props.media?.current?.duration &&
-              time <= props.media.current.duration ? (
-                <Frame
-                  board={props.board}
-                  time={time}
-                  length={props.media.current.duration}
-                />
-              ) : null}
-              <strong>{label}</strong>
-              <span>
-                {row.author} · {row.body}
-              </span>
-            </button>
-          ))
-        ) : (
-          <p>{tr("No timestamps found.")}</p>
-        )
+        <CommentTimes
+          rows={found.map(({ row }) => row)}
+          media={props.media}
+          jump={props.jump}
+          board={props.board}
+          chapters={props.chapters}
+        />
       ) : found.length ? (
         found.map(({ row }, i) => (
           <Comment key={row.id || i} row={row} nested props={props} />
@@ -862,7 +823,10 @@ export function Discussion({
       </div>
       {search && (
         <div className="commentList">
-          <CommentSearch hits={hits} props={props} />
+          <CommentSearch
+            hits={hits}
+            props={{ ...props, chapters: props.chapters ?? data?.chapters }}
+          />
         </div>
       )}
       <div
