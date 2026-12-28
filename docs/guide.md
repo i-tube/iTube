@@ -1,5 +1,19 @@
 # Using iTube
 
+## Feed previews (1.59)
+
+Open **Settings → Feed and previews**. Turn on **Playback in feeds**, then expand **Customize previews**.
+
+- Choose Home, search results and, when signed in, Subscriptions independently. Subscriptions start with previews off.
+- Choose how long a card must stay still before playback starts. Options range from 300 ms to two seconds. The default is 540 ms.
+- Pause after 5, 10, 20, 30 or 60 seconds of playback. Seeking does not consume the limit. Resume to continue that preview without a limit. The limit resets on a new preview and does not cap network downloads.
+- Choose whether captions start on. The CC control still changes the current preview.
+- Pick a preferred caption language. **Auto** follows your device language. If unavailable, iTube tries the device language and then the first available track. Only tracks provided by the stream are used. [YouTube caption downloads require editing permission](https://developers.google.com/youtube/v3/docs/captions/download).
+- If [WebKit blocks autoplay](https://webkit.org/blog/6784/new-video-policies-for-ios/), tap **Play preview** to retry muted, or tap the thumbnail to open the full player.
+- Repeated buffering notices no longer postpone the ten-second fallback to the thumbnail. Playback progress cancels a stale timeout.
+
+Preview options belong to the current profile. Preview history stays independently opt-in. The installed iPhone app and Safari can have [separate settings](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/).
+
 ## Explore comment timestamps (1.58)
 
 Open **Comments → Find comments → Timestamps**. Swipe the control row sideways for more options. Search by author or text to narrow the results.
@@ -567,7 +581,7 @@ Rotate a phone while watching a regular video for landscape controls. Tap the ti
 
 **Settings → Feed and previews → Playback in feeds** enables muted previews on Home and search results. The initial setting follows your playback preparation preference (on by default). Previews use mobile data as well as Wi-Fi. Save-Data and 2G signals disable them where the browser provides those signals.
 
-After scrolling stops for 540 ms, one regular video with at least 70% of its thumbnail visible can play. The top of the list favors the first eligible card. Farther down the list, the card closest to the center wins. Shorts and live streams are excluded. Leaving the page, opening a sheet or using the mini-player stops preview playback.
+By default, after scrolling stops for 540 ms, one regular video with at least 70% of its thumbnail visible can play. The top of the list favors the first eligible card. Farther down the list, the card closest to the center wins. Shorts and live streams are excluded. Leaving the page, opening a sheet or using the mini-player stops preview playback.
 
 Use the overlay to pause, unmute, seek or switch captions when the stream provides them. Tap the picture or title to open the full player at the preview position. When the playing video transfers with a decoded frame, the live player moves into place. Other cards use the poster. [WebKit’s autoplay rules](https://webkit.org/blog/6784/new-video-policies-for-ios/) still apply. iTube reuses the active video element and its HLS session when available. [Safari may still require a tap for sound](https://developer.apple.com/documentation/webkit/delivering-video-content-for-safari). Preview playback uses the anonymous stream lookup and direct CDN connection. Preview watch history is off by default. Enable it in Settings to add a preview to YouTube history after ten seconds of visible playback, excluding seeks, with progress updates every 30 seconds. Previews never write local resume positions. Signing out clears this preference. If autoplay is blocked or the stream fails, the thumbnail stays tappable.
 

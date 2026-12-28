@@ -4830,3 +4830,32 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
   padding-left: 12px;
   border-left: 2px solid var(--hair);
 }
+
+.feedPlayback.blocked {
+  opacity: 1;
+  background: transparent;
+}
+.feedPlayback.blocked video {
+  opacity: 0;
+}
+.startPreview {
+  position: absolute;
+  inset: auto auto 12px 12px;
+  pointer-events: auto;
+  border-radius: 24px;
+  background: #101010da;
+  color: white;
+  padding-inline: 16px;
+  min-height: 44px;
+  font-size: 15px;
+  gap: 7px;
+}
+.previewOptions summary {
+  cursor: pointer;
+  padding-block: 14px;
+  font-weight: 600;
+}
+.previewOptions select {
+  font-size: 16px;
+  max-width: 52%;
+}

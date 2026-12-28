@@ -3034,7 +3034,9 @@ test("feed playback is silent on autoplay rejection and watch remains available"
     };
   });
   await expect(page.locator("body")).toHaveAttribute("data-blocked", "yes");
-  await expect(page.locator("video,.toast,.failure")).toHaveCount(0);
+  await expect(page.locator(".feedPlayback video")).toHaveJSProperty("muted",true);
+  await expect(page.getByRole("button",{name:"Play preview"})).toBeVisible();
+  await expect(page.locator(".feedPlayback.ready,.toast,.failure")).toHaveCount(0);
   await page.locator('[data-prepare="' + ids[0] + '"]').click();
   await expect(page.locator(".watch video")).toHaveAttribute(
     "data-stream",
@@ -14525,5 +14527,152 @@ test.describe("release 158 comment timestamps", () => {
     await expect(cards).toHaveCount(30);
     await page.getByText("More timestamps").click();
     await expect(cards).toHaveCount(39);
+  });
+});
+
+test.describe("release 159 preview preferences", () => {
+  test.use({ hasTouch: true });
+  async function setup(page: Page, opts: Record<string, unknown>) {
+    await page.addInitScript(
+      (o) =>
+        localStorage.setItem(
+          "itube:profile:00000000-0000-4000-8000-000000000001:previewOptions",
+          JSON.stringify(o),
+        ),
+      opts,
+    );
+    return fixture(page, "Off", false, "", false);
+  }
+  const clip = (page: Page) => page.locator(".feedPlayback.ready video");
+  test("scope can move previews from Home to Subscriptions", async ({
+    page,
+  }) => {
+    await setup(page, { home: false, subscriptions: true });
+    await page.waitForTimeout(900);
+    await expect(clip(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Subscriptions" }).click();
+    await expect(clip(page)).toBeVisible();
+  });
+  test("long delay waits for scroll to settle", async ({ page }) => {
+    await page.clock.install();
+    await setup(page, { delay: 2000 });
+    await page.clock.fastForward(1100);
+    await expect(page.locator(".feedPlayback")).toHaveCount(0);
+    await page.clock.fastForward(2200);
+    await expect(clip(page)).toBeVisible();
+  });
+  test("preview cap excludes a seek and allows explicit continuation", async ({
+    page,
+  }) => {
+    const { tick, stats } = await setup(page, { limit: 5 });
+    await expect(clip(page)).toBeVisible();
+    await clip(page).evaluate((v: HTMLVideoElement) => {
+      Object.defineProperty(v, "paused", { get: () => !!v.dataset.paused });
+      v.pause = () => {
+        v.dataset.paused = "yes";
+        v.dispatchEvent(new Event("pause"));
+      };
+      v.play = async () => {
+        delete v.dataset.paused;
+        v.dispatchEvent(new Event("playing"));
+      };
+    });
+    await tick(1);
+    await tick(60);
+    for (let i = 61; i <= 63; i++) await tick(i);
+    await expect(clip(page)).toHaveJSProperty("paused", false);
+    await tick(64);
+    await expect(clip(page)).toHaveJSProperty("paused", true);
+    await page.getByLabel("Resume preview").click();
+    for (let i = 65; i < 73; i++) await tick(i);
+    await expect(clip(page)).toHaveJSProperty("paused", false);
+    expect(stats.writes).toBe(0);
+  });
+  test("preferred caption track and initial off state", async ({ page }) => {
+    await setup(page, { language: "de", captions: false });
+    await expect(clip(page)).toBeVisible();
+    await clip(page).evaluate((v: HTMLVideoElement) => {
+      v.addTextTrack("captions", "English", "en");
+      v.addTextTrack("subtitles", "Deutsch", "de-AT");
+      v.dispatchEvent(new Event("loadedmetadata"));
+    });
+    const cc = page.getByLabel("Preview captions");
+    await expect(cc).toHaveAttribute("aria-pressed", "false");
+    await cc.click();
+    await expect
+      .poll(() =>
+        clip(page).evaluate((v: HTMLVideoElement) =>
+          Array.from(v.textTracks, (t) => t.mode),
+        ),
+      )
+      .toEqual(["disabled", "showing"]);
+  });
+  test("gesture restarts blocked autoplay silently", async ({ page }) => {
+    await page.clock.install();
+    await setup(page, {});
+    await page.evaluate(() => {
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = async function () {
+        HTMLMediaElement.prototype.play = play;
+        throw new DOMException("blocked", "NotAllowedError");
+      };
+    });
+    await page.clock.fastForward(1200);
+    await page.getByRole("button", { name: "Play preview" }).tap();
+    await expect(clip(page)).toBeVisible();
+    await expect(clip(page)).toHaveJSProperty("muted", true);
+  });
+  test("stalled events cannot keep a failed preview alive", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await setup(page, {});
+    await page.clock.fastForward(1200);
+    await expect(clip(page)).toBeVisible();
+    await clip(page).dispatchEvent("waiting");
+    await page.clock.fastForward(6000);
+    await clip(page).dispatchEvent("waiting");
+    await page.clock.fastForward(4200);
+    await expect(clip(page)).toHaveCount(0);
+    await expect(page.getByText("Ocean sunset")).toBeVisible();
+  });
+  test("progress clears a stale wait even without playing", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const { tick } = await setup(page, {});
+    await page.clock.fastForward(1200);
+    await expect(clip(page)).toBeVisible();
+    await clip(page).dispatchEvent("waiting");
+    await tick(2);
+    await page.clock.fastForward(10500);
+    await expect(clip(page)).toBeVisible();
+  });
+  test("settings persist independently of preview history", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    await fixture(page, "Off", false, "", false);
+    const open = async () => {
+      await page.getByLabel("Settings", { exact: true }).click();
+      await page.getByText("Feed and previews", { exact: true }).click();
+      await page.getByText("Customize previews").click();
+    };
+    await open();
+    await page.getByLabel("Start delay").selectOption("1000");
+    await page.getByLabel("Pause preview after").selectOption("20");
+    await page.getByLabel("Preview caption language").selectOption("de");
+    await page.getByLabel("Start with captions").uncheck();
+    await page.getByLabel("Search previews").uncheck();
+    await page.reload();
+    await open();
+    await expect(page.getByLabel("Start delay")).toHaveValue("1000");
+    await expect(page.getByLabel("Pause preview after")).toHaveValue("20");
+    await expect(page.getByLabel("Preview caption language")).toHaveValue("de");
+    await expect(page.getByLabel("Start with captions")).not.toBeChecked();
+    await expect(page.getByLabel("Search previews")).not.toBeChecked();
+    await expect(
+      page.getByRole("switch", { name: "Preview watch history" }),
+    ).not.toBeChecked();
   });
 });

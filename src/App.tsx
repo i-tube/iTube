@@ -1,3 +1,4 @@
+import { previewOptions, PreviewOptions } from "./PreviewOptions";
 import { episodeSeries as series } from "./Subscriptions";
 import { topics as titleTopics } from "./DiscoveryLab";
 import { PodcastLibrary, FollowShow } from "./Podcasts";
@@ -1748,6 +1749,7 @@ export function App({
   const [previewHistory, syncPreviews] = useState(() =>
     read("previewHistory", false),
   );
+  const [previewPrefs, configurePreviews] = useState(previewOptions);
   const [previews, setPreviews] = useState(() => read("previews", prepare));
   const previewTime = useRef<number | undefined>(undefined);
   const [sleep, setSleep] = useState(0);
@@ -1972,7 +1974,9 @@ export function App({
     !economy &&
     previews &&
     unobstructed &&
-    (tab === "Home" || (tab === "Search" && !!arg));
+    ((tab === "Home" && previewPrefs.home) ||
+      (tab === "Search" && !!arg && previewPrefs.search) ||
+      (tab === "Subscriptions" && !guest && previewPrefs.subscriptions));
   useFeedPreparation(!economy && prepare && unobstructed, inline);
   useEffect(() => {
     if (economy || !prepare || video || !canPrepare()) return;
@@ -2251,6 +2255,7 @@ export function App({
         user,
         play,
         previewHistory: !guest && previewHistory,
+        previewPrefs,
         menu: options,
         channel,
         saved,
@@ -3007,9 +3012,16 @@ export function App({
                   </label>
                   <small>
                     {tr(
-                      "Play muted videos on Home and in search results. Uses mobile data and Wi-Fi.",
+                      "Play muted videos in selected feeds. Uses mobile data and Wi-Fi.",
                     )}
                   </small>
+                  {previews && (
+                    <PreviewOptions
+                      value={previewPrefs}
+                      change={configurePreviews}
+                      guest={guest}
+                    />
+                  )}
                   {!guest && (
                     <>
                       <label className="row">

@@ -101,6 +101,7 @@ export function progress(v: Video) {
 export const Context = createContext<{
   user: Client;
   previewHistory: boolean;
+  previewPrefs: typeof import("./PreviewOptions").defaults;
   play: (v: Video, list?: Page, previewTime?: number) => void;
   menu: (v: Video) => void;
   channel: (v: Video) => void;
