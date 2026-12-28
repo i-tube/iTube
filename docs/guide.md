@@ -1,5 +1,19 @@
 # Using iTube
 
+## Watch suggestions (1.56)
+
+Below a video or in landscape **More videos**, tap the sliders beside **All**. Swipe the row sideways to reach all controls. Tap the sliders again to see categories while keeping the filters. The count shows how many videos match.
+
+- Search by title and channel in either orientation. Words can be out of order and accents are optional.
+- **Remaining watch time** uses the queue’s estimates, including saved progress and preferred speeds. Select a limit of 10, 20, 45 or 60 minutes. Unknown lengths are excluded under a limit.
+- **Viewing progress** distinguishes unwatched, in progress and almost finished (95% or more). Missing progress counts as unwatched.
+- Turn on **Saved only** to intersect suggestions with this profile’s saved videos.
+- Choose **Quickest first** or **Longest first** to sort by estimated viewing time. Unknowns come last.
+- **Mix channels** takes one suggestion from each creator in turn, preserving the original order within each channel.
+- **Queue matches** appends matching recorded videos in display order. It skips existing queue entries, Shorts, live and upcoming videos. The count includes eligible videos already queued. Current playback continues.
+
+**Reset filters** restores the category’s original order. These choices last for the current video and survive rotation. They do not change autoplay ranking. Filters run locally on loaded results. [YouTube retired related-video search](https://developers.google.com/youtube/data/revision_history), so results depend on the suggestions available to the player. No extra storage or permission is needed for filters.
+
 ## What's new in 1.55
 
 **Lost your place?** Open **Playback settings → Resume options** on a recorded video. Compare the saved position on this device with any history estimate already available from the video. The estimate comes from percentage watched and can be approximate or stale. [YouTube's public API does not expose watch history](https://developers.google.com/youtube/data/revision_history). iTube makes no extra history request for this feature.

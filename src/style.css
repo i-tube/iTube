@@ -4709,3 +4709,36 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .liveAgenda .labRow button {font-size:14px;}
 .liveAgenda button:disabled {opacity:.55;}
 .liveAgenda .eventExport {scroll-margin-bottom:130px;}
+
+.watchFilters :is(select, input) {
+  flex: none;
+  border: none;
+  border-radius: 10px;
+  min-height: 36px;
+  color: inherit;
+  background: var(--soft);
+  padding-inline: 10px;
+  font: inherit;
+  font-size: 16px;
+  max-width: 56vw;
+}
+.watchFilters input {
+  width: 43vw;
+}
+.watchFilters [role="status"] {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.watchFilters button svg {
+  vertical-align: middle;
+}
+.videoDrawer .watchFilters select {
+  color: white;
+  background: #292929;
+  min-height: min(34px, 10dvh);
+}
+.watchFilters button[aria-expanded="true"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}

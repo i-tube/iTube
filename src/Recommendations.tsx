@@ -1,8 +1,9 @@
 import { tr } from "./locale";
-import { X } from "lucide-react";
+import { limits, orders, states, suggestions } from "./recommendationTools";
+import { SlidersHorizontal, X } from "lucide-react";
 import { useVideoDrawer } from "./videoDrawer";
 import { Skeletons } from "./Skeletons";
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { browse, type Video } from "./browser";
 import { Card, Context, progress } from "./library";
 
@@ -19,9 +20,12 @@ export function Recommendations({
   open: boolean;
   close: () => void;
 }) {
-  const { user } = useContext(Context);
-  const matches = (v: Video) =>
-    (v.title + " " + v.by).toLowerCase().includes(term.trim().toLowerCase());
+  const { user, saved, batch } = useContext(Context);
+  const [tools, expand] = useState(false);
+  const [limit, time] = useState(0);
+  const [state, status] = useState(0);
+  const [order, sort] = useState(0);
+  const [savedOnly, bookmark] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const rail = useRef<HTMLDivElement>(null);
   useVideoDrawer(panel, landscape && open, close);
@@ -62,13 +66,11 @@ export function Recommendations({
   );
   const others = related.filter((v) => !creator.includes(v));
   const unwatched = related.filter((v) => progress(v) === 0);
-  const recent = landscape
-    ? related.filter((v) =>
-        /\b(?:today|yesterday|just now|seconds?|minutes?|hours?|heute|gestern|sekunden?|minuten?|stunden?)\b|\b(?:[1-7]|one) (?:days?|tage[n]?)\b/i.test(
-          v.stats,
-        ),
-      )
-    : [];
+  const recent = related.filter((v) =>
+    /\b(?:today|yesterday|just now|seconds?|minutes?|hours?|heute|gestern|sekunden?|minuten?|stunden?)\b|\b(?:[1-7]|one) (?:days?|tage[n]?)\b/i.test(
+      v.stats,
+    ),
+  );
   const filters = [
     { key: "all", title: "All", items: related },
     ...(channel || creator.length
@@ -84,15 +86,13 @@ export function Recommendations({
       ? [{ key: "related", title: "Related", items: others }]
       : []),
     { key: "home", title: "Recommended for you", items: [] },
-    ...(landscape
-      ? [
-          ...(recent.length
-            ? [{ key: "recent", title: "Recently uploaded", items: recent }]
-            : []),
-          { key: "history", title: "Watched", items: [] },
-        ]
+    ...(recent.length
+      ? [{ key: "recent", title: "Recently uploaded", items: recent }]
       : []),
-    ...(!landscape && unwatched.length && unwatched.length < related.length
+    ...(landscape || selected === "history"
+      ? [{ key: "history", title: "Watched", items: [] }]
+      : []),
+    ...(unwatched.length && unwatched.length < related.length
       ? [{ key: "new", title: "Unwatched", items: unwatched }]
       : []),
   ];
@@ -102,12 +102,64 @@ export function Recommendations({
     chosen.key === "history" ||
     (chosen.key === "creator" && channel && !creator.length);
   const items = remote ? results[chosen.key] : chosen.items;
-  async function choose(filter: typeof chosen) {
+  const visible = useMemo(
+    () =>
+      suggestions(
+        items || [],
+        item.id,
+        saved,
+        term,
+        limit,
+        state,
+        order,
+        savedOnly,
+      ),
+    [items, item.id, saved, term, limit, state, order, savedOnly],
+  );
+  const queue = visible.filter((v) => !v.upcoming && !v.live && !v.short);
+  const active = !!(term.trim() || limit || state || order || savedOnly);
+  function reset() {
+    search("");
+    time(0);
+    status(0);
+    sort(0);
+    bookmark(false);
+  }
+  function picker(
+    label: string,
+    options: string[],
+    value: number,
+    update: (value: number) => void,
+  ) {
+    return (
+      <select
+        aria-label={tr(label)}
+        value={value}
+        onChange={(e) => update(Number(e.target.value))}
+      >
+        {options.map((name, i) => (
+          <option value={i} key={name}>
+            {tr(name)}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  useLayoutEffect(() => {
+    if (bar.current) bar.current.scrollLeft = 0;
+  }, [tools, landscape]);
+  useLayoutEffect(() => {
+    if (rail.current) rail.current.scrollLeft = 0;
+  }, [term, limit, state, order, savedOnly]);
+  function align() {
     const el = bar.current!;
     const top = parseFloat(el.style.top);
     const origin = el.parentElement!.getBoundingClientRect().top;
     if (rail.current) rail.current.scrollLeft = 0;
     if (!landscape && origin < top) window.scrollBy(0, origin - top);
+  }
+  async function choose(filter: typeof chosen) {
+    align();
     const request = ++seq.current;
     select(filter.key);
     fail(false);
@@ -162,22 +214,66 @@ export function Recommendations({
         role="group"
         aria-label={tr("Video categories")}
       >
-        {filters.map((f) => (
-          <button
-            key={f.key}
-            aria-pressed={chosen.key === f.key}
-            onClick={(e) => {
-              const button = e.currentTarget;
-              const bounds = button.getBoundingClientRect();
-              const parent = bar.current!.getBoundingClientRect();
-              if (bounds.right > parent.right || bounds.left < parent.left)
-                bar.current!.scrollLeft += bounds.left - parent.left - 12;
-              void choose(f);
-            }}
-          >
-            {f.title}
-          </button>
-        ))}
+        <button
+          type="button"
+          aria-label={tr("Refine suggestions")}
+          aria-expanded={tools}
+          aria-pressed={tools || active}
+          onClick={() => {
+            align();
+            expand(!tools);
+          }}
+        >
+          <SlidersHorizontal size={17} />
+          {active && !tools && " · " + visible.length}
+        </button>
+        {tools ? (
+          <>
+            {!landscape && (
+              <input
+                type="search"
+                aria-label={tr("Filter more videos")}
+                placeholder={tr("Title or channel")}
+                value={term}
+                onChange={(e) => search(e.target.value)}
+              />
+            )}
+            <span role="status">{visible.length}</span>
+            <button onClick={reset}>{tr("Reset filters")}</button>
+            {picker("Remaining watch time", limits, limit, time)}
+            {picker("Viewing progress", states, state, status)}
+            <button
+              aria-pressed={savedOnly}
+              onClick={() => bookmark(!savedOnly)}
+            >
+              {tr("Saved only")}
+            </button>
+            {picker("Suggestion order", orders, order, sort)}
+            <button
+              disabled={!queue.length || error}
+              onClick={() => batch("append", queue)}
+            >
+              {tr("Queue matches")} · {queue.length}
+            </button>
+          </>
+        ) : (
+          filters.map((f) => (
+            <button
+              key={f.key}
+              aria-pressed={chosen.key === f.key}
+              onClick={(e) => {
+                const button = e.currentTarget;
+                const bounds = button.getBoundingClientRect();
+                const parent = bar.current!.getBoundingClientRect();
+                if (bounds.right > parent.right || bounds.left < parent.left)
+                  bar.current!.scrollLeft += bounds.left - parent.left - 12;
+                void choose(f);
+              }}
+            >
+              {tr(f.title)}
+            </button>
+          ))
+        )}
       </div>
       <div
         ref={rail}
@@ -192,12 +288,15 @@ export function Recommendations({
         ) : !items ? (
           <Skeletons count={2} />
         ) : items.length ? (
-          landscape && term.trim() && !items.some(matches) ? (
-            <p>{tr("No matching videos")}</p>
+          !visible.length ? (
+            <p>
+              {tr("No matching videos")}{" "}
+              <button className="more" onClick={reset}>
+                {tr("Reset")}
+              </button>
+            </p>
           ) : (
-            items
-              .filter((v) => !landscape || matches(v))
-              .map((c) => <Card compact key={c.id} video={c} />)
+            visible.map((c) => <Card compact key={c.id} video={c} />)
           )
         ) : (
           <p>{tr("No other videos available.")}</p>
