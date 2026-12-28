@@ -14396,3 +14396,134 @@ test.describe("release 157 playback health", () => {
       },
     );
 });
+
+test.describe("release 158 comment timestamps", () => {
+  async function open(page: Page, extra: string[] = []) {
+    await page.setViewportSize({ width: 320, height: 680 });
+    const { tick } = await fixture(page, "Off");
+    await tick(64);
+    await page.route("**/relay", (route) => {
+      const { url, body } = route.request().postDataJSON();
+      if (!url.includes("/next") || !JSON.parse(body).continuation)
+        return route.fallback();
+      const contents = [
+        "Cold start 0:03",
+        "First 0:34 and 00:34",
+        "Again 1:15",
+        "Wave 1:15",
+        "Third 1:15",
+        "Spoiler 0:34 then 2:30",
+        "Bad 3:20 3:21 https://example.com/0:40 0:99:15",
+        "Near 1:00",
+        ...extra,
+      ].map((text, i) => ({
+        commentRenderer: {
+          commentId: "m" + i,
+          authorText: { simpleText: "@viewer" + i },
+          contentText: { simpleText: text },
+        },
+      }));
+      return route.fulfill({
+        json: {
+          continuationContents: { itemSectionContinuation: { contents } },
+        },
+      });
+    });
+    await page.locator(".excerpt").click();
+    await expect(
+      page.getByText("Cold start", { exact: false }).first(),
+    ).toBeVisible();
+    await page.getByLabel("Find comments").click();
+    await page.getByRole("button", { name: "Timestamps", exact: true }).click();
+    return {
+      cards: page.locator(".stampResult"),
+      media: page.locator(".watch video"),
+      tick,
+    };
+  }
+  test("groups unique mentions and excludes invalid, URL and past-end times", async ({
+    page,
+  }) => {
+    const { cards } = await open(page);
+    await expect(cards.locator("strong")).toHaveText([
+      "0:03",
+      "0:34",
+      "1:00",
+      "1:15",
+      "2:30",
+    ]);
+    const group = page.locator(".commentTimes details").first();
+    await expect(group.locator("summary")).toContainText("· 2");
+    await group.locator("summary").click();
+    await expect(group.locator("p")).toHaveCount(2);
+    expect(
+      await page
+        .locator(".commentTimes")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThan(2);
+  });
+  test("most mentioned recalculates for a text query", async ({ page }) => {
+    const { cards } = await open(page);
+    await page.getByLabel("Order timestamps").selectOption("Most mentioned");
+    await expect(cards.first()).toContainText("1:15");
+    await page.getByLabel("Search loaded comments").fill("viewer1");
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("0:34");
+  });
+  test("chapter boundary belongs to the new chapter", async ({ page }) => {
+    const { cards } = await open(page);
+    await page.getByLabel("Filter by chapter").selectOption("75");
+    await expect(cards.locator("strong")).toHaveText(["1:15", "2:30"]);
+    await expect(cards.first()).toContainText("Waves");
+  });
+  test("nearest order is stable until manually updated", async ({ page }) => {
+    const { cards, tick } = await open(page);
+    await page.getByLabel("Order timestamps").selectOption("Nearest first");
+    await expect(cards.first()).toContainText("1:00");
+    await tick(145);
+    await expect(cards.first()).toContainText("1:00");
+    await page.getByRole("button", { name: /Update position/ }).click();
+    await expect(cards.first()).toContainText("2:30");
+  });
+  test("hide later references excludes mixed comments too", async ({
+    page,
+  }) => {
+    const { cards } = await open(page);
+    await page.getByText("Hide later timestamps").click();
+    await expect(cards.locator("strong")).toHaveText(["0:03", "0:34", "1:00"]);
+    await expect(page.locator(".commentTimes")).not.toContainText("Spoiler");
+    await expect(page.locator(".commentTimes details")).toHaveCount(0);
+  });
+  test("lead-in clamps to zero, return restores the first position without playing", async ({
+    page,
+  }) => {
+    const { cards, media } = await open(page);
+    await media.evaluate((v) => {
+      Object.defineProperty(v, "paused", { get: () => true });
+      (v as HTMLVideoElement).play = async () => {
+        v.dataset.called = "yes";
+      };
+    });
+    await page.getByLabel("Start before timestamp").selectOption("10");
+    await cards.first().click();
+    await expect(media).toHaveJSProperty("currentTime", 0);
+    await cards.nth(3).click();
+    await expect(media).toHaveJSProperty("currentTime", 65);
+    await page.getByRole("button", { name: /Return to position/ }).click();
+    await expect(media).toHaveJSProperty("currentTime", 64);
+    await expect(media).not.toHaveAttribute("data-called", "yes");
+    await expect(page.locator(".returnTime")).toHaveCount(0);
+  });
+  test("large discussions expand progressively", async ({ page }) => {
+    const { cards } = await open(
+      page,
+      Array.from(
+        { length: 35 },
+        (_, i) => "Later 2:" + String(i).padStart(2, "0"),
+      ),
+    );
+    await expect(cards).toHaveCount(30);
+    await page.getByText("More timestamps").click();
+    await expect(cards).toHaveCount(39);
+  });
+});

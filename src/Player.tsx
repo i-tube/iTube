@@ -3294,6 +3294,7 @@ export function Player({
       )}
       {sheet === "Comments" && !mini && (
         <Discussion
+          chapters={sections.chapters}
           board={source?.board}
           id={id}
           user={user}

@@ -1,5 +1,21 @@
 # Using iTube
 
+## Explore comment timestamps (1.58)
+
+Open **Comments → Find comments → Timestamps**. Swipe the control row sideways for more options. Search by author or text to narrow the results.
+
+- Times are grouped by second. Expand **Comments at this time** to read all matching comments. Repeating a time in one comment counts once.
+- Choose **Most mentioned** to see which moments occur in the most matching comments. Ties keep chronological order.
+- Choose **Nearest first** to explore around the position where you opened Timestamps. Tap **Update position** to recenter. Results stay still as playback continues.
+- Pick a chapter when markers are available. A timestamp at the boundary belongs to the new chapter.
+- **Hide later timestamps** removes whole comments that include a later valid timestamp, including those that also mention an earlier moment. It cannot detect spoilers in ordinary text.
+- Choose a 5, 10 or 15 second lead-in to hear context before each moment. **Exact time** is the default.
+- After jumping in the player, tap **Return to position** to go back to your position before the first jump. Seeking leaves a paused video paused. The return point lasts while this timestamp view stays open.
+
+From a feed, tapping a time opens the player. Position controls require an open player. Inline jumps require a known finite duration. Links and times at or beyond a known duration are excluded. Results appear in batches of 30.
+
+Search and grouping run on this device. Counts cover only loaded comments and replies. [YouTube can provide an incomplete thread](https://developers.google.com/youtube/v3/docs/commentThreads), so expand replies before searching to include them. No additional account permission is required.
+
 ## Playback recovery (1.57)
 
 If a video freezes after you pause and play, leave the player open for a few seconds. A native HLS resume now checks for a stuck clock after four seconds. Repeated stall notifications at the same position keep the earliest check. A new pause or seek cancels that check. Existing recovery limits still apply.

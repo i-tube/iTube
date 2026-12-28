@@ -4779,3 +4779,54 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
   flex: 1;
   max-width: 14px;
 }
+
+.commentTimes .timeTools {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  gap: 6px;
+  padding-bottom: 8px;
+}
+.commentTimes .timeTools :is(button, select),
+.commentTimes .returnTime {
+  max-width: 78%;
+  flex: none;
+  white-space: nowrap;
+  min-height: 44px;
+  font: inherit;
+  font-size: 14px;
+  border: none;
+  border-radius: 12px;
+  padding-inline: 10px;
+  background: var(--soft);
+  color: var(--fg);
+}
+.commentTimes .timeTools select {
+  font-size: 16px;
+  appearance: auto;
+}
+.commentTimes .timeTools [aria-pressed="true"],
+.commentTimes .returnTime {
+  color: var(--bg);
+  background: var(--fg);
+}
+.commentTimes .returnTime {
+  position: sticky;
+  top: 4px;
+  z-index: 1;
+  max-width: 100%;
+  width: 100%;
+}
+.commentTimes > div {
+  overflow-wrap: anywhere;
+}
+.commentTimes summary {
+  padding: 12px 0;
+  color: light-dark(#065fd4, #65bfff);
+  font-size: 14px;
+}
+.commentTimes details p {
+  padding-left: 12px;
+  border-left: 2px solid var(--hair);
+}
