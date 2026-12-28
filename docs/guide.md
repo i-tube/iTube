@@ -1,5 +1,19 @@
 # Using iTube
 
+## Playback recovery (1.57)
+
+If a video freezes after you pause and play, leave the player open for a few seconds. A native HLS resume now checks for a stuck clock after four seconds. Repeated stall notifications at the same position keep the earliest check. A new pause or seek cancels that check. Existing recovery limits still apply.
+
+For regular recorded videos using native HLS, iTube can step across a tiny gap after 900 ms of waiting at a buffered edge. The next buffered range must start within 300 ms and contain at least one second of media. Playback moves 20 ms into that range. This can skip a fraction of a second. Larger gaps use the normal recovery path. A delayed progress event can also dismiss the spinner even if the browser never sends another playing event.
+
+Open **Playback settings → Playback diagnostics → Playback timeline** before closing the player.
+
+- The bars show up to 30 recent buffer samples, oldest first. Height tops out at 30 seconds. Samples are event-based and include periodic updates during foreground playback.
+- The list shows up to 24 events, newest first. Times are seconds since opening the player. A stall marks a browser notification and can occur during healthy playback. **Clock stopped** means a recovery check found no progress.
+- Tap **Copy playback report** to copy the version, events, elapsed seconds, buffer readings and numeric media readiness. If [WebKit declines clipboard access](https://webkit.org/blog/10855/async-clipboard-api/), select and copy the text instead. This timeline stays in memory and is never uploaded. Sharing it manually is optional.
+
+[WebKit may suspend background work](https://webkit.org/blog/8970/how-web-content-can-affect-power-usage/). Timing is approximate and these foreground checks do not guarantee uninterrupted lock-screen playback. Buffer readings use [the media element’s ranges](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/buffered), which can change during playback.
+
 ## Watch suggestions (1.56)
 
 Below a video or in landscape **More videos**, tap the sliders beside **All**. Swipe the row sideways to reach all controls. Tap the sliders again to see categories while keeping the filters. The count shows how many videos match.
