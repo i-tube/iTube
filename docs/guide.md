@@ -1,5 +1,17 @@
 # Using iTube
 
+## Plan a break (1.61)
+
+On **Home** or **Subscriptions**, swipe along the filter row and tap **Plan a break**. The planner works with the loaded videos in the current selection. Open it again after loading more. Shorts, live or scheduled items and videos without a usable duration are excluded.
+
+- Choose 10, 20, 30 or 60 minutes or type 1–180 in the last field. The plan maximizes viewing time within that limit. It counts full lengths at 1×. Resume points, playback speed, skipped segments and buffering can change the finish time. This is not a sleep timer.
+- Search titles and channels together. Turn off **Unwatched only** to include videos with progress. **One per channel** limits repeats.
+- Use **Must include** to build around one video. If your filters or budget exclude it, clear that choice or adjust the limits.
+- Tap × to skip a pick and refill the gap. **Undo last skip** restores eligibility. The up arrow moves a pick to the front.
+- **Play this plan** starts the first video and queues the rest. If a queue already exists, you can decline replacement and keep editing. Closing the sheet discards the draft.
+
+The planner runs locally. It uses no extra YouTube API calls and saves no planning history.
+
 ## Feed views and upload age (1.60)
 
 The outlined play symbol marks the view count. Feed cards shorten upload ages, for example “vor 13 Std.” or “13h ago”. On narrow screens the age can move to a separate line. Screen readers retain the full view label.
