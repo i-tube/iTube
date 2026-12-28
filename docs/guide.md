@@ -1,5 +1,16 @@
 # Using iTube
 
+## Search preferences (1.64)
+
+Open **Search → Search preferences** before typing.
+
+- **Pause local search history** keeps new queries, thumbnails and discoveries out of this profile’s recent searches. Paused searches are excluded from iTube’s saved navigation and results on relaunch. You can still go Back in the current window.
+- **While typing** defaults to local and YouTube suggestions. Choose **On this device only** to match recent terms, pinned searches and discovered titles locally, or **Off** to hide both sources. Matches ignore accents and word order. Escape clears a draft.
+- **Manage recent searches** lets you delete several terms together. Removing a term clears related previews and results. Old discoveries without a known source are cleared on deletion. Explicitly saved searches remain available.
+- Paste a YouTube link with or without the protocol. Supported links such as `youtu.be/abcdefghijk?t=42` use the link preview. Messages containing links go to review.
+
+Submitting a text search still sends it to YouTube. These preferences do not change YouTube account history, saved searches, watch history or browser history. The [Home Screen app has separate local storage](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/) from Safari. Set your preferences in the installation you use.
+
 ## Find different recommendations (1.63)
 
 After Home changes, swipe along the filter row to **New to feed**. This shows regular videos absent from up to three earlier feeds during this Home visit. An older upload can be new to the feed. A video that disappears for one refresh and comes back is still a repeat. Refresh again to keep looking or tap **All** to return. YouTube can return only repeats.

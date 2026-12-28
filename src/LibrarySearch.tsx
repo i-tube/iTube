@@ -416,6 +416,8 @@ export function SearchPins({
           <button
             onClick={() => {
               store("foundVideos", []);
+              store("discoverySources", {});
+              window.dispatchEvent(new Event("itube-search-change"));
               set([...pins]);
             }}
           >
