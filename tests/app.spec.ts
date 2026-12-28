@@ -15014,3 +15014,148 @@ test("release 161 · optimal fit, creator limits and incomplete metadata", () =>
   expect(fillTime(rows, 600, true).map((r) => r.v.id)).toEqual(["0", "3"]);
   expect(fillTime(rows, 59, false)).toEqual([]);
 });
+
+test.describe("release 162 · playback resilience", () => {
+  for (const mode of [
+    "late",
+    "paused",
+    "seek",
+    "hidden",
+    "invalid",
+    "throws",
+    "too late",
+    "moved",
+  ]) {
+    test("second HLS check · " + mode, async ({ page }) => {
+      await page.clock.install();
+      const { tick } = await fixture(page, "Off");
+      await tick(28);
+      const calls = lookups(page);
+      const el = page.locator("video");
+      await el.evaluate((v) => v.dispatchEvent(new Event("waiting")));
+      await page.clock.fastForward(950);
+      const ranges = async () =>
+        el.evaluate((v, mode) => {
+          Object.defineProperty(v, "buffered", {
+            configurable: true,
+            get: () => {
+              if (mode === "throws") throw new DOMException("detached");
+              return {
+                length: 2,
+                start: (i: number) => (i ? 28.2 : 1),
+                end: (i: number) =>
+                  i ? (mode === "invalid" ? Infinity : 42) : 28,
+              };
+            },
+          });
+          if (mode === "paused") v.dispatchEvent(new Event("pause"));
+          if (mode === "seek") v.dispatchEvent(new Event("seeking"));
+          if (mode === "hidden") window.dispatchEvent(new Event("pagehide"));
+        }, mode);
+      if (mode !== "too late") await ranges();
+      if (mode === "moved") await tick(28.6);
+      await page.clock.fastForward(1200);
+      if (mode === "too late") {
+        await ranges();
+        await page.clock.fastForward(1100);
+      }
+      await expect(el).toHaveJSProperty(
+        "currentTime",
+        mode === "late" ? 28.22 : mode === "moved" ? 28.6 : 28,
+      );
+      expect(calls).toHaveLength(0);
+    });
+  }
+  test("optional quality failure does not interrupt start or close", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() =>
+      Object.defineProperty(
+        HTMLVideoElement.prototype,
+        "getVideoPlaybackQuality",
+        {
+          configurable: true,
+          value() {
+            throw new Error("no frame metrics");
+          },
+        },
+      ),
+    );
+    const { tick } = await fixture(page, "Off");
+    await tick(43);
+    await page.getByLabel("Playback settings").dispatchEvent("click");
+    await page.getByText("Playback timeline").click();
+    await expect(page.locator(".healthLog")).toContainText("No frame data");
+    await page.keyboard.press("Escape");
+    await page.getByLabel("Minimize").click();
+    await page.getByLabel("Close player").click();
+    expect(errors).toEqual([]);
+  });
+  test("coalesced counters, frozen copy, issue filter and live update", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await fixture(page, "Off");
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text: string) =>
+            Reflect.set(window, "data162", text),
+        },
+      });
+      const v = document.querySelector("video")!;
+      let frames = 0;
+      Object.defineProperty(v, "getVideoPlaybackQuality", {
+        value: () => ({
+          totalVideoFrames: (frames += 100),
+          droppedVideoFrames: frames / 50,
+        }),
+      });
+      for (const name of ["waiting", "playing"])
+        v.dispatchEvent(new Event(name));
+    });
+    await page.getByLabel("Playback settings").dispatchEvent("click");
+    await page.getByText("Playback timeline").click();
+    const d = page.locator(".healthLog");
+    await expect(d).toContainText("(2.0%)");
+    await expect(d.locator("i[data-drops=true]").first()).toBeVisible();
+    await d.getByText("Freeze readings").click();
+    await d.getByText("Issues only").click();
+    await expect(d.locator("li").filter({ hasText: "Waiting" })).toHaveCount(1);
+    await expect(d.locator("li").filter({ hasText: "Playing" })).toHaveCount(0);
+    await page
+      .locator("video")
+      .evaluate((v) => v.dispatchEvent(new Event("stalled")));
+    await d.getByText("Copy playback report").click();
+    const report = JSON.parse(
+      await page.evaluate(() => Reflect.get(window, "data162")),
+    );
+    expect(report.events.some((e: any) => e.name === "Playing")).toBe(true);
+    expect(report.events.some((e: any) => e.name === "Stalled")).toBe(false);
+    expect(report.samples.at(-1).quality.frames).toBeGreaterThanOrEqual(200);
+    expect(JSON.stringify(report)).not.toMatch(
+      /https|googlevideo|Ocean|token|profile/,
+    );
+    await d.getByText("Resume updates").click();
+    await expect(d.locator("li").filter({ hasText: "Stalled" })).toHaveCount(1);
+  });
+});
+
+test("release 162 · invalid playback counters and reset", async ({ page }) => {
+  await fixture(page, "Off");
+  await page.evaluate(() => {
+    const v = document.querySelector("video")!;
+    let q = { totalVideoFrames: 50, droppedVideoFrames: 100 };
+    Object.defineProperty(v, "getVideoPlaybackQuality", { value: () => q });
+    v.dispatchEvent(new Event("waiting"));
+    q = { totalVideoFrames: 400, droppedVideoFrames: 4 };
+    v.dispatchEvent(new Event("playing"));
+    q = { totalVideoFrames: 100, droppedVideoFrames: 1 };
+    v.dispatchEvent(new Event("waiting"));
+  });
+  await page.getByLabel("Playback settings").dispatchEvent("click");
+  await page.getByText("Playback timeline").click();
+  await expect(page.locator(".healthLog")).toContainText("5 / 500 (1.0%)");
+});

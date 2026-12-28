@@ -4881,3 +4881,22 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
   flex-shrink: 0;
   max-width: 100%;
 }
+
+.healthTools {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.healthTools button {
+  background: var(--bg);
+  border-radius: 14px;
+  padding: 6px 12px;
+  flex: 1;
+}
+.healthTools button[aria-pressed=true] {
+  background: #fafafa;
+  color: #141414;
+}
+.healthBars i[data-drops=true] {
+  background: #ff923e;
+}
