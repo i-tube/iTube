@@ -730,6 +730,13 @@ test("migrates the tab grant, restores after a cold open and clears on logout", 
     }));
     return r.fulfill({ json: { contents } });
   });
+  // Keep speculative playback out of the account and avatar request assertions.
+  await context.addInitScript(() =>
+    localStorage.setItem(
+      "itube:profile:00000000-0000-4000-8000-000000000001:previews",
+      "false",
+    ),
+  );
   await page.addInitScript(() =>
     sessionStorage.setItem(
       "itube-session",
