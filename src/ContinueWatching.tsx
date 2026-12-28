@@ -1,3 +1,5 @@
+import { ResumePoints } from "./ResumePoints";
+import { isGuest } from "./guest";
 import { useContext, useRef, useState } from "react";
 import { tr } from "./locale";
 import { Context, Sheet, progress, Thumbnail } from "./library";
@@ -77,7 +79,7 @@ export function ContinueWatching({
 }
 
 function ResumeList({ rows, close }: { rows: Entry[]; close: () => void }) {
-  const { play, batch } = useContext(Context);
+  const { play, batch, user } = useContext(Context);
   const [query, search] = useState("");
   const [minutes, budget] = useState(0);
   const [order, sort] = useState("recent");
@@ -178,6 +180,18 @@ function ResumeList({ rows, close }: { rows: Entry[]; close: () => void }) {
                   {time > 0 ? " · " + clock(time) : ""}
                 </small>
               </div>
+              {rate > 0 && (
+                <ResumePoints
+                  id={v.id}
+                  length={time + row.seconds * rate}
+                  percent={isGuest(user) ? 0 : v.progress}
+                  jump={(t) => start(v, t)}
+                  queue={(t) => {
+                    batch("queue", [{ ...v, queueStart: t }]);
+                    close();
+                  }}
+                />
+              )}
             </article>
           );
         })}

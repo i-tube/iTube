@@ -1252,7 +1252,7 @@ function Feed({
         </section>
       )}
       {!explore && ["Home", "Subscriptions"].includes(tab) && (
-        <div className="chips">
+        <div className="chips" data-staged-home={pendingHome ? "" : undefined}>
           {tab === "Home" && route.selection && (
             <button aria-pressed onClick={() => open("Home")}>
               {route.selection} ×

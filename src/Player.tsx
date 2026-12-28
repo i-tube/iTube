@@ -1,3 +1,4 @@
+import { ResumePoints, recordPosition } from "./ResumePoints";
 import { SleepTimer } from "./SleepTimer";
 import { tr } from "./locale";
 import { localStats } from "./locale";
@@ -693,9 +694,17 @@ export function Player({
         engine,
       });
     }
-    function savePosition(force = false) {
+    let settled = 0;
+    let seekingFrom: number | undefined;
+    function savePosition(force = false, seekOnly = false) {
       if (
         !started ||
+        video.seeking ||
+        video.error ||
+        failed ||
+        video.duration <= 0 ||
+        !Number.isFinite(video.currentTime) ||
+        video.currentTime < 0 ||
         activeStream?.live ||
         item.live ||
         !Number.isFinite(video.duration) ||
@@ -705,7 +714,9 @@ export function Player({
       const t = video.currentTime;
       if (force || Date.now() - lastSave > 4000) {
         if (listening && item.podcast) saveListen(id, t, video.duration);
-        else store("pos:" + id, { time: t, length: video.duration });
+        else if (item.short)
+          store("pos:" + id, { time: t, length: video.duration });
+        else recordPosition(id, t, video.duration, seekingFrom);
         if (!item.short && !(listening && item.podcast) && video.duration > 0) {
           const previous = localList("resume");
           const keep =
@@ -720,6 +731,7 @@ export function Player({
         lastSave = Date.now();
       }
       if (
+        seekOnly ||
         guest ||
         sending ||
         watched < 10 ||
@@ -741,6 +753,11 @@ export function Player({
     }
     // A suspended media element may lose both its source and currentTime.
     function position() {
+      if (
+        (video.seeking || seekingFrom !== undefined || failed) &&
+        checkpoint.current
+      )
+        return checkpoint.current;
       return (
         video.currentTime ||
         checkpoint.current ||
@@ -1114,6 +1131,19 @@ export function Player({
     });
     on("seeked", () => {
       if (
+        !suspended &&
+        !failed &&
+        !video.error &&
+        !video.seeking &&
+        video.readyState >= 2
+      ) {
+        if (!item.short && !(listening && item.podcast))
+          savePosition(true, true);
+        settled = video.currentTime;
+        last = settled;
+      }
+      seekingFrom = undefined;
+      if (
         !failed &&
         !video.error &&
         !suspended &&
@@ -1139,6 +1169,7 @@ export function Player({
       }
     });
     on("seeking", () => {
+      if (started && settled >= 10) seekingFrom ??= settled;
       // A native loop can enter waiting before seeked without a new playing event.
       if (
         item.short &&
@@ -1277,13 +1308,22 @@ export function Player({
     on("timeupdate", () => {
       trace?.progress();
       if (
+        started &&
+        !failed &&
+        !video.error &&
+        !video.seeking &&
+        seekingFrom === undefined
+      )
+        settled = video.currentTime;
+      if (
+        !video.seeking &&
         !failed &&
         !video.error &&
         video.currentTime > 0 &&
         Number.isFinite(video.currentTime)
       )
         checkpoint.current = video.currentTime;
-      if ((suspended || resuming) && video.currentTime > 0)
+      if (!video.seeking && (suspended || resuming) && video.currentTime > 0)
         savedTime = video.currentTime;
       if (listening && started && !video.seeking && video.currentTime > 0)
         audioStart.current = undefined;
@@ -1405,7 +1445,7 @@ export function Player({
       clearTimeout(foregroundCheck);
       wasPaused =
         video.paused && (started || !!resume?.paused || !!retryState?.paused);
-      savedTime = video.currentTime || last || restoreTime || resume?.time || 0;
+      savedTime = position();
       if (earlyDeadline) continuePlayback(earlyDeadline);
       // A hide followed immediately by pause should checkpoint only once.
       // Let the pause event issue play() before synchronous storage work.
@@ -2245,7 +2285,10 @@ export function Player({
     mediaRefreshes.current = 0;
     retryAllowed.current = true;
     retryAt.current = {
-      time: el.currentTime || checkpoint.current,
+      time:
+        ((error || el.seeking) && checkpoint.current) ||
+        el.currentTime ||
+        checkpoint.current,
       paused: false,
     };
     again((n) => n + 1);
@@ -3578,6 +3621,21 @@ export function Player({
                   <button onClick={() => show("Save moment")}>
                     {tr("Save moment")}
                   </button>
+                  {!item.short && !(listening && item.podcast) && (
+                    <ResumePoints
+                      id={id}
+                      length={media.current?.duration || 0}
+                      percent={guest ? 0 : item.progress}
+                      chapters={sections.chapters}
+                      jump={(t) => {
+                        if (!media.current) return;
+                        tools.stopLoop();
+                        resolvePosition(undefined);
+                        media.current.currentTime = t;
+                        show("");
+                      }}
+                    />
+                  )}
                   {!item.short && tools.controls}
                 </>
               )}

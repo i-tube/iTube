@@ -12340,6 +12340,38 @@ test.describe("release 144 · continue watching", () => {
     await shelf.getByLabel("Browse unfinished videos").click();
     return page.getByRole("dialog", { name: "Continue watching" });
   }
+  for (const queue of [true, false])
+    test(
+      "release 155 · compare and " +
+        (queue ? "queue" : "play") +
+        " the history estimate",
+      async ({ page }) => {
+        const d = await show(page);
+        const item = d.locator(".resumeItem").first();
+        await item.getByText("Resume options").click();
+        await expect(item.locator(".resumePoints")).toContainText(
+          "This device · 1:20",
+        );
+        await item.getByLabel("Rewind before starting").selectOption("10");
+        await expect(item.locator(".resumePoints")).toContainText(
+          "History estimate · 1:00",
+        );
+        if (queue) {
+          await item.getByLabel("Queue at 0:50").click();
+          await page.getByRole("button", { name: "Home", exact: true }).click();
+          await page.getByLabel("Queue", { exact: true }).click();
+          await expect(page.locator(".queueItem")).toContainText(
+            "Fixed start · 0:50",
+          );
+        } else {
+          await item.getByText("History estimate · 1:00").click();
+          const v = page.locator(".watch video");
+          await expect(v).toHaveAttribute("data-stream", /googlevideo/);
+          await v.dispatchEvent("loadedmetadata");
+          await expect(v).toHaveJSProperty("currentTime", 50);
+        }
+      },
+    );
   test("find loaded entries beyond the shelf and exclude both restart boundaries", async ({
     page,
   }) => {
@@ -13471,7 +13503,8 @@ test.describe("release 152 · recover Home recommendations", () => {
     );
     await page.evaluate(() => scrollTo(0, 200));
     await page.clock.fastForward(16 * 60000);
-    await expect.poll(() => calls.length).toBe(2);
+    await expect(page.locator("[data-staged-home]")).toHaveCount(1);
+    expect(calls).toHaveLength(2);
     await expect(titles.first()).toHaveText("A");
     await page.evaluate(() => scrollTo(0, 0));
     await refresh();
@@ -13960,5 +13993,142 @@ test.describe("release 154 · saved sequences", () => {
     expect(
       await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!), key),
     ).toEqual([saved]);
+  });
+});
+
+test.describe("release 155 · playback recovery", () => {
+  test.use({ viewport: { width: 320, height: 680 }, hasTouch: true });
+  const key =
+    "itube:profile:00000000-0000-4000-8000-000000000001:pos:abcdefghijk";
+  async function setup(page: Page) {
+    const { tick } = await fixture(page, "Off");
+    const video = page.locator(".watch video");
+    await video.evaluate((v: HTMLVideoElement) => {
+      Object.defineProperties(v, {
+        readyState: { get: () => 4 },
+        seeking: { get: () => v.dataset.seeking === "true" },
+        paused: { get: () => true },
+      });
+      v.dispatchEvent(new Event("playing"));
+    });
+    await tick(45);
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    const saved = () =>
+      page.evaluate((k) => JSON.parse(localStorage.getItem(k)!), key);
+    const seek = (time: number, done = true) =>
+      video.evaluate(
+        (v: HTMLVideoElement, { time, done }) => {
+          v.dataset.seeking = "true";
+          v.currentTime = time;
+          v.dispatchEvent(new Event("seeking"));
+          v.dispatchEvent(new Event("timeupdate"));
+          if (done) {
+            v.dataset.seeking = "false";
+            v.dispatchEvent(new Event("seeked"));
+          }
+        },
+        { time, done },
+      );
+    const options = async () => {
+      await page.getByLabel("Playback settings").tap();
+      const section = page.getByRole("dialog").locator(".resumePoints");
+      await section.locator("summary").tap();
+      return section;
+    };
+    return { video, saved, seek, options };
+  }
+  test("paused seek saves immediately and recovers with a lead-in", async ({
+    page,
+  }) => {
+    const { seek, saved, options, video } = await setup(page);
+    await seek(132);
+    expect(await saved()).toMatchObject({ time: 132, earlier: [{ time: 45 }] });
+    const d = await options();
+    await expect(d).toContainText("Waves");
+    await d.getByLabel("Rewind before starting").selectOption("10");
+    await d.getByText("Earlier position · 0:45").tap();
+    await expect(video).toHaveJSProperty("currentTime", 35);
+    await expect(video).toHaveJSProperty("paused", true);
+  });
+  test("an unfinished seek cannot overwrite a good position on forced save", async ({
+    page,
+  }) => {
+    const { seek, saved } = await setup(page);
+    expect((await saved()).time).toBe(45);
+    await seek(177, false);
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    expect((await saved()).time).toBe(45);
+  });
+  test("Retry ignores the unconfirmed target of an interrupted seek", async ({
+    page,
+  }) => {
+    const { seek, video } = await setup(page);
+    await seek(177, false);
+    await video.dispatchEvent("error");
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.locator(".failure")).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        await video.dispatchEvent("loadedmetadata");
+        return video.getAttribute("data-time");
+      })
+      .toBe("45");
+  });
+  test("mismatched durations do not mix earlier points between edits", async ({
+    page,
+  }) => {
+    const { seek, saved } = await setup(page);
+    await page.evaluate(
+      (k) =>
+        localStorage.setItem(
+          k,
+          JSON.stringify({
+            time: 100,
+            length: 890,
+            earlier: [{ time: 19, when: 5 }],
+          }),
+        ),
+      key,
+    );
+    await seek(140);
+    expect(
+      (await saved()).earlier.map((p: { time: number }) => p.time),
+    ).toEqual([45]);
+  });
+  test("small moves do not fill the trail and repeated jumps stay bounded", async ({
+    page,
+  }) => {
+    const { seek, saved } = await setup(page);
+    await seek(55);
+    expect((await saved()).earlier).toBeUndefined();
+    for (const n of [95, 155, 25, 120, 178, 55, 95]) await seek(n);
+    expect(
+      (await saved()).earlier.map((p: { time: number }) => p.time),
+    ).toEqual([55, 178, 120, 25, 155]);
+  });
+  test("clearing and undo preserve the latest time and profile isolation", async ({
+    page,
+  }) => {
+    const { seek, saved, options } = await setup(page);
+    await seek(120);
+    const before = await saved();
+    await page.evaluate(
+      (k) => localStorage.setItem(k, "untouched"),
+      "itube:profile:guest:pos:abcdefghijk",
+    );
+    const d = await options();
+    await d.getByText("Clear earlier positions").tap();
+    expect(await saved()).toEqual({
+      time: 120,
+      length: 200,
+      updated: before.updated,
+    });
+    await d.getByText("Undo clear").tap();
+    expect(await saved()).toEqual(before);
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem("itube:profile:guest:pos:abcdefghijk"),
+      ),
+    ).toBe("untouched");
   });
 });
