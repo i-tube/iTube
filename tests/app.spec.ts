@@ -14531,6 +14531,7 @@ test.describe("release 158 comment timestamps", () => {
 });
 
 test.describe("release 159 preview preferences", () => {
+  test.use({ hasTouch: true });
   async function setup(page: Page, opts: Record<string, unknown>) {
     await page.addInitScript(
       (o) =>
