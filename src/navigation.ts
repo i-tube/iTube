@@ -1,3 +1,4 @@
+import { retainedTerms } from "./searchPrivacy";
 import { feedY } from "./feedScroll";
 import { profilePrefix } from "./profileStorage";
 import { snapshot, saveSnapshot, type Visit, type Route } from "./session";
@@ -31,7 +32,11 @@ export const restored = new WeakSet<Page>();
 let trail: Route[] = [];
 let timer = 0;
 export function begin() {
-  const visits = snapshot("visits");
+  const keep = retainedTerms();
+  const visits = snapshot("visits").filter(
+    ({ route }) => route.tab !== "Search" || !route.arg || keep.has(route.arg),
+  );
+  const searchable = new Set(visits.map((v) => keyFor(v.route)));
   for (const { route, y, filter } of visits) {
     if (route.tab === "Home") delete route.selection;
     scrolls.set(keyFor(route), y);
@@ -46,6 +51,7 @@ export function begin() {
     fetchedAt,
     channelInfo,
   } of snapshot("feeds")) {
+    if (isSearchKey(key) && !searchable.has(key)) continue;
     const page = { items, token: "", layout, breaks, fetchedAt, channelInfo };
     if (more) restored.add(page);
     cache.set(key, page);
@@ -73,13 +79,22 @@ export function attachHistory() {
     });
   }
 }
+export function isSearchKey(key: string) {
+  return key.startsWith("Search/") || key.startsWith('["Search",');
+}
+function retainedTrail() {
+  const keep = retainedTerms();
+  return trail.filter((r) => r.tab !== "Search" || !r.arg || keep.has(r.arg));
+}
 export function saveVisits() {
   clearTimeout(timer);
-  const visits: Visit[] = trail.slice(-8).map((route) => ({
-    route,
-    y: scrolls.get(keyFor(route)) || 0,
-    filter: filters.get(keyFor(route)) || "All",
-  }));
+  const visits: Visit[] = retainedTrail()
+    .slice(-8)
+    .map((route) => ({
+      route,
+      y: scrolls.get(keyFor(route)) || 0,
+      filter: filters.get(keyFor(route)) || "All",
+    }));
   return saveSnapshot("visits", visits);
 }
 export function rememberScroll(key: string) {
@@ -91,7 +106,7 @@ export function saveFeeds() {
   const keys = [
     ...new Set([
       "Home/",
-      ...trail.map(keyFor).reverse(),
+      ...retainedTrail().map(keyFor).reverse(),
       ...Array.from(cache.keys())
         .reverse()
         .filter((k) => k.startsWith("Channel/") || k === "Subscriptions/"),

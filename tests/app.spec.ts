@@ -15271,3 +15271,192 @@ test("release 162 · invalid playback counters and reset", async ({ page }) => {
   await page.getByText("Playback timeline").click();
   await expect(page.locator(".healthLog")).toContainText("5 / 500 (1.0%)");
 });
+
+test.describe("release 164 · search preferences", () => {
+  test("individual deletion drops cached thumbnails and discoveries from suggestions", async ({
+    page,
+  }) => {
+    const { field, controls } = await setup(page);
+    await controls.locator("select").selectOption("local");
+    await page.getByLabel("Remove search Café Oslo").click();
+    await field.fill("bean");
+    await expect(page.locator(".suggestions")).toHaveCount(0);
+    await field.fill("oslo");
+    await expect(page.locator(".suggestions strong")).toHaveText([
+      "oslo cafe guide",
+    ]);
+    await expect(page.locator(".suggestions img")).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        (p) => localStorage.getItem(p + "searchPreviews"),
+        prefix,
+      ),
+    ).toBe("[]");
+  });
+  const prefix = "itube:profile:00000000-0000-4000-8000-000000000001:";
+  async function setup(page: Page) {
+    await fixture(page, "Off", false, "", false);
+    await page.evaluate((p) => {
+      localStorage.setItem(
+        p + "search",
+        JSON.stringify(["Café Oslo", "oslo cafe guide", "Berlin"]),
+      );
+      localStorage.setItem(
+        p + "searchPreviews",
+        JSON.stringify([["Café Oslo", "abcdefghijk"]]),
+      );
+      localStorage.setItem(
+        p + "foundVideos",
+        JSON.stringify([
+          { id: "abcdefghijk", title: "Bean roasting" },
+          { id: "12345678901", title: "Berlin walks" },
+        ]),
+      );
+      localStorage.setItem(
+        p + "discoverySources",
+        JSON.stringify({ abcdefghijk: "Café Oslo", "12345678901": "Berlin" }),
+      );
+    }, prefix);
+    const calls: string[] = [];
+    await page.route("**/relay", (r) => {
+      const { url } = r.request().postDataJSON();
+      if (url.includes("suggestqueries")) {
+        calls.push(url);
+        return r.fulfill({
+          body: 'window.google.ac.h(["oslo",[["oslo holiday"]]])',
+        });
+      }
+      if (url.includes("/search"))
+        return r.fulfill({
+          json: {
+            contents: [
+              {
+                videoRenderer: {
+                  title: { simpleText: "New result title" },
+                  videoId: "xyzxyzxyzxy",
+                },
+              },
+            ],
+          },
+        });
+      return r.fallback();
+    });
+    await page.getByLabel("Search", { exact: true }).click();
+    await page.locator(".searchControl > summary").click();
+    return {
+      calls,
+      field: page.locator('input[name="q"]'),
+      controls: page.locator(".searchControl"),
+    };
+  }
+  test("local matching, keyboard cancel and suggestions off", async ({
+    page,
+  }) => {
+    const { calls, field, controls } = await setup(page);
+    await controls.locator("select").selectOption("local");
+    await field.fill("oslo caf");
+    await expect(page.locator(".suggestions strong")).toHaveText([
+      "oslo cafe guide",
+      "Café Oslo",
+    ]);
+    await field.press("ArrowDown");
+    await field.press("Escape");
+    await expect(field).toHaveValue("");
+    await controls.locator("select").selectOption("off");
+    await field.fill("oslo");
+    await page.waitForTimeout(320);
+    await expect(page.locator(".suggestions")).toHaveCount(0);
+    expect(calls).toHaveLength(0);
+  });
+  test("paused searches submit without saving results or restoring the search", async ({
+    page,
+  }) => {
+    const { field, controls } = await setup(page);
+    await controls.getByRole("checkbox").check();
+    await field.fill("temporary query");
+    await field.press("Enter");
+    await expect(
+      page.getByText("New result title", { exact: true }).first(),
+    ).toBeVisible();
+    const saved = await page.evaluate(
+      (p) =>
+        ["search", "foundVideos", "searchPreviews", "discoverySources"]
+          .map((k) => localStorage.getItem(p + k))
+          .join(" "),
+      prefix,
+    );
+    expect(saved).not.toMatch(/temporary query|xyzxyzxyzxy|New result title/);
+    expect(saved).toContain("Berlin");
+    await page.evaluate(() => sessionStorage.setItem("test-relaunch", "yes"));
+    await expect
+      .poll(() =>
+        page.evaluate(() => !!localStorage.getItem("itube:snapshot:visits")),
+      )
+      .toBe(true);
+    await page.waitForTimeout(300);
+    await page.reload();
+    await expect(page.locator('input[name="q"]')).toHaveValue("");
+    await expect(page.getByText(/History paused/)).toBeVisible();
+  });
+  test("batch deletion removes related results and preserves others", async ({
+    page,
+  }) => {
+    const { field, controls } = await setup(page);
+    await controls.getByText("Manage recent searches").click();
+    await controls.getByLabel("Café Oslo", { exact: true }).check();
+    await controls.getByLabel("oslo cafe guide", { exact: true }).check();
+    await controls.getByText("Delete selected searches · 2").click();
+    expect(
+      await page.evaluate(
+        (p) => JSON.parse(localStorage.getItem(p + "search")!),
+        prefix,
+      ),
+    ).toEqual(["Berlin"]);
+    expect(
+      await page.evaluate(
+        (p) => localStorage.getItem(p + "foundVideos"),
+        prefix,
+      ),
+    ).not.toContain("Bean roasting");
+    await controls.locator("select").selectOption("local");
+    await field.fill("ber");
+    await expect(page.locator(".suggestions strong")).toHaveText([
+      "Berlin",
+      "Berlin walks",
+    ]);
+  });
+  test("bare links never reach suggestion or history paths", async ({
+    page,
+  }) => {
+    const { field, calls } = await setup(page);
+    await field.fill("youtu.be/abcdefghijk?t=42");
+    await expect(page.getByText("Open video in iTube")).toBeVisible();
+    await field.fill("See this youtube.com/watch?v=abcdefghijk");
+    await expect(page.getByText("Review links")).toBeVisible();
+    await page.waitForTimeout(350);
+    expect(calls).toHaveLength(0);
+  });
+  test("German compact controls and isolated preferences", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.addInitScript(() =>
+      localStorage.setItem("itube:language", "de"),
+    );
+    await fixture(page, "Off", false, "", false);
+    await page
+      .locator("header button")
+      .filter({ has: page.locator(".lucide-search") })
+      .first()
+      .click();
+    await page.getByText("Suchoptionen", { exact: true }).click();
+    const d = page.locator(".searchControl");
+    await d.locator("select").selectOption("local");
+    expect(await d.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem("itube:profile:guest:searchPrefs"),
+      ),
+    ).toBeNull();
+  });
+});

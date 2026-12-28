@@ -1,3 +1,5 @@
+import { SearchControls } from "./SearchControls";
+import { searchPrefs, retainedTerms } from "./searchPrivacy";
 import { BreakPlanner } from "./BreakPlanner";
 import { previewOptions, PreviewOptions } from "./PreviewOptions";
 import { episodeSeries as series } from "./Subscriptions";
@@ -63,6 +65,7 @@ import { usePreviewTarget } from "./FeedPlayback";
 import {
   begin,
   attachHistory,
+  isSearchKey,
   cache,
   filters,
   keyFor,
@@ -621,16 +624,34 @@ function Feed({
           ];
       }
       if (!prev) renew((n) => n + 1);
-      if (!prev && tab === "Search" && next.items[0]) {
+      if (
+        !prev &&
+        tab === "Search" &&
+        next.items[0] &&
+        retainedTerms().has(arg)
+      ) {
         const found = next.items.slice(0, 3);
+        const sources = read<Record<string, string>>("discoverySources", {});
+        const retained = retainedTerms();
+        const results = [
+          ...found,
+          ...read<Video[]>("foundVideos", []).filter(
+            (v) => !found.some((x) => x.id === v.id),
+          ),
+        ]
+          .filter(
+            (v) =>
+              found.includes(v) ||
+              !sources[v.id] ||
+              retained.has(sources[v.id]),
+          )
+          .slice(0, 15);
+        store("foundVideos", results);
         store(
-          "foundVideos",
-          [
-            ...found,
-            ...read<Video[]>("foundVideos", []).filter(
-              (v) => !found.some((x) => x.id === v.id),
-            ),
-          ].slice(0, 15),
+          "discoverySources",
+          Object.fromEntries(
+            results.map((v) => [v.id, found.includes(v) ? arg : sources[v.id]]),
+          ),
         );
         const prior = read<[string, string][]>("searchPreviews", []);
         store(
@@ -638,7 +659,9 @@ function Feed({
           [
             [arg, next.items[0].id],
             ...prior.filter(
-              ([q]) => q.toLocaleLowerCase() !== arg.toLocaleLowerCase(),
+              ([q]) =>
+                retained.has(q) &&
+                q.toLocaleLowerCase() !== arg.toLocaleLowerCase(),
             ),
           ].slice(0, 12),
         );
@@ -798,8 +821,31 @@ function Feed({
   ]);
   if (searching) {
     const previews = read<[string, string][]>("searchPreviews", []);
+    function forget(remove: string[]) {
+      const keep = terms.filter((t) => !remove.includes(t));
+      recent(keep);
+      store("search", keep);
+      store(
+        "searchPreviews",
+        previews.filter(([q]) => keep.includes(q)),
+      );
+      const sources = read<Record<string, string>>("discoverySources", {});
+      const results = read<Video[]>("foundVideos", []).filter((v) =>
+        keep.includes(sources[v.id]),
+      );
+      store("foundVideos", results);
+      store(
+        "discoverySources",
+        Object.fromEntries(results.map((v) => [v.id, sources[v.id]])),
+      );
+      for (const k of cache.keys()) if (isSearchKey(k)) cache.delete(k);
+      saveVisits();
+      saveFeeds();
+      window.dispatchEvent(new Event("itube-search-change"));
+    }
     return (
       <section className="recent">
+        <SearchControls terms={terms} forget={forget} />
         <div>
           <SearchLibrary />
           <SearchPins
@@ -840,15 +886,7 @@ function Feed({
               </button>
               <button
                 aria-label={"Remove search " + t}
-                onClick={() => {
-                  const next = terms.filter((x) => x !== t);
-                  recent(next);
-                  store("search", next);
-                  store(
-                    "searchPreviews",
-                    previews.filter(([q]) => q !== t),
-                  );
-                }}
+                onClick={() => forget([t])}
               >
                 ×
               </button>
@@ -856,14 +894,7 @@ function Feed({
           );
         })}
         {terms.length ? (
-          <button
-            onClick={() => {
-              recent([]);
-              store("search", []);
-              store("searchPreviews", []);
-              store("foundVideos", []);
-            }}
-          >
+          <button onClick={() => forget(terms)}>
             {tr("Clear recent searches")}
           </button>
         ) : (
@@ -1900,15 +1931,16 @@ export function App({
       // A new submission should re-run the search. Going Back still reads cache.
       if (navigator.onLine)
         cache.delete(keyFor({ tab, arg, title, selection }));
-      store(
-        "search",
-        [
-          arg,
-          ...read<string[]>("search", []).filter(
-            (s) => s.toLocaleLowerCase() !== arg.toLocaleLowerCase(),
-          ),
-        ].slice(0, 12),
-      );
+      if (!searchPrefs().paused)
+        store(
+          "search",
+          [
+            arg,
+            ...read<string[]>("search", []).filter(
+              (s) => s.toLocaleLowerCase() !== arg.toLocaleLowerCase(),
+            ),
+          ].slice(0, 12),
+        );
     }
     if (
       [

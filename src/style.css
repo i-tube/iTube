@@ -4900,3 +4900,35 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .healthBars i[data-drops=true] {
   background: #ff923e;
 }
+
+.searchControl {
+  margin: 8px 8px 8px 0;
+  padding: 0 14px;
+  background: var(--soft);
+  border-radius: 16px;
+  font-size: 15px;
+}
+.searchControl summary {
+  padding: 14px 0;
+  cursor: pointer;
+}
+.searchControl label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 44px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.searchControl input { width: 20px; height: 20px; accent-color: #ff1744; }
+.searchControl select {
+  max-width: 100%;
+  margin-left: auto;
+  padding: 8px;
+  font-size: 16px;
+  background: var(--bg);
+  color: inherit;
+  border-radius: 12px;
+}
+.searchControl p { color: var(--muted); line-height: 1.4; padding-bottom: 8px; }
+.searchControl button { min-height: 44px; }
