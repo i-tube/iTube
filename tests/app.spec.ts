@@ -14262,3 +14262,137 @@ test.describe("release 156 watch suggestions", () => {
     await expect(cards(page)).toHaveCount(1);
   });
 });
+
+test.describe("release 157 playback health", () => {
+  for (const mode of [
+    "bridge",
+    "large",
+    "short buffer",
+    "pause",
+    "progress",
+    "background",
+    "seek",
+    "no edge",
+  ]) {
+    test("native HLS gap · " + mode, async ({ page }) => {
+      await page.clock.install();
+      const { tick } = await fixture(page, "Off");
+      await tick(28);
+      const calls = lookups(page);
+      const el = page.locator("video");
+      await el.evaluate((v, mode) => {
+        const next = mode === "large" ? 29 : 28.2;
+        Object.defineProperty(v, "buffered", {
+          get: () => ({
+            length: 2,
+            start: (i: number) => (i ? next : 1),
+            end: (i: number) =>
+              i
+                ? mode === "short buffer"
+                  ? 28.4
+                  : 43
+                : mode === "no edge"
+                  ? 25
+                  : 28,
+          }),
+        });
+        v.dispatchEvent(new Event("waiting"));
+        if (mode === "pause") v.dispatchEvent(new Event("pause"));
+        if (mode === "seek") v.dispatchEvent(new Event("seeking"));
+        if (mode === "background") window.dispatchEvent(new Event("pagehide"));
+      }, mode);
+      if (mode === "progress") await tick(28.6);
+      await page.clock.fastForward(1100);
+      await expect(el).toHaveJSProperty(
+        "currentTime",
+        mode === "bridge" ? 28.22 : mode === "progress" ? 28.6 : 28,
+      );
+      expect(calls).toHaveLength(0);
+    });
+  }
+  for (const mode of [
+    "repeated stalls",
+    "normal resume",
+    "pause again",
+    "healthy resume",
+  ]) {
+    test("frozen clock · " + mode, async ({ page }) => {
+      await page.clock.install();
+      const { tick } = await fixture(page, "Off");
+      await tick(56);
+      const calls = lookups(page);
+      const el = page.locator("video");
+      if (mode === "repeated stalls") await el.dispatchEvent("stalled");
+      else
+        await el.evaluate((v) => {
+          Object.defineProperty(v, "paused", {
+            get: () => !!v.dataset.stopped,
+          });
+          v.dataset.stopped = "yes";
+          v.dispatchEvent(new Event("pause"));
+          delete v.dataset.stopped;
+          v.dispatchEvent(new Event("play"));
+        });
+      await page.clock.fastForward(2500);
+      if (mode === "repeated stalls") await el.dispatchEvent("stalled");
+      if (mode === "pause again") await el.dispatchEvent("pause");
+      if (mode === "healthy resume") await tick(57);
+      expect(calls).toHaveLength(0);
+      await page.clock.fastForward(1700);
+      await expect
+        .poll(() => calls.length)
+        .toBe(["pause again", "healthy resume"].includes(mode) ? 0 : 1);
+    });
+  }
+  test("delayed progress clears waiting without another playing event", async ({
+    page,
+  }) => {
+    const { tick } = await fixture(page, "Off");
+    await tick(42);
+    await page.locator("video").evaluate((v) => {
+      Object.defineProperty(v, "readyState", { get: () => 4 });
+      v.dispatchEvent(new Event("waiting"));
+    });
+    await expect(page.getByLabel("Loading video")).toBeVisible();
+    await tick(47);
+    await expect(page.getByLabel("Loading video")).toHaveCount(0);
+  });
+  for (const denied of [false, true])
+    test(
+      "bounded local report, clipboard denied " + denied,
+      async ({ page }) => {
+        await fixture(page, "Off");
+        await page.evaluate((denied) => {
+          Object.defineProperty(navigator, "clipboard", {
+            value: {
+              writeText: async (text: string) => {
+                if (denied) throw new Error();
+                Reflect.set(window, "report157", text);
+              },
+            },
+          });
+          const v = document.querySelector("video")!;
+          for (let i = 0; i < 30; i++)
+            v.dispatchEvent(new Event(i % 2 ? "playing" : "waiting"));
+        }, denied);
+        await page.getByLabel("Playback settings").dispatchEvent("click");
+        await page.getByText("Playback timeline").click();
+        await expect(page.locator(".healthLog li")).toHaveCount(24);
+        await expect(page.locator(".healthBars i").first()).toBeVisible();
+        await page.getByText("Copy playback report").click();
+        const data = denied
+          ? await page.locator(".healthLog textarea").inputValue()
+          : await page.evaluate(() => Reflect.get(window, "report157"));
+        expect(data).not.toMatch(/https|googlevideo|Ocean|token|profile/);
+        const report = JSON.parse(data);
+        expect(Object.keys(report)).toEqual(["version", "events", "samples"]);
+        expect(report.events).toHaveLength(24);
+        expect(Object.keys(report.events[0]).sort()).toEqual([
+          "at",
+          "buffer",
+          "name",
+          "ready",
+        ]);
+      },
+    );
+});

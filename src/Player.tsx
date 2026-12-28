@@ -1,3 +1,4 @@
+import { PlaybackHealth, playbackHealth, bufferWindow } from "./PlaybackHealth";
 import { ResumePoints, recordPosition } from "./ResumePoints";
 import { SleepTimer } from "./SleepTimer";
 import { tr } from "./locale";
@@ -386,6 +387,7 @@ export function Player({
   }, [wantsPlayback, listening]);
   const [conflict, resolvePosition] = useState<number>();
   const [sync, historyStatus] = useState("Waiting for 10 seconds of playback");
+  const [health] = useState(playbackHealth);
   const [stats, report] = useState({
     buffer: 0,
     dropped: 0,
@@ -634,6 +636,8 @@ export function Player({
       sending = false;
     let watchdog = 0,
       foregroundCheck = 0;
+    let probeAt: number | undefined,
+      probeDue = 0;
     let suspended = false,
       failed = false,
       resuming = false,
@@ -678,15 +682,19 @@ export function Player({
     fail("");
     say("loading");
     pause(true);
+    for (const [event, name] of [
+      ["playing", "Playing"],
+      ["pause", "Pause"],
+      ["seeking", "Seek"],
+      ["waiting", "Waiting"],
+      ["stalled", "Stalled"],
+      ["error", "Media error"],
+    ] as const)
+      on(event, () => health.event(video, name));
     function snapshot() {
       metrics.sampleFrames(screen.current!);
-      let ahead = 0;
-      for (let i = 0; i < video.buffered.length; i++)
-        if (
-          video.buffered.start(i) <= video.currentTime &&
-          video.currentTime < video.buffered.end(i)
-        )
-          ahead = video.buffered.end(i) - video.currentTime;
+      const { ahead } = bufferWindow(video);
+      health.sample(video, ahead);
       report({
         buffer: Math.round(ahead),
         frames: metrics.frames,
@@ -773,7 +781,7 @@ export function Player({
       if (!alive || refreshing) return;
       refreshing = true;
       clearTimeout(watchdog);
-      clearTimeout(foregroundCheck);
+      cancelProbe();
       switched.current = {
         time: position(),
         paused:
@@ -848,8 +856,9 @@ export function Player({
       refreshing = true;
       retryAllowed.current = false;
       clearTimeout(watchdog);
-      clearTimeout(foregroundCheck);
+      cancelProbe();
       recoveries.current++;
+      health.event(video, "Recovery");
       metrics.retry();
       if (
         stalled &&
@@ -1119,10 +1128,61 @@ export function Player({
       snapshot();
     }
     on("playing", playing);
+    let gapTimer = 0,
+      lastBridge = -Infinity;
+    function cancelGap() {
+      clearTimeout(gapTimer);
+    }
+    function checkGap() {
+      if (
+        !started ||
+        listening ||
+        item.live ||
+        item.short ||
+        activeStream?.live ||
+        engine !== "Native HLS" ||
+        !Number.isFinite(video.duration)
+      )
+        return;
+      const at = video.currentTime;
+      if (at < 1 || Math.abs(at - lastBridge) < 2) return;
+      cancelGap();
+      gapTimer = window.setTimeout(() => {
+        if (
+          !alive ||
+          !waiting ||
+          failed ||
+          refreshing ||
+          suspended ||
+          document.hidden ||
+          video.paused ||
+          video.ended ||
+          video.seeking ||
+          video.error ||
+          video.currentTime !== at ||
+          !video.playbackRate
+        )
+          return;
+        const { bridge } = bufferWindow(video);
+        if (bridge === undefined) return;
+        try {
+          video.currentTime = bridge;
+          lastBridge = bridge;
+          health.event(video, "Gap crossed");
+        } catch {
+          /* The existing watchdog still owns recovery. */
+        }
+      }, 900);
+    }
+    for (const event of ["pause", "seeking", "playing", "ended", "error"])
+      on(event, cancelGap);
     on("waiting", () => {
       trace?.add("waiting");
       if (!video.seeking && !video.paused) {
-        if (!waiting) guard();
+        if (!waiting) {
+          guard();
+          checkGap();
+        }
         waiting = true;
         metrics.wait();
         say("loading");
@@ -1169,6 +1229,7 @@ export function Player({
       }
     });
     on("seeking", () => {
+      if (started) cancelProbe();
       if (started && settled >= 10) seekingFrom ??= settled;
       // A native loop can enter waiting before seeked without a new playing event.
       if (
@@ -1231,7 +1292,7 @@ export function Player({
       clearTimeout(watchdog);
       if (!video.error && (!suspended || video.readyState >= 2)) {
         wasPaused = true;
-        clearTimeout(foregroundCheck);
+        cancelProbe();
       }
       pause(true);
       say("");
@@ -1330,6 +1391,29 @@ export function Player({
       const dt = video.currentTime - last;
       last = video.currentTime;
       if (dt > 0 && pendingPlay && !video.seeking) cancelRemote();
+      // Delayed timeupdates can span several seconds. End a wait without
+      // counting the missing interval as watched or treating a seek as progress.
+      if (
+        started &&
+        dt >= 3 &&
+        !video.seeking &&
+        seekingFrom === undefined &&
+        !video.paused &&
+        !failed &&
+        !video.error &&
+        !suspended &&
+        !document.hidden &&
+        video.readyState >= 3 &&
+        (waiting || resuming)
+      ) {
+        waiting = resuming = false;
+        metrics.stopWaiting();
+        cancelGap();
+        cancelProbe();
+        clearTimeout(watchdog);
+        say("");
+        health.event(video, "Progress resumed");
+      }
       if (started && !video.seeking && dt > 0 && dt < 3) {
         frozenSince = performance.now();
         if (!video.paused) {
@@ -1351,7 +1435,7 @@ export function Player({
           waiting = false;
           metrics.stopWaiting();
           resuming = false;
-          clearTimeout(foregroundCheck);
+          cancelProbe();
           clearTimeout(watchdog);
           say("");
         }
@@ -1439,10 +1523,12 @@ export function Player({
       if (suspended) return;
       metrics.stopWaiting();
       hadResource = video.readyState >= 1;
+      cancelGap();
+      health.event(video, "Background");
       suspended = true;
       resuming = false;
       clearTimeout(watchdog);
-      clearTimeout(foregroundCheck);
+      cancelProbe();
       wasPaused =
         video.paused && (started || !!resume?.paused || !!retryState?.paused);
       savedTime = position();
@@ -1468,10 +1554,20 @@ export function Player({
         retryAllowed.current
       );
     }
-    function probe(delay = 4000, early = false) {
+    function cancelProbe() {
       clearTimeout(foregroundCheck);
+      probeAt = undefined;
+    }
+    function probe(delay = 4000, early = false) {
+      // A repeated stall at the same clock reading must not postpone recovery.
+      const due = performance.now() + delay;
+      if (probeAt === video.currentTime && probeDue <= due) return;
+      cancelProbe();
       const before = video.currentTime;
+      probeAt = before;
+      probeDue = due;
       foregroundCheck = window.setTimeout(() => {
+        probeAt = undefined;
         if (
           !alive ||
           document.hidden ||
@@ -1491,6 +1587,7 @@ export function Player({
         // Keep the normal grace period if the buffer recovered before our check.
         if (early && !starvedResume()) return probe(4000 - delay);
         if (!video.seeking) {
+          health.event(video, "Clock stopped");
           reportError("frozen", video, true, engine);
           recover(true);
         } else guard();
@@ -1498,6 +1595,7 @@ export function Player({
     }
     function foreground() {
       if (!suspended || document.hidden) return;
+      health.event(video, "Foreground");
       trace?.finish();
       suspended = false;
       if (video.ended) return;
@@ -1556,9 +1654,19 @@ export function Player({
     on("play", () => {
       if (suspended || document.hidden) return;
       if (listening && !started) guard();
+      const manualResume =
+        wasPaused &&
+        started &&
+        !listening &&
+        engine === "Native HLS" &&
+        !item.live &&
+        !activeStream?.live &&
+        !video.seeking &&
+        !failed &&
+        retryAllowed.current;
       wasPaused = false;
       if (starvedResume()) probe(1800, true);
-      else if (resuming) probe();
+      else if (resuming || manualResume) probe();
     });
     // Safari can switch networks without a NetworkInformation event.
     // Probe a stalled clock before replacing a healthy buffered stream.
@@ -1592,7 +1700,7 @@ export function Player({
         !video.readyState &&
         retryAllowed.current
       ) {
-        clearTimeout(foregroundCheck);
+        cancelProbe();
         foregroundCheck = window.setTimeout(() => {
           if (
             alive &&
@@ -1617,6 +1725,7 @@ export function Player({
     window.addEventListener(
       "offline",
       () => {
+        health.event(video, "Offline");
         savePosition(true);
         offline = true;
         disconnect(true);
@@ -1627,6 +1736,7 @@ export function Player({
       "online",
       () => {
         if (offline) {
+          health.event(video, "Online");
           offline = false;
           disconnect(false);
           // One fresh recovery budget per actual reconnect, even after
@@ -1920,9 +2030,10 @@ export function Player({
       cancelRemote();
       remote.current = null;
       playRequest.current++;
-      clearTimeout(foregroundCheck);
+      cancelProbe();
       clearTimeout(watchdog);
       controller.abort();
+      cancelGap();
       clearInterval(timer);
       hls?.destroy();
       video.pause();
@@ -3672,6 +3783,7 @@ export function Player({
               )}
               <small>{lookup}</small>
               <h2>{tr("Playback diagnostics")}</h2>
+              <PlaybackHealth log={health} version={version} />
               <small>
                 {tr("iTube ")}
                 {version}

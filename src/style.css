@@ -4742,3 +4742,40 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
   left: 0;
   z-index: 1;
 }
+
+.healthLog {
+  margin-block: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--soft);
+}
+.healthLog summary { font-weight: 600; cursor: pointer; }
+.healthLog small { display: block; margin-top: 8px; }
+.healthLog ol {
+  margin: 8px 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.healthLog li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--hair);
+}
+.healthLog button { min-height: 44px; font-size: 15px; }
+.healthLog textarea { width: 100%; font-size: 16px; }
+.healthBars {
+  display: flex;
+  align-items: flex-end;
+  height: 54px;
+  gap: 3px;
+  margin: 8px 0;
+}
+.healthBars i {
+  background: var(--fg);
+  border-radius: 3px;
+  flex: 1;
+  max-width: 14px;
+}
