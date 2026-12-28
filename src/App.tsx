@@ -1,3 +1,4 @@
+import { BreakPlanner } from "./BreakPlanner";
 import { previewOptions, PreviewOptions } from "./PreviewOptions";
 import { episodeSeries as series } from "./Subscriptions";
 import { topics as titleTopics } from "./DiscoveryLab";
@@ -341,7 +342,7 @@ function Feed({
   changeLocal: (n: ReturnType<typeof localFilters>) => void;
   rulesLocal: ReturnType<typeof localFilters>;
   rename: (name: string) => void;
-  startList: (items: Video[]) => void;
+  startList: (items: Video[]) => boolean;
   previews: boolean;
   mobile: boolean;
   localRank: boolean;
@@ -1302,6 +1303,9 @@ function Feed({
               {tr(x)}
             </button>
           ))}
+          {!["Live", "Shorts", "Community", "Mixes"].includes(filter) && (
+            <BreakPlanner items={list} start={startList} />
+          )}
           {home && page && archive.length > 0 && (
             <RecentFeeds
               current={page}
@@ -2401,11 +2405,12 @@ export function App({
                   upNext.length &&
                   !confirm(tr("Replace the current queue with this playlist?"))
                 )
-                  return;
+                  return false;
                 cycle(false);
                 showVideo(items[0]);
                 if (items[0].podcast) setListenNext(true);
                 updateQueue(items.slice(1));
+                return true;
               }}
               rename={(title) => go(retitle({ ...route, title }))}
               route={route}

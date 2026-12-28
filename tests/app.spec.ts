@@ -400,6 +400,7 @@ async function fixture(
       };
       if (statsExamples) {
         Object.assign(tile.videoRenderer, {
+          lengthText: { simpleText: "8:00" },
           viewCountText: { simpleText: statsExamples[0][0] },
           publishedTimeText: { simpleText: statsExamples[0][1] },
         });
@@ -414,6 +415,7 @@ async function fixture(
                 videoRenderer: {
                   ...(statsExamples
                     ? {
+                        lengthText: { simpleText: "6:30" },
                         viewCountText: { simpleText: statsExamples[1][0] },
                         publishedTimeText: { simpleText: statsExamples[1][1] },
                       }
@@ -14912,4 +14914,103 @@ test.describe("release 160 feed metadata", () => {
       "800 watching · Live",
     );
   });
+});
+
+test.describe("release 161 · plan a break", () => {
+  async function openPlan(page: Page) {
+    await fixture(page, "Off", false, "", false, [
+      ["39K views", "13 hours ago"],
+      ["14K views", "4 days ago"],
+    ]);
+    await expect(page.locator(".feedCount")).toHaveCount(2);
+    await page.getByText("Plan a break", { exact: true }).click();
+    return page.locator(".breakPlan");
+  }
+  test("budget, inclusion and invalid input", async ({ page }) => {
+    const d = await openPlan(page);
+    await expect(d.getByRole("status")).toContainText("14:30 / 30:00");
+    await d.getByText("10 min", { exact: true }).click();
+    await expect(d.locator(".breakEntry")).toHaveText(/Ocean sunset/);
+    await d.getByLabel("Must include").selectOption("12345678901");
+    await expect(d.locator(".breakEntry")).toHaveText(/Lake/);
+    const field = d.getByLabel("Break length in minutes");
+    await field.fill("181");
+    await expect(d.getByRole("status")).toContainText("Enter 1");
+    await expect(d.getByText("Play this plan")).toHaveCount(0);
+    await field.fill("4");
+    await expect(d.getByRole("status")).toContainText(
+      "Change the required video",
+    );
+    await expect(d.getByText("Play this plan")).toHaveCount(0);
+    await d.getByLabel("Must include").selectOption("");
+    await expect(d.getByRole("status")).toContainText("Nothing fits");
+  });
+  test("search by creator and skip with undo", async ({ page }) => {
+    const d = await openPlan(page);
+    await d.getByLabel("Filter by video or creator").fill("BLUE sunset");
+    await expect(d.locator(".breakEntry")).toHaveCount(1);
+    await d.getByLabel("Skip and refill · Ocean sunset").click();
+    await expect(d.locator(".breakEntry")).toHaveCount(0);
+    await d.getByText(/Undo last skip/).click();
+    await expect(d.locator(".breakEntry")).toHaveCount(1);
+  });
+  test("start in the requested order", async ({ page }) => {
+    const d = await openPlan(page);
+    await d.getByLabel("Move to top · Lake").click();
+    await expect(d.locator(".breakEntry").first()).toContainText("Lake");
+    await d.getByText("Play this plan").click();
+    await expect(page.locator(".watch .title h1")).toHaveText("Lake");
+    await expect(d).toHaveCount(0);
+  });
+  test("German compact sheet", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 690 });
+    await page.addInitScript(() =>
+      localStorage.setItem("itube:language", "de"),
+    );
+    await fixture(page, "Off", false, "", false, [
+      ["39K views", "13 hours ago"],
+      ["14K views", "4 days ago"],
+    ]);
+    await expect(page.locator(".feedCount")).toHaveCount(2);
+    await page.getByText("Pause planen", { exact: true }).click();
+    await expect(page.getByText("Auswahl abspielen")).toBeVisible();
+    expect(
+      await page
+        .locator(".breakPlan")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+  });
+});
+
+import { candidates, fillTime } from "../src/breakPlan";
+test("release 161 · optimal fit, creator limits and incomplete metadata", () => {
+  const items = [
+    "8:00",
+    "6:00",
+    "4:00",
+    "1:00",
+    "LIVE",
+    "2:00",
+    "3:00",
+    "4:30",
+    "0:00",
+    "7:70",
+  ].map((duration, i) => ({
+    title: "Video",
+    duration,
+    id: String(i),
+    channel: i === 2 ? "1" : String(i),
+    by: "Artist",
+    progress: i === 3 ? 10 : 0,
+    stats: "",
+    live: i === 5,
+    short: i === 6,
+    upcoming: i === 7 ? 9876543210 : undefined,
+  }));
+  const rows = candidates([...items, items[0]], (v) => v.progress);
+  expect(rows.map((r) => r.v.id)).toEqual(["0", "1", "2", "3"]);
+  expect(rows[3].watched).toBe(true);
+  expect(fillTime(rows, 600, false).map((r) => r.v.id)).toEqual(["1", "2"]);
+  expect(fillTime(rows, 600, true).map((r) => r.v.id)).toEqual(["0", "3"]);
+  expect(fillTime(rows, 59, false)).toEqual([]);
 });

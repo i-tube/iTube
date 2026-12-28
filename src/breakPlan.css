@@ -1,0 +1,91 @@
+.breakPlan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px 16px;
+  font-size: 15px;
+}
+.breakPlan p,
+.breakEntry small {
+  color: var(--muted, #aaa);
+  font-size: 14px;
+  line-height: 1.4;
+  margin: 0;
+}
+.breakTimes,
+.breakPlan label,
+.breakEntry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.breakPlan button,
+.breakPlan input:not([type="checkbox"]),
+.breakPlan select {
+  background: var(--chip, #29292b);
+  color: inherit;
+  border: 0;
+  border-radius: 12px;
+  min-height: 44px;
+  padding: 6px 10px;
+  min-width: 0;
+  font: inherit;
+}
+.breakPlan input:not([type="checkbox"]),
+.breakPlan select {
+  width: 100%;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+.breakTimes button {
+  white-space: nowrap;
+  flex: 1;
+  padding: 4px;
+  font-size: 13px;
+}
+.breakTimes input {
+  flex: 1;
+  text-align: center;
+  padding: 4px;
+}
+.breakPlan label {
+  min-height: 38px;
+}
+.breakPlan input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: #f03;
+}
+.breakPlan button[aria-pressed="true"],
+.breakPlan .playBreak {
+  background: #fafafa;
+  color: #111;
+  font-weight: 600;
+}
+.breakEntry {
+  border-top: 1px solid #8884;
+  padding-top: 10px;
+  gap: 2px;
+}
+.breakEntry img {
+  width: 20%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.breakEntry span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0 6px;
+}
+.breakEntry small {
+  display: block;
+}
+.breakEntry button {
+  background: transparent;
+  min-width: 44px;
+}
+.breakEntry button:disabled {
+  opacity: 0.3;
+}
