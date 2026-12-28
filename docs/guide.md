@@ -1,5 +1,14 @@
 # Using iTube
 
+## Organize pasted links (1.65)
+
+Tap the clipboard beside Search. Paste a message containing one or more YouTube links, including short links without `https://`. Open **Organize and share** for batch actions.
+
+- **Paste more links** opens a field. Touch and hold to paste another message without losing the current order, selections or applied times. Each paste scans up to 4,096 characters. The draft stays in the open sheet.
+- Repeated videos appear once. Pick a timestamp or range below the preview to use a different occurrence. **Resume** uses the normal resume point. **0:00** starts at the beginning. Apply manual timing edits before sharing or queueing.
+- Use the arrows to reorder videos. Select all, deselect all, or choose **Exclude Shorts** in a mixed list. **Queue next** puts the selection before waiting videos. The normal queue button puts it at the end. Both move existing matches and leave unrelated entries in order.
+- **Copy clean YouTube links** copies the selected videos in order, one per line, retaining applied times and omitting message text and tracking parameters. Playlists stay separate. If [WebKit declines clipboard access](https://webkit.org/blog/10855/async-clipboard-api/), select and copy the displayed links manually.
+
 ## Search preferences (1.64)
 
 Open **Search → Search preferences** before typing.
@@ -238,7 +247,7 @@ Minimize a video, then tap **…** between play and close. The same button shows
 Paste a YouTube video URL into **Search** to open it at the shared time. Standard watch, short, live and embed links are recognized, including privacy-enhanced YouTube embeds. Seconds, `1m12s`, `1:12` and `1:02:03` work. An explicit zero starts at the beginning even if you have a saved position.
 
 - Paste a message containing links and tap **Review links**. Search keeps text containing HTTP or HTTPS links out of search suggestions and history. Review extracts supported links locally. Previews can request thumbnails and public details by ID.
-- For multiple videos, uncheck any you want to leave out before queueing. The first occurrence of each video sets its position and timing.
+- For multiple videos, uncheck any you want to leave out before queueing. The first occurrence sets the initial position and timing. You can change both before queueing.
 - Open **Timing and sharing**, set a start and optional stop for a recorded video, then tap **Apply timing**. Clear both to resume normally. The player pauses once at the section end. Shorts support a start only.
 - **Copy iTube link** creates a link for this installation with the video ID and applied times. It drops surrounding text and tracking parameters. Opening the link asks whether to play or queue a regular video. iOS may open it in a browser tab. You can also paste it into the installed app.
 
@@ -548,7 +557,7 @@ These preferences, notes and viewing totals stay in this browser’s local stora
 
 Tap the clipboard beside **Search** to paste a YouTube link, including a link in a copied message. On iPhone, confirm **Paste** if asked. If reading the clipboard is unavailable, touch and hold the field to paste manually. Choose **Play now** or **Add to queue**. Both keep the link’s start time. Shorts open in the Shorts player when played immediately and play once as regular videos in the queue.
 
-iTube reads the clipboard only when you tap the button. It checks the first 4,096 characters on your device. **Queue all** adds distinct videos in message order, keeping the first timestamp for duplicates. A playlist link opens its own page, where you can choose Play all or Shuffle. A watch link with a playlist parameter opens the individual video.
+iTube reads the clipboard only when you tap the button. It checks the first 4,096 characters on your device. **Queue all** adds distinct videos in the displayed order, defaulting to the first timestamp for duplicates. A playlist link opens its own page, where you can choose Play all or Shuffle. A watch link with a playlist parameter opens the individual video.
 
 Previews request thumbnails by video ID. For up to ten video links, iTube looks for a cached title and channel, then asks YouTube through the anonymous relay for missing details. You can play or queue immediately. Surrounding text and tracking parameters stay on the device.
 

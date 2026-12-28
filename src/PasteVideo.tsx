@@ -1,5 +1,12 @@
+import { withProtocol } from "./searchPrivacy";
 import { tr } from "./locale";
-import { ClipboardPaste, ListPlus, Play } from "lucide-react";
+import {
+  ClipboardPaste,
+  ListPlus,
+  Play,
+  ArrowUp,
+  ArrowDown,
+} from "lucide-react";
 import { pasteDetails } from "./logos";
 import { useEffect, useRef, useState } from "react";
 import type { Video } from "./browser";
@@ -10,18 +17,35 @@ import { fromSharedText, linkTime } from "./sharedLinks";
 
 type Action = (video: Video, time?: number) => void;
 type Link = NonNullable<ReturnType<typeof fromSharedText>>;
-type Paste = { links: Link[]; lists: string[] } | "manual" | "invalid";
+type Batch = {
+  links: Link[];
+  lists: string[];
+  alternatives: Map<string, Link[]>;
+};
+type Paste = Batch | "manual" | "invalid";
 
-function preview(text: string): Paste {
-  const links = new Map<string, Link>(),
-    lists = new Set<string>();
-  for (const token of text
-    .slice(0, 4096)
+function preview(text: string, previous?: Batch): Batch | undefined {
+  const links = new Map(previous?.links.map((l) => [l.video.id, l])),
+    lists = new Set(previous?.lists),
+    alternatives = new Map(previous?.alternatives);
+  let recognized = false;
+  for (const token of withProtocol(text.slice(0, 4096))
     .replace(/(^|\s)[<("'“]+/g, "$1")
     .split(/\s+/)) {
     const link = fromSharedText(token);
     if (link) {
-      if (!links.has(link.video.id)) links.set(link.video.id, resolve(link));
+      recognized = true;
+      const id = link.video.id;
+      if (!links.has(id)) links.set(id, resolve(link));
+      const variants = alternatives.get(id) ?? [];
+      if (
+        !variants.some(
+          (l) =>
+            l.time === link.time &&
+            l.video.sectionEnd === link.video.sectionEnd,
+        )
+      )
+        alternatives.set(id, [...variants, link]);
     } else if (/^https?:\/\//i.test(token)) {
       try {
         const u = new URL(token.replace(/[>"'”.,!?)]+$/g, "")),
@@ -39,14 +63,16 @@ function preview(text: string): Paste {
           u.pathname === "/playlist" &&
           id &&
           /^[\w-]{2,100}$/.test(id)
-        )
+        ) {
           lists.add(id);
+          recognized = true;
+        }
       } catch {}
     }
   }
-  return links.size || lists.size
-    ? { links: [...links.values()], lists: [...lists] }
-    : "invalid";
+  return recognized
+    ? { links: [...links.values()], lists: [...lists], alternatives }
+    : undefined;
 }
 function resolve(link: Link) {
   // A copied title may contain private message text. Only reuse titles
@@ -72,7 +98,7 @@ function resolve(link: Link) {
 
 export function usePasteVideo(
   play: Action,
-  enqueue: (items: Video[]) => void,
+  enqueue: (items: Video[], first: boolean) => void,
   playlist: (id: string) => void,
 ) {
   const [paste, set] = useState<Paste>();
@@ -81,10 +107,16 @@ export function usePasteVideo(
   const [timings, edit] = useState(
     new Map<string, { time?: number; end?: number }>(),
   );
+  const [order, reorder] = useState<string[]>([]);
+  const [extra, expand] = useState(false);
+  const [notice, notify] = useState("");
   function review(text: string) {
+    reorder([]);
+    expand(false);
+    notify("");
     edit(new Map());
     omit(new Set());
-    set(preview(text));
+    set(preview(text) ?? "invalid");
   }
   async function readClipboard(event: React.MouseEvent<HTMLButtonElement>) {
     if (pending.current) return;
@@ -95,7 +127,10 @@ export function usePasteVideo(
       const text = await navigator.clipboard.readText();
       if (button.isConnected) review(text);
     } catch {
-      if (button.isConnected) set("manual");
+      if (button.isConnected) {
+        review("");
+        set("manual");
+      }
     } finally {
       pending.current = false;
     }
@@ -103,13 +138,15 @@ export function usePasteVideo(
   const data = typeof paste === "object" ? paste : undefined;
   const [details, update] = useState(new Map<string, Video>());
   useEffect(() => {
-    update(new Map());
-    if (!data) return;
+    if (!data) {
+      update(new Map());
+      return;
+    }
     const controller = new AbortController();
     async function load() {
       for (const { video } of data!.links.slice(0, 10)) {
         if (controller.signal.aborted || document.hidden) return;
-        if (video.by) continue;
+        if (video.by || details.has(video.id)) continue;
         try {
           const item = await pasteDetails(video, controller.signal);
           if (!controller.signal.aborted)
@@ -133,8 +170,29 @@ export function usePasteVideo(
         },
       };
     }) ?? [];
-  const selected = links.filter((l) => !excluded.has(l.video.id));
-  function queue(entries: Link[]) {
+  const byId = new Map(links.map((l) => [l.video.id, l]));
+  const sorted = order.length
+    ? order.flatMap((id) => byId.get(id) ?? [])
+    : links;
+  function move(i: number, d: number) {
+    const ids = sorted.map((l) => l.video.id);
+    [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+    reorder(ids);
+  }
+  function append(text: string) {
+    const next = preview(text, data);
+    if (!next) {
+      notify("No additional YouTube links found.");
+      return;
+    }
+    const current = sorted.map((l) => l.video.id);
+    reorder([...new Set([...current, ...next.links.map((l) => l.video.id)])]);
+    set(next);
+    expand(false);
+    notify("");
+  }
+  const selected = sorted.filter((l) => !excluded.has(l.video.id));
+  function queue(entries: Link[], first = false) {
     set(undefined);
     enqueue(
       entries.map(({ video, time }) => ({
@@ -142,6 +200,7 @@ export function usePasteVideo(
         short: false,
         queueStart: time,
       })),
+      first,
     );
   }
   return {
@@ -185,22 +244,109 @@ export function usePasteVideo(
                   {id}
                 </button>
               ))}
-              {links.map((link) => (
+              <details className="pasteTools">
+                <summary>{tr("Organize and share")}</summary>
+                <div>
+                  <button
+                    onClick={() => {
+                      expand(!extra);
+                      notify("");
+                    }}
+                  >
+                    {tr("Paste more links")}
+                  </button>
+                  {links.length > 1 && (
+                    <>
+                      <button onClick={() => omit(new Set())}>
+                        {tr("Select all")}
+                      </button>
+                      <button
+                        onClick={() =>
+                          omit(new Set(links.map((l) => l.video.id)))
+                        }
+                      >
+                        {tr("Deselect all")}
+                      </button>
+                      {links.some((l) => l.video.short) &&
+                        links.some((l) => !l.video.short) && (
+                          <button
+                            onClick={() =>
+                              omit(
+                                new Set(
+                                  links
+                                    .filter((l) => l.video.short)
+                                    .map((l) => l.video.id),
+                                ),
+                              )
+                            }
+                          >
+                            {tr("Exclude Shorts")}
+                          </button>
+                        )}
+                    </>
+                  )}
+                  {!!links.length && (
+                    <>
+                      <button
+                        disabled={!selected.length}
+                        onClick={() => queue(selected, true)}
+                      >
+                        {tr("Queue next")} · {selected.length}
+                      </button>
+                      <CopyLinks links={selected} />
+                    </>
+                  )}
+                </div>
+                {extra && (
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    aria-label={tr("Additional links")}
+                    placeholder={tr("Additional links")}
+                    value=""
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      append(e.clipboardData.getData("text/plain"));
+                    }}
+                    onChange={(e) => append(e.currentTarget.value)}
+                  />
+                )}
+                {notice && <small role="status">{tr(notice)}</small>}
+              </details>
+              {sorted.map((link, i) => (
                 <section className="pasteEntry" key={link.video.id}>
                   {links.length > 1 && (
-                    <label className="row">
-                      {tr("Include in queue")}
-                      <input
-                        type="checkbox"
-                        checked={!excluded.has(link.video.id)}
-                        onChange={() => {
-                          const next = new Set(excluded);
-                          if (!next.delete(link.video.id))
-                            next.add(link.video.id);
-                          omit(next);
-                        }}
-                      />
-                    </label>
+                    <div className="pasteOrder">
+                      <button
+                        aria-label={tr("Move up")}
+                        disabled={!i}
+                        onClick={() => move(i, -1)}
+                      >
+                        <ArrowUp size={18} />
+                      </button>
+                      <button
+                        aria-label={tr("Move down")}
+                        disabled={i === sorted.length - 1}
+                        onClick={() => move(i, 1)}
+                      >
+                        <ArrowDown size={18} />
+                      </button>
+                      <label className="row">
+                        {tr("Include in queue")}
+                        <input
+                          type="checkbox"
+                          checked={!excluded.has(link.video.id)}
+                          onChange={() => {
+                            const next = new Set(excluded);
+                            if (!next.delete(link.video.id))
+                              next.add(link.video.id);
+                            omit(next);
+                          }}
+                        />
+                      </label>
+                    </div>
                   )}
                   <div className="pastePreview">
                     <div className="thumb">
@@ -225,7 +371,36 @@ export function usePasteVideo(
                       </small>
                     </div>
                   </div>
+                  {(data.alternatives.get(link.video.id)?.length ?? 0) > 1 && (
+                    <div className="timeVariants">
+                      {data.alternatives.get(link.video.id)!.map((alt, n) => (
+                        <button
+                          key={n}
+                          aria-pressed={
+                            link.time === alt.time &&
+                            link.video.sectionEnd === alt.video.sectionEnd
+                          }
+                          onClick={() =>
+                            edit((prev) =>
+                              new Map(prev).set(link.video.id, {
+                                time: alt.time,
+                                end: alt.video.sectionEnd,
+                              }),
+                            )
+                          }
+                        >
+                          {alt.time === undefined
+                            ? tr("Resume")
+                            : clock(alt.time) +
+                              (alt.video.sectionEnd
+                                ? " – " + clock(alt.video.sectionEnd)
+                                : "")}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <LinkOptions
+                    key={link.time + "-" + link.video.sectionEnd}
                     link={link}
                     apply={(time, end) => {
                       edit((prev) =>
@@ -320,19 +495,10 @@ function LinkOptions({
     ref.current!.open = false;
   }
   async function copy() {
-    const target = new URL(
-      link.video.short
-        ? "https://www.youtube.com/shorts/" + link.video.id
-        : "https://youtu.be/" + link.video.id,
-    );
-    if (link.time !== undefined)
-      target.searchParams.set("t", String(link.time));
-    if (link.video.sectionEnd)
-      target.searchParams.set("end", String(link.video.sectionEnd));
+    const text =
+      location.origin + "/#share=" + encodeURIComponent(cleanLink(link));
     try {
-      await navigator.clipboard.writeText(
-        location.origin + "/#share=" + encodeURIComponent(target.href),
-      );
+      await navigator.clipboard.writeText(text);
       tell(tr("Link copied"));
     } catch {
       tell(tr("Clipboard unavailable"));
@@ -382,6 +548,61 @@ function LinkOptions({
         </button>
       </div>
       {status && <small role="status">{status}</small>}
+      {status === tr("Clipboard unavailable") && (
+        <ManualCopy
+          text={
+            location.origin + "/#share=" + encodeURIComponent(cleanLink(link))
+          }
+        />
+      )}
     </details>
+  );
+}
+
+function cleanLink(link: Link) {
+  const target = new URL(
+    link.video.short
+      ? "https://www.youtube.com/shorts/" + link.video.id
+      : "https://youtu.be/" + link.video.id,
+  );
+  if (link.time !== undefined) target.searchParams.set("t", String(link.time));
+  if (link.video.sectionEnd)
+    target.searchParams.set("end", String(link.video.sectionEnd));
+  return target.href;
+}
+function ManualCopy({ text }: { text: string }) {
+  return (
+    <textarea
+      readOnly
+      value={text}
+      aria-label={tr("Select links to copy")}
+      onFocus={(e) => e.currentTarget.select()}
+    />
+  );
+}
+function CopyLinks({ links }: { links: Link[] }) {
+  const text = links.map(cleanLink).join("\n");
+  const [status, tell] = useState<{ value: string; ok: boolean }>();
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      tell({ value: text, ok: true });
+    } catch {
+      tell({ value: text, ok: false });
+    }
+  }
+  return (
+    <>
+      <button disabled={!text} onClick={copy}>
+        {tr("Copy clean YouTube links")}
+      </button>
+      {!!text &&
+        status?.value === text &&
+        (status.ok ? (
+          <small role="status">{tr("Links copied")}</small>
+        ) : (
+          <ManualCopy text={text} />
+        ))}
+    </>
   );
 }
