@@ -1,4 +1,5 @@
 import { tr } from "./locale";
+import { FeedStats } from "./FeedStats";
 import { localStats } from "./locale";
 import { signal } from "./DiscoveryLab";
 import { ChevronLeft } from "lucide-react";
@@ -22,6 +23,7 @@ import {
   useContext,
   useEffect,
   useRef,
+  useId,
   useState,
   type ReactNode,
 } from "react";
@@ -196,6 +198,7 @@ export function Card({
       notify(tr("Couldn’t update your rating."));
     }
   }
+  const statsId = useId();
   const pct = progress(v);
   const card = useRef<HTMLElement>(null);
   const alt = useBranding(v.id, originals.has(v.id) ? "Off" : branding, card);
@@ -311,13 +314,18 @@ export function Card({
       <div className="meta">
         <button
           aria-label={"Channel " + v.by}
+          aria-describedby={!compact && v.stats ? statsId : undefined}
           disabled={!v.channel && !v.by}
           onClick={() => channel(v)}
         >
           <Avatar name={v.by} url={v.avatar || logo} />
           <span className="byline">
             <span>{v.by}</span>
-            <span>{localStats(v.stats)}</span>
+            {compact ? (
+              <span>{localStats(v.stats)}</span>
+            ) : (
+              <FeedStats stats={v.stats} id={statsId} />
+            )}
           </span>
         </button>
         {!compact && (
@@ -445,7 +453,7 @@ export function SkipPreferences() {
   const { mode, setMode, rules, setRules } = useContext(Context);
   return (
     <>
-      <label className="row">
+      <label data-setting="sponsor" className="row">
         {tr("SponsorBlock")}
         <select
           aria-label={tr("SponsorBlock")}

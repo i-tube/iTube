@@ -4859,3 +4859,25 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
   font-size: 16px;
   max-width: 52%;
 }
+
+.byline .feedStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  min-width: 0;
+  white-space: normal;
+}
+.feedStats .feedCount {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.meta .feedCount svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.feedStats .feedAge {
+  flex-shrink: 0;
+  max-width: 100%;
+}

@@ -1,5 +1,23 @@
 # Using iTube
 
+## Feed views and upload age (1.60)
+
+The outlined play symbol marks the view count. Feed cards shorten upload ages, for example “vor 13 Std.” or “13h ago”. On narrow screens the age can move to a separate line. Screen readers retain the full view label.
+
+## Find and pin settings (1.60)
+
+Tap **Settings → Search settings** to browse the available shortcuts. The index covers 35 common destinations across the seven sections. You see the entries that apply to your current profile.
+
+- Search in English or German. Try “background audio”, “same videos” or “Sperrbildschirm”. You can enter words in any order and omit accents.
+- Swipe the section row sideways to narrow results. **Show all settings** clears an empty search and its section filter.
+- Tap a result to open the page and highlight the target. Nested controls expand automatically. Opening a result never changes its value.
+- Use the keyboard’s Go or Enter key when only one result remains. Back returns to the results with your query and section intact.
+- Tap the pin beside a result to put it on the main Settings screen. You can pin up to six destinations per profile.
+- Use the up arrow to move a shortcut to the top, or unpin it. **Undo shortcut change** restores the last arrangement while Settings is open.
+- Open search with an empty query to revisit up to four recently opened shortcuts. **Clear** removes this list. Closing Settings discards the list and the search text.
+
+Search runs locally. Only the pinned destination IDs are saved. Pins stay on this installation, outside backups and sync. Guest and signed-in pins are separate. [WebKit keeps Home Screen app data separate from Safari](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/), so pin your shortcuts inside the app you use.
+
 ## Feed previews (1.59)
 
 Open **Settings → Feed and previews**. Turn on **Playback in feeds**, then expand **Customize previews**.

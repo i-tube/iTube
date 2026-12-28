@@ -31,7 +31,7 @@ export function SectionOptions({
 }) {
   return (
     <>
-      <h3>{tr("Home shelves")}</h3>
+      <h3 data-setting="shelves">{tr("Home shelves")}</h3>
       <section>
         {names.map((name) => (
           <label className="row" key={name}>

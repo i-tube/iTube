@@ -2934,7 +2934,7 @@ export function App({
                   setBalance={setBalance}
                 />
                 <section>
-                  <label className="row">
+                  <label data-setting="shorts" className="row">
                     {tr("Prefer new Shorts")}
                     <input
                       type="checkbox"
@@ -2958,7 +2958,7 @@ export function App({
                 <section>
                   {guest && (
                     <>
-                      <label className="row">
+                      <label data-setting="guest" className="row">
                         {tr("Personalize guest Home")}
                         <input
                           type="checkbox"
@@ -2976,7 +2976,7 @@ export function App({
                       </small>
                     </>
                   )}
-                  <label className="row">
+                  <label data-setting="layout" className="row">
                     {tr("Mobile Home layout")}
                     <input
                       type="checkbox"
@@ -2998,7 +2998,7 @@ export function App({
                 <FilterOptions value={rulesLocal} change={changeLocal} />
                 <h3>{tr("Video previews")}</h3>
                 <section>
-                  <label className="row">
+                  <label data-setting="previews" className="row">
                     {tr("Playback in feeds")}
                     <input
                       type="checkbox"
@@ -3024,7 +3024,7 @@ export function App({
                   )}
                   {!guest && (
                     <>
-                      <label className="row">
+                      <label data-setting="previewHistory" className="row">
                         {tr("Preview watch history")}
                         <input
                           type="checkbox"
@@ -3050,7 +3050,7 @@ export function App({
             playback: (
               <>
                 <section>
-                  <label className="row">
+                  <label data-setting="seek" className="row">
                     {tr("Double-tap seek")}
                     <select
                       value={seek}
@@ -3072,7 +3072,7 @@ export function App({
                 </section>
                 <h3>{tr("Preloading")}</h3>
                 <section>
-                  <label className="row">
+                  <label data-setting="power" className="row">
                     {tr("Battery saver")}
                     <input
                       type="checkbox"
@@ -3091,7 +3091,7 @@ export function App({
                       "Pause feed previews, speculative playback requests and ambient lighting. Your other settings stay saved.",
                     )}
                   </small>
-                  <label className="row">
+                  <label data-setting="prepare" className="row">
                     {tr("Prepare playback")}
                     <input
                       type="checkbox"
@@ -3111,7 +3111,7 @@ export function App({
                       "Preload likely videos and nearby Shorts for a faster start. Uses extra data unless Data Saver is detected.",
                     )}
                   </small>
-                  <label className="row">
+                  <label data-setting="data" className="row">
                     {tr("Limit preload data")}
                     <input
                       type="checkbox"
@@ -3135,7 +3135,7 @@ export function App({
             community: (
               <>
                 <section>
-                  <label className="row">
+                  <label data-setting="dearrow" className="row">
                     {tr("DeArrow")}
                     <select
                       value={branding}
@@ -3189,7 +3189,7 @@ export function App({
                 <Reading />
                 <h3>{tr("Optional reports")}</h3>
                 <section>
-                  <label className="row">
+                  <label data-setting="performance" className="row">
                     {tr("Share playback performance")}
                     <input
                       type="checkbox"
@@ -3210,7 +3210,7 @@ export function App({
                       "Optional. Send rounded startup and buffering timings, stream lookup, reuse, failure counts, CDN denials, recoveries and image cache hit rate to this server’s logs when leaving a video. No video or account identifiers.",
                     )}
                   </small>
-                  <label className="row">
+                  <label data-setting="errors" className="row">
                     {tr("Share error reports")}
                     <input
                       type="checkbox"
@@ -3285,7 +3285,7 @@ export function App({
               <>
                 <section>
                   <details className="releaseStats">
-                    <summary>{tr("Playback by release")}</summary>
+                    <summary data-setting="release">{tr("Playback by release")}</summary>
                     <p>{startupSummary()}</p>
                     <small>
                       {tr(

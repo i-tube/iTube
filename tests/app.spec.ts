@@ -277,6 +277,7 @@ async function fixture(
   advanced = false,
   preview = "Intro 0:34",
   openVideo = true,
+  statsExamples?: [string, string][],
 ) {
   await page.addInitScript((mode) => {
     if (!sessionStorage.getItem("test-relaunch"))
@@ -397,6 +398,12 @@ async function fixture(
           ownerText: { simpleText: "Blue" },
         },
       };
+      if (statsExamples) {
+        Object.assign(tile.videoRenderer, {
+          viewCountText: { simpleText: statsExamples[0][0] },
+          publishedTimeText: { simpleText: statsExamples[0][1] },
+        });
+      }
       if (req.continuation) {
         stats.more++;
         return r.fulfill({
@@ -405,6 +412,12 @@ async function fixture(
               tile,
               {
                 videoRenderer: {
+                  ...(statsExamples
+                    ? {
+                        viewCountText: { simpleText: statsExamples[1][0] },
+                        publishedTimeText: { simpleText: statsExamples[1][1] },
+                      }
+                    : {}),
                   title: { simpleText: "Lake" },
                   videoId: "12345678901",
                 },
@@ -14674,5 +14687,229 @@ test.describe("release 159 preview preferences", () => {
     await expect(
       page.getByRole("switch", { name: "Preview watch history" }),
     ).not.toBeChecked();
+  });
+});
+
+test.describe("release 160 settings navigation", () => {
+  test.use({ hasTouch: true });
+  async function open(page: Page) {
+    await fixture(page, "Off", false, "", false);
+    await page.getByLabel("Settings", { exact: true }).click();
+    const input = page.getByLabel("Search settings");
+    await input.tap();
+    return input;
+  }
+  const match = (page: Page, id: string) =>
+    page.locator('[data-jump="match-' + id + '"]');
+  const back = (page: Page) => page.getByLabel("Back to settings").click();
+  test("every signed-in destination lands at a real control", async ({
+    page,
+  }) => {
+    test.setTimeout(80000);
+    await open(page);
+    const ids = await page
+      .locator('[data-jump^="match-"]')
+      .evaluateAll((els) =>
+        els.map((el) => (el as HTMLElement).dataset.jump!.slice(6)),
+      );
+    expect(ids).toHaveLength(34);
+    for (const id of ids) {
+      await match(page, id).click();
+      const focused = page.locator('[data-setting="' + id + '"].settingFocus');
+      await expect(focused, id).toBeVisible();
+      await expect(focused, id).toBeInViewport();
+      await back(page);
+    }
+  });
+  test("local bilingual search and Enter leave lock playback unchanged", async ({
+    page,
+  }) => {
+    const input = await open(page);
+    await input.fill("SPERRBILDSCHIRM audio");
+    await expect(match(page, "lock")).toBeVisible();
+    await input.press("Enter");
+    await expect(page.getByLabel("Keep playing when locked")).toBeChecked();
+    await back(page);
+    await expect(input).toHaveValue("SPERRBILDSCHIRM audio");
+    await expect(match(page, "lock")).toBeFocused();
+  });
+  test("nested controls open safely and restore the results", async ({
+    page,
+  }) => {
+    const input = await open(page);
+    await input.fill("hide mixes");
+    await match(page, "mixes").click();
+    await expect(page.getByLabel("Hide mixes")).not.toBeChecked();
+    await expect(page.locator("details.feedChoices")).toHaveJSProperty(
+      "open",
+      true,
+    );
+    await back(page);
+    await expect(input).toHaveValue("hide mixes");
+  });
+  test("filter by section and reset an empty search on a narrow phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    const input = await open(page);
+    expect(
+      await page
+        .locator(".settingScopes button")
+        .evaluateAll((els) =>
+          els.every((el) => el.scrollWidth <= el.clientWidth + 1),
+        ),
+    ).toBe(true);
+    await page.locator(".settingScopes").getByText("Playback and data").click();
+    await expect(match(page, "theme")).toHaveCount(0);
+    await input.fill("theme");
+    await page.getByText("Show all settings").click();
+    await expect(match(page, "theme")).toBeVisible();
+    expect(
+      await page
+        .locator("dialog")
+        .evaluate((d) => d.scrollWidth - d.clientWidth),
+    ).toBeLessThan(2);
+  });
+  test("reorder, undo and persist pinned destinations without saving queries", async ({
+    page,
+  }) => {
+    const input = await open(page);
+    for (const id of ["lock", "theme"]) {
+      await match(page, id)
+        .locator("..")
+        .getByLabel(/^Pin ·/)
+        .click();
+    }
+    await input.fill("privateTestWord");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    const pins = page.locator('[data-jump^="pin-"]');
+    await page.getByLabel("Move to top · Theme").click();
+    await expect(pins.first()).toHaveAttribute("data-jump", "pin-theme");
+    await page.getByText("Undo shortcut change").click();
+    await expect(pins.first()).toHaveAttribute("data-jump", "pin-lock");
+    expect(
+      await page.evaluate(() => JSON.stringify(localStorage)),
+    ).not.toContain("privateTestWord");
+    await page.reload();
+    await page.getByLabel("Settings", { exact: true }).click();
+    await expect(pins).toHaveCount(2);
+    await pins.first().tap();
+    await expect(page.locator('[data-setting="lock"]')).toBeFocused();
+  });
+  test("recent matches are temporary and can be cleared", async ({ page }) => {
+    await open(page);
+    await match(page, "power").click();
+    await back(page);
+    await expect(page.locator('[data-jump="recent-power"]')).toBeVisible();
+    await page.locator(".settingsFinder h3 button").click();
+    await expect(page.locator('[data-jump="recent-power"]')).toHaveCount(0);
+  });
+  test("guest search omits account tools and another profile's pins", async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "itube:profile:00000000-0000-4000-8000-000000000001:settingsPins",
+        '["theme"]',
+      ),
+    );
+    await page.route("**/relay", (r) => {
+      const { url } = r.request().postDataJSON();
+      if (url.includes("sw.js_data"))
+        return r.fulfill({
+          body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+        });
+      const responseContext = {
+        mainAppWebResponseContext: { loggedOut: true },
+      };
+      return r.fulfill({ json: { responseContext } });
+    });
+    await page.goto("/");
+    await page.getByLabel("Settings", { exact: true }).click();
+    await expect(page.locator('[data-jump="pin-theme"]')).toHaveCount(0);
+    await page.getByLabel("Search settings").click();
+    for (const id of ["previewHistory", "account", "compare"])
+      await expect(match(page, id)).toHaveCount(0);
+    await match(page, "guest").click();
+    await expect(page.locator('[data-setting="guest"]')).toBeFocused();
+  });
+  test("German settings accept English search terms and show translated targets", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.addInitScript(() =>
+      localStorage.setItem("itube:language", "de"),
+    );
+    await fixture(page, "Off", false, "", false);
+    await page.getByLabel("Einstellungen", { exact: true }).click();
+    await page.getByLabel("Einstellungen suchen").fill("background audio");
+    await expect(match(page, "lock")).toContainText(
+      "Bei gesperrtem Bildschirm weiterspielen",
+    );
+    await match(page, "lock").click();
+    await expect(page.locator('[data-setting="lock"]')).toBeFocused();
+  });
+});
+
+test.describe("release 160 feed metadata", () => {
+  for (const width of [320, 375, 390, 430]) {
+    test(
+      "German view icon and full upload age at " + width,
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.addInitScript(() =>
+          localStorage.setItem("itube:language", "de"),
+        );
+        await fixture(page, "Off", false, "", false, [
+          ["39K views", "13 hours ago"],
+          ["115 Tsd. Aufrufe", "vor 9 Stunden"],
+        ]);
+        const stats = page.locator(".feedStats");
+        await expect(stats.locator(".feedCount")).toHaveText([
+          "39 Tsd.",
+          "115 Tsd.",
+        ]);
+        await expect(stats.locator(".feedAge")).toHaveText([
+          "vor 13 Std.",
+          "vor 9 Std.",
+        ]);
+        await expect(stats.locator("svg")).toHaveCount(2);
+        await expect(stats.first()).toHaveAttribute(
+          "title",
+          "39 Tsd. Aufrufe · vor 13 Std.",
+        );
+        expect(
+          await stats
+            .locator("span")
+            .evaluateAll((els) =>
+              els.every(
+                (el) =>
+                  el.clientWidth > 0 &&
+                  el.scrollWidth <= el.clientWidth + 1 &&
+                  el.getBoundingClientRect().right <= innerWidth,
+              ),
+            ),
+        ).toBe(true);
+        if (width >= 375)
+          expect(
+            await stats.evaluateAll((els) =>
+              els.every((el) => el.getBoundingClientRect().height < 25),
+            ),
+          ).toBe(true);
+      },
+    );
+  }
+  test("English counts and non-view labels remain distinct", async ({
+    page,
+  }) => {
+    await fixture(page, "Off", false, "", false, [
+      ["1.2M views", "2 weeks ago"],
+      ["800 watching", "Live"],
+    ]);
+    await expect(page.locator(".feedCount")).toHaveText("1.2M");
+    await expect(page.locator(".feedAge")).toHaveText("2w ago");
+    await expect(page.locator(".byline").last()).toContainText(
+      "800 watching · Live",
+    );
   });
 });

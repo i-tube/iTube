@@ -325,3 +325,97 @@ p.feedError[role="alert"] {
     animation: shortLoad 0.75s linear infinite;
   }
 }
+
+.settingSearch,
+.settingSearch label,
+.settingScopes,
+.settingMatch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settingSearch {
+  padding: 6px 0;
+}
+.settingSearch label {
+  background: var(--soft);
+  border-radius: 14px;
+  padding: 0 12px;
+  color: var(--dim);
+  flex: 1;
+  min-width: 0;
+}
+.settingSearch input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  background: transparent;
+  font: inherit;
+  color: var(--fg);
+  border: 0;
+  padding: 0;
+}
+.settingScopes {
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 6px 0;
+}
+.settingScopes button {
+  flex: none;
+  white-space: nowrap;
+  min-height: 38px;
+  padding-inline: 12px;
+  background: var(--soft);
+  border-radius: 14px;
+  font-size: 14px;
+}
+.settingScopes button[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--fg);
+}
+.settingsFinder section {
+  background: var(--panel);
+  border-radius: 16px;
+  padding-inline: 12px;
+}
+.settingMatch {
+  gap: 0;
+}
+.settingMatch + .settingMatch {
+  border-top: 1px solid var(--rule);
+}
+.settingMatch button {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--dim);
+}
+.settingMatch button:first-child {
+  flex: 1;
+  display: grid;
+  justify-content: stretch;
+  justify-items: start;
+  text-align: left;
+  gap: 3px;
+  padding: 11px 0;
+  color: var(--fg);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.preferences .settingMatch small {
+  padding: 0;
+  margin: 0;
+  font-size: 13px;
+}
+.settingsFinder h3 button,
+.settingSearch button,
+.settingsFinder .pinUndo {
+  color: light-dark(#065fd4, #65bfff);
+  min-height: 44px;
+  font-size: 15px;
+}
+.preferences .settingPage .settingFocus {
+  background: light-dark(#e1efff, #183350);
+  border-radius: 8px;
+  outline: 3px solid light-dark(#e1efff, #183350);
+  scroll-margin-top: 74px;
+}

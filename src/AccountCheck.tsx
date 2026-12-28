@@ -72,7 +72,7 @@ export function AccountCheck() {
   }
   return (
     <details>
-      <summary>{tr("Account diagnostics")}</summary>
+      <summary data-setting="account">{tr("Account diagnostics")}</summary>
       <small>
         {tr(
           "Reads the first pages of History, Playlists and notifications. Opening the inbox can clear YouTube’s unseen count. No edits are made. Results stay here.",
