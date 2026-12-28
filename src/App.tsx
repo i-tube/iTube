@@ -397,8 +397,11 @@ function Feed({
   const [generation, renew] = useState(0);
   const [unchanged, same] = useState(false);
   const [manual, pause] = useState(false);
+  const home = tab === "Home" && !route.selection;
+  const [archive, archiveFeeds] = useState<Page[]>([]);
   const [selectedFilter, choose] = useState(() => filters.get(key) || "All");
   const filter =
+    (selectedFilter === "New to feed" && (!home || !archive.length)) ||
     (!localRank && lenses.includes(selectedFilter)) ||
     (selectedFilter === "Mixes" &&
       (rulesLocal.mixes || !page?.layout?.some((r) => r.kind === "mix"))) ||
@@ -406,10 +409,12 @@ function Feed({
       !page?.layout?.some((r) => r.kind === "post"))
       ? "All"
       : selectedFilter;
+  const freshView = filter === "New to feed";
+  const checkFresh = filter === "All" || freshView;
   const ranked =
     localRank && tab === "Home" && !route.selection && lenses.includes(filter);
   useEffect(() => {
-    filters.set(key, filter);
+    filters.set(key, filter === "New to feed" ? "All" : filter);
     saveVisits();
   }, [filter, key]);
   const preview = usePreviewTarget(previews, page, filter);
@@ -423,7 +428,7 @@ function Feed({
   const searching = tab === "Search" && !arg;
   const remote = !local && !searching && tab !== "You";
   const [pendingHome, stage] = useState<Page>();
-  const home = tab === "Home" && !route.selection;
+
   const destination = useDestinations(
     user,
     home && !guest && visible && (filter === "Live" || filter === "Rediscover"),
@@ -437,7 +442,6 @@ function Feed({
     generation,
   );
   const [previousHome, rememberHome] = useState(new Set<string>());
-  const [archive, archiveFeeds] = useState<Page[]>([]);
   function commitHome(next: Page) {
     if (
       page?.items.length &&
@@ -465,11 +469,11 @@ function Feed({
       pendingHome &&
       !background &&
       !prev &&
-      filter === "All" &&
+      checkFresh &&
       Date.now() - (pendingHome.fetchedAt ?? 0) < 15 * 60000
         ? pendingHome
         : undefined;
-    if (home && pendingHome && !background && !prev && filter === "All")
+    if (home && pendingHome && !background && !prev && checkFresh)
       stage(undefined);
     refreshingQuietly.current = background;
     const seq = ++current.current;
@@ -525,7 +529,7 @@ function Feed({
           if (v.channel === arg && !v.avatar) v.avatar = owner?.picture;
         }
       }
-      if (home && mobile && page && !prev && !background && filter === "All")
+      if (home && mobile && page && !prev && !background && checkFresh)
         next = await freshRecommendations(
           user,
           page,
@@ -581,7 +585,7 @@ function Feed({
           (page?.items.length || page?.layout?.length)
         )
           throw Error();
-        if (mobile && filter === "All") balanceHome(next, page, progress, user);
+        if (mobile && checkFresh) balanceHome(next, page, progress, user);
         const unchanged =
           !!page && JSON.stringify(page.layout) === JSON.stringify(next.layout);
         if (
@@ -745,7 +749,7 @@ function Feed({
   useEffect(() => {
     if (previous.current !== refresh) {
       previous.current = refresh;
-      choose("All");
+      if (!freshView) choose("All");
       void load();
       return;
     }
@@ -1013,18 +1017,28 @@ function Feed({
           ).values(),
         ]
       : channelItems;
-  const list = (shelf ? items.filter((v) => !v.short) : liveRows).filter(
-    (v) =>
-      filter === "Discover" ||
-      ranked ||
-      filter === "All" ||
-      (filter === "Shorts"
-        ? v.short
-        : filter === "Live"
-          ? v.live || !!v.upcoming
-          : filter === "Unwatched"
-            ? !progress(v)
-            : progress(v) > 0 && progress(v) < 98),
+  const earlierIds = freshView
+    ? new Set(
+        archive.flatMap((p) =>
+          p.items
+            .filter((v) => !v.short && !v.live && !v.upcoming)
+            .map((v) => v.id),
+        ),
+      )
+    : undefined;
+  const list = (shelf ? items.filter((v) => !v.short) : liveRows).filter((v) =>
+    earlierIds
+      ? !v.short && !v.live && !v.upcoming && !earlierIds.has(v.id)
+      : filter === "Discover" ||
+        ranked ||
+        filter === "All" ||
+        (filter === "Shorts"
+          ? v.short
+          : filter === "Live"
+            ? v.live || !!v.upcoming
+            : filter === "Unwatched"
+              ? !progress(v)
+              : progress(v) > 0 && progress(v) < 98),
   );
   const popular =
     channel && section === "Featured" && !needle
@@ -1273,6 +1287,7 @@ function Feed({
           {[
             "All",
             ...(localRank && home ? lenses : []),
+            ...(home && archive.length ? ["New to feed"] : []),
             ...(home ? ["Discover"] : []),
             "Shorts",
             "Unwatched",
@@ -1316,7 +1331,10 @@ function Feed({
                 !hidden.has(v.channel) &&
                 allowed(v, rulesLocal)
               }
-              clear={() => archiveFeeds([])}
+              clear={() => {
+                archiveFeeds([]);
+                if (freshView) choose("All");
+              }}
               restore={(p) => {
                 if (loading.current) return;
                 choose("All");
@@ -1344,6 +1362,12 @@ function Feed({
             </button>
           ))}
         </div>
+      )}
+      {freshView && (
+        <small className="discoverHint">
+          {tr("Regular videos missing from all earlier feeds this visit.")} ·{" "}
+          {list.length}
+        </small>
       )}
       {home && filter === "Discover" && (
         <small className="discoverHint">
@@ -1637,9 +1661,13 @@ function Feed({
               ? tr("Videos you play as a guest appear here.")
               : local
                 ? tr("Save videos from the ⋮ menu to find them here.")
-                : items.length || needle
-                  ? tr("No matches in the videos loaded so far.")
-                  : tr("No results found.")}
+                : freshView
+                  ? tr(
+                      "No new videos here. Try another refresh or return to All.",
+                    )
+                  : items.length || needle
+                    ? tr("No matches in the videos loaded so far.")
+                    : tr("No results found.")}
           </div>
         )}
       {error && (
@@ -3290,7 +3318,9 @@ export function App({
               <>
                 <section>
                   <details className="releaseStats">
-                    <summary data-setting="release">{tr("Playback by release")}</summary>
+                    <summary data-setting="release">
+                      {tr("Playback by release")}
+                    </summary>
                     <p>{startupSummary()}</p>
                     <small>
                       {tr(

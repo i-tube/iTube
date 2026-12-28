@@ -1,5 +1,15 @@
 # Using iTube
 
+## Find different recommendations (1.63)
+
+After Home changes, swipe along the filter row to **New to feed**. This shows regular videos absent from up to three earlier feeds during this Home visit. An older upload can be new to the feed. A video that disappears for one refresh and comes back is still a repeat. Refresh again to keep looking or tap **All** to return. YouTube can return only repeats.
+
+Open **Recent feeds → All earlier feeds** to compare the current feed with the combined earlier selection. **Earlier only** recovers missing recommendations once each. **Repeated** shows current videos that appeared before. Each row counts feeds containing the video, including the current feed. Select an individual feed to restore it.
+
+- Choose **Most appearances** for frequent suggestions or **Unwatched only** to hide videos with progress. Group counts are before filtering.
+- Search across title and channel in any word order. **Select displayed** checks the current batch for saving or queueing. Use **Load more** to include more rows.
+- The comparison uses in-memory snapshots. Clearing them or leaving Home ends the comparison. The separate short-term refresh history still helps rank repeats. No additional polling or YouTube permissions are needed.
+
 ## Playback interruptions (1.62)
 
 Open **Playback settings → Playback timeline** after a stutter. **Freeze readings** holds the latest 30 samples and 24 events for inspection while playback continues. **Resume updates** returns to the live window. **Issues only** filters the list on screen. Copying still includes surrounding events from the displayed window.

@@ -80,3 +80,17 @@
   object-fit: cover;
   border-radius: 8px;
 }
+.feedReview summary {
+  font-size: 14px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 8px 0;
+}
+.feedReview .reviewActions button {
+  padding: 8px 10px;
+  font-size: 14px;
+}
+.feedReview .reviewActions button[title] {
+  margin-left: auto;
+  min-width: 44px;
+}
