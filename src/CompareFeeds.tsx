@@ -117,7 +117,7 @@ export function CompareFeeds({ user }: { user: Client }) {
   }
   return (
     <>
-      <button disabled={busy} onClick={run}>
+      <button data-setting="compare" disabled={busy} onClick={run}>
         <ListChecks />
         {busy ? tr("Comparing Home feeds…") : tr("Compare Home feeds")}
       </button>

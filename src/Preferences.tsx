@@ -47,7 +47,7 @@ export function useAppearance() {
     controls: (
       <>
         <section>
-          <label className="row">
+          <label data-setting="language" className="row">
             {tr("Interface language")}
             <select
               aria-label={tr("Interface language")}
@@ -62,7 +62,7 @@ export function useAppearance() {
               <option value="de">{tr("Deutsch")}</option>
             </select>
           </label>
-          <label className="row">
+          <label data-setting="theme" className="row">
             {tr("Theme")}
             <select
               aria-label={tr("Theme")}
@@ -74,7 +74,7 @@ export function useAppearance() {
               <option value="light">{tr("Light")}</option>
             </select>
           </label>
-          <label className="row">
+          <label data-setting="compact" className="row">
             {tr("Compact feed")}
             <input
               type="checkbox"
@@ -83,7 +83,7 @@ export function useAppearance() {
               onChange={(e) => change({ compact: e.target.checked })}
             />
           </label>
-          <label className="row">
+          <label data-setting="glass" className="row">
             {tr("Reduce transparency")}
             <input
               type="checkbox"
@@ -92,7 +92,7 @@ export function useAppearance() {
               onChange={(e) => change({ solid: e.target.checked })}
             />
           </label>
-          <label className="row">
+          <label data-setting="history" className="row">
             {tr("Show History before Shorts")}
             <input
               type="checkbox"
@@ -101,7 +101,7 @@ export function useAppearance() {
               onChange={(e) => change({ historyFirst: e.target.checked })}
             />
           </label>
-          <label className="row">
+          <label data-setting="hold" className="row">
             {tr("Hold to pause Shorts")}
             <input
               type="checkbox"
@@ -110,7 +110,7 @@ export function useAppearance() {
               onChange={(e) => change({ pauseShort: e.target.checked })}
             />
           </label>
-          <label className="row">
+          <label data-setting="speed" className="row">
             {tr("Hold to speed up")}
             <select
               value={prefs.hold}
@@ -134,7 +134,7 @@ function ShortcutGuide() {
   const [message, set] = useState("");
   return (
     <>
-      <h3>{tr("Apple Shortcuts")}</h3>
+      <h3 data-setting="links">{tr("Apple Shortcuts")}</h3>
       <section>
         <ol>
           <li>
@@ -190,7 +190,7 @@ export function LockPlayback({
 }) {
   return (
     <>
-      <label className="row">
+      <label data-setting="lock" className="row">
         {tr("Keep playing when locked")}
         <input
           type="checkbox"

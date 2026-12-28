@@ -329,7 +329,7 @@ export function DiscoverySettings({
 }) {
   return (
     <section>
-      <label className="row">
+      <label data-setting="local" className="row">
         {tr("Local recommendations")}
         <input
           role="switch"
@@ -346,7 +346,7 @@ export function DiscoverySettings({
           "Unlock five extra Home feeds. Rank regular videos on this device using visible cards, viewing time, completions, recurring topics, quick exits and ratings. Turning this off stops learning.",
         )}
       </small>
-      <label className="row">
+      <label data-setting="fresh" className="row">
         {tr("Look deeper on refresh")}
         <input
           type="checkbox"

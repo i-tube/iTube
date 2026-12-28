@@ -1,3 +1,4 @@
+import { SettingsFinder, type Destination } from "./SettingsFinder";
 import { tr } from "./locale";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -27,7 +28,7 @@ const sections = {
   diagnostics: ["Diagnostics", Activity, "#d86d19"],
   links: ["Open links from iPhone", Smartphone, "#2678e5"],
 } as const;
-type Section = keyof typeof sections;
+export type Section = keyof typeof sections;
 
 export function SettingsSheet({
   pages,
@@ -44,6 +45,16 @@ export function SettingsSheet({
   updates: ReturnType<typeof useUpdates>;
   imports: ReactNode;
 }) {
+  const [finding, search] = useState(false);
+  const [jump, select] = useState<Destination>();
+  const from = useRef("");
+  function open(d: Destination, group: string) {
+    from.current = group + "-" + d.id;
+    const dialog = body.current!.closest("dialog")!;
+    last.current = { section: d.section, scroll: dialog.scrollTop };
+    select(d);
+    go(d.section);
+  }
   const [page, go] = useState<Section>();
   const body = useRef<HTMLDivElement>(null);
   const last = useRef<{ section: Section; scroll: number } | undefined>(
@@ -52,14 +63,46 @@ export function SettingsSheet({
   useLayoutEffect(() => {
     const dialog = body.current!.closest("dialog")!;
     if (!last.current) return;
-    const target = page
-      ? dialog.querySelector<HTMLElement>("header strong")
-      : dialog.querySelector<HTMLElement>(
-          '[data-page="' + last.current.section + '"]',
+    if (page && jump) {
+      const highlight = () => {
+        const el = body.current?.querySelector<HTMLElement>(
+          '[data-setting="' + jump.id + '"]',
         );
+        if (!el) return false;
+        const details = el.closest("details");
+        if (details) details.open = true;
+        el.tabIndex = -1;
+        el.classList.add("settingFocus");
+        el.focus({ preventScroll: true });
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+        return true;
+      };
+      if (highlight()) return;
+      const observer = new MutationObserver(() => {
+        if (highlight()) observer.disconnect();
+      });
+      observer.observe(body.current!, { childList: true, subtree: true });
+      return () => observer.disconnect();
+    }
+    const target =
+      !page && jump
+        ? body.current!.querySelector<HTMLElement>(
+            '[data-jump="' + from.current + '"]',
+          )
+        : page
+          ? dialog.querySelector<HTMLElement>("header strong")
+          : dialog.querySelector<HTMLElement>(
+              '[data-page="' + last.current.section + '"]',
+            );
     target?.focus({ preventScroll: true });
     dialog.scrollTop = page ? 0 : last.current.scroll;
-  }, [page]);
+    if (!page && jump && target) {
+      const bounds = target.getBoundingClientRect();
+      const area = dialog.getBoundingClientRect();
+      if (bounds.top < area.top + 64 || bounds.bottom > area.bottom)
+        target.scrollIntoView({ block: "center", behavior: "instant" });
+    }
+  }, [page, jump]);
   function entry(key: Section) {
     const [label, Icon, color] = sections[key];
     return (
@@ -71,6 +114,7 @@ export function SettingsSheet({
             section: key,
             scroll: body.current!.closest("dialog")!.scrollTop,
           };
+          select(undefined);
           go(key);
         }}
       >
@@ -87,11 +131,23 @@ export function SettingsSheet({
       back={page ? () => go(undefined) : undefined}
     >
       <div className="preferences" ref={body}>
+        <SettingsFinder
+          hidden={!!page}
+          guest={guest}
+          active={finding}
+          toggle={search}
+          open={open}
+          labels={
+            Object.fromEntries(
+              Object.entries(sections).map(([k, v]) => [k, v[0]]),
+            ) as Record<Section, string>
+          }
+        />
         {page ? (
           <div key={page} className="settingPage">
             {pages[page]}
           </div>
-        ) : (
+        ) : finding ? null : (
           <>
             <h3>{tr("Preferences")}</h3>
             <section>

@@ -254,7 +254,7 @@ export default function Backup() {
   }
   return (
     <>
-      <h3>{tr("Local backup")}</h3>
+      <h3 data-setting="backup">{tr("Local backup")}</h3>
       <Vault
         sync={syncProfile(settings, video)}
         snapshot={snapshot}

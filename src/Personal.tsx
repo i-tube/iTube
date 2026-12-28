@@ -49,7 +49,7 @@ export function FilterOptions({
     <>
       <h3>{tr("Home and subscriptions")}</h3>
       <section>
-        <label className="row">
+        <label data-setting="watched" className="row">
           {tr("Hide watched videos")}
           <input
             type="checkbox"
@@ -73,7 +73,11 @@ export function FilterOptions({
               ["repeats", "Hide videos from the previous refresh"],
             ] as const
           ).map(([key, title]) => (
-            <label key={key} className="row">
+            <label
+              data-setting={key === "shorts" ? "shortsHidden" : key}
+              key={key}
+              className="row"
+            >
               {tr(title)}
               <input
                 type="checkbox"

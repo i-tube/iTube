@@ -125,7 +125,7 @@ export function Reading({ offline = false }: { offline?: boolean }) {
       className="lab reading"
       onToggle={(e) => expand(e.currentTarget.open)}
     >
-      <summary>
+      <summary data-setting="offline">
         {tr("Offline library · ")}
         {items.length}
       </summary>
