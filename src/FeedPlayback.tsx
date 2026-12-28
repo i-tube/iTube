@@ -1,3 +1,4 @@
+import { Context } from "./library";
 import { tr } from "./locale";
 import { supportsMedia } from "./directMedia";
 import {
@@ -9,7 +10,13 @@ import {
   observeFeedSize,
 } from "./feedScroll";
 import { pairAudio } from "./directMedia";
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { Pause, Play, Volume2, VolumeX, Captions } from "lucide-react";
 import { offer } from "./handoff";
 import { clock } from "./chapters";
@@ -33,6 +40,9 @@ export function usePreviewTarget(
   page: Page | undefined,
   filter: string,
 ) {
+  const {
+    previewPrefs: { delay },
+  } = useContext(Context);
   const [id, select] = useState<string>();
   useLayoutEffect(() => {
     if (!enabled || !page) {
@@ -95,8 +105,11 @@ export function usePreviewTarget(
         });
       // Resolve the same card the preview will use, without starting media
       // until the scroll has settled. A tap can join this request.
-      lookup = window.setTimeout(() => choose(true), 150);
-      timer = window.setTimeout(() => choose(), 540);
+      lookup = window.setTimeout(
+        () => choose(true),
+        Math.max(100, delay - 390),
+      );
+      timer = window.setTimeout(() => choose(), delay);
     }
     document.addEventListener(
       "pointerover",
@@ -154,7 +167,7 @@ export function usePreviewTarget(
       resize.disconnect();
       dialogs.disconnect();
     };
-  }, [enabled, page, filter]);
+  }, [enabled, page, filter, delay]);
   return enabled ? id : undefined;
 }
 
@@ -226,13 +239,15 @@ export function FeedPlayback({
   progress: number;
   media: RefObject<HTMLVideoElement | null>;
 }) {
+  const { previewPrefs: prefs } = useContext(Context);
+  const [blocked, block] = useState(false);
   const [ready, reveal] = useState(false);
   const [failed, fail] = useState(false);
   const [muted, mute] = useState(true);
   const [paused, pause] = useState(false);
   const [track, caption] = useState<TextTrack>();
-  const [cc, showCC] = useState(true);
-  const captions = useRef(true);
+  const [cc, showCC] = useState(prefs.captions);
+  const captions = useRef(prefs.captions);
   const [duration, setLength] = useState(0);
   const [time, tick] = useState(0);
   const start = useRef(progress);
@@ -251,17 +266,25 @@ export function FeedPlayback({
     const fallback = () => {
       if (!signal.aborted) fail(true);
     };
-    function guard() {
+    function clearGuard() {
       clearTimeout(timer);
+      timer = 0;
+    }
+    function guard() {
+      if (timer) return;
       timer = window.setTimeout(fallback, 10000);
     }
+    video.addEventListener("play", guard, { signal });
     function tracks() {
       const available = Array.from(video.textTracks).filter(
         (t) => t.kind === "captions" || t.kind === "subtitles",
       );
-      const lang = navigator.language.split("-")[0];
+      const device = navigator.language.toLowerCase().split("-")[0];
+      const byLanguage = (lang: string) =>
+        available.find((t) => t.language?.toLowerCase().split("-")[0] === lang);
       const selected =
-        available.find((t) => t.language?.split("-")[0] === lang) ??
+        byLanguage(prefs.language === "auto" ? device : prefs.language) ??
+        byLanguage(device) ??
         available[0];
       for (const t of available)
         t.mode = t === selected && captions.current ? "showing" : "disabled";
@@ -286,10 +309,48 @@ export function FeedPlayback({
       },
       { signal },
     );
+    let played = 0,
+      previous = video.currentTime,
+      capped = false,
+      started = false;
+    video.addEventListener(
+      "seeked",
+      () => {
+        previous = video.currentTime;
+      },
+      { signal },
+    );
+    video.addEventListener(
+      "timeupdate",
+      () => {
+        const delta = video.currentTime - previous;
+        previous = video.currentTime;
+        if (
+          !started ||
+          video.paused ||
+          video.seeking ||
+          document.hidden ||
+          delta <= 0
+        )
+          return;
+        clearGuard();
+        if (capped || !prefs.limit || delta > 2) return;
+        played += delta;
+        if (played >= prefs.limit) {
+          capped = true;
+          video.pause();
+          pause(true);
+        }
+      },
+      { signal },
+    );
     video.addEventListener(
       "playing",
       () => {
-        clearTimeout(timer);
+        previous = video.currentTime;
+        started = true;
+        block(false);
+        clearGuard();
         tracks();
         reveal(true);
         pause(false);
@@ -299,7 +360,7 @@ export function FeedPlayback({
     video.addEventListener(
       "pause",
       () => {
-        if (video.currentTime > 0) clearTimeout(timer);
+        if (started) clearGuard();
         pause(true);
       },
       { signal },
@@ -382,7 +443,15 @@ export function FeedPlayback({
         deadline: mediaDeadline(stream),
         kind: "preview",
       });
-      await video.play();
+      try {
+        await video.play();
+      } catch (error) {
+        if (signal.aborted) return;
+        if ((error as Error)?.name === "NotAllowedError") {
+          clearGuard();
+          block(true);
+        } else fallback();
+      }
     }
     void load().catch(fallback);
     return () => {
@@ -397,7 +466,7 @@ export function FeedPlayback({
       video.removeAttribute("src");
       video.load();
     };
-  }, [item.id, failed, media, historyUser]);
+  }, [item.id, failed, media, historyUser, prefs]);
   if (failed) return null;
   function toggleSound() {
     const video = media.current!;
@@ -411,7 +480,25 @@ export function FeedPlayback({
       });
   }
   return (
-    <div className={"feedPlayback" + (ready ? " ready" : "")}>
+    <div
+      className={
+        "feedPlayback" + (ready ? " ready" : blocked ? " blocked" : "")
+      }
+    >
+      {blocked && !ready && (
+        <button
+          className="startPreview"
+          onClick={() => {
+            const video = media.current!;
+            void video.play().catch(() => {
+              if (media.current === video) fail(true);
+            });
+          }}
+        >
+          <Play size={16} />
+          {tr("Play preview")}
+        </button>
+      )}
       <video
         ref={media}
         muted={muted}
