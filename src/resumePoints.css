@@ -1,0 +1,61 @@
+.resumePoints {
+  margin: 6px 0;
+  min-width: 0;
+  font-size: 15px;
+}
+.resumePoints summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.resumePoints summary::after {
+  content: "›";
+  margin-left: auto;
+  font-size: 21px;
+  color: var(--dim);
+}
+.resumePoints[open] summary::after {
+  transform: rotate(90deg);
+}
+.resumePoints label,
+.resumePoints > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  border-top: 1px solid var(--hair);
+}
+.resumePoints select {
+  background: var(--soft);
+  border: none;
+  border-radius: 16px;
+  min-height: 44px;
+  font-size: 16px;
+  padding: 8px;
+  color: inherit;
+}
+.resumePoints button {
+  min-height: 44px;
+  font-size: 15px;
+  text-align: left;
+  color: light-dark(#065fd4, #65baff);
+}
+.resumePoints > div button:first-child {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  justify-content: stretch;
+  justify-items: start;
+  gap: 4px;
+  padding: 10px 0;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.resumePoints small {
+  display: block;
+  font-size: 13px;
+  color: var(--dim);
+}

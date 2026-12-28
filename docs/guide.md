@@ -1,6 +1,16 @@
 # Using iTube
 
-## What's new in 1.54
+## What's new in 1.55
+
+**Lost your place?** Open **Playback settings → Resume options** on a recorded video. Compare the saved position on this device with any history estimate already available from the video. The estimate comes from percentage watched and can be approximate or stale. [YouTube's public API does not expose watch history](https://developers.google.com/youtube/data/revision_history). iTube makes no extra history request for this feature.
+
+- After a jump of at least 30 seconds, look for **Earlier position**. iTube keeps up to five distinct points per video in this profile. Near-duplicate positions and points within ten seconds of either end are omitted. Chapter names appear when available. Choose a rewind of 5, 10, 30 or 60 seconds to replay the lead-in. Selecting a time exits a replay loop or chapter sequence and keeps paused playback paused.
+- From **Continue watching → View all**, expand **Resume options** for a video with a known duration. Tap a point to play, or choose **Queue** beside it to set a fixed start without interrupting playback. An existing queue entry keeps its place and uses the new start.
+- **Clear earlier positions** preserves the current resume time. **Undo clear** is available while the panel stays mounted. The earlier points share the local position's retention and removal rules. They are separate from named chapter sequences. Shorts, live streams and audio-only podcast progress use their existing behavior.
+
+A completed seek can now save locally while paused. An interrupted seek leaves the last confirmed point available for Retry. [WebKit storage can be evicted](https://webkit.org/blog/14403/updates-to-storage-policy/) and iOS can suspend the app before a seek finishes.
+
+## 1.54
 
 **Save a chapter sequence.** In **Chapters → Chapter sequence**, pick chapters, set their order, passes and finish behavior, then enter a name and tap **Save sequence**. Save up to 100 sequences per profile, with up to 200 chapters each. Reusing a name on the same video offers **Replace saved sequence**.
 
