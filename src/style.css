@@ -4932,3 +4932,46 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 }
 .searchControl p { color: var(--muted); line-height: 1.4; padding-bottom: 8px; }
 .searchControl button { min-height: 44px; }
+
+.pasteTools summary {
+  font-size: 15px;
+  font-weight: 600;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.pasteOrder,.pasteTools > div,.timeVariants {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+}
+.pasteOrder .row {
+  flex:1;
+  gap:6px;
+  font-size:14px;
+}
+.pasteOrder button,.pasteTools button,.timeVariants button {
+  min-height:44px;
+  min-width:44px;
+  border-radius:16px;
+  font-size:14px;
+  padding:6px 12px;
+  background:var(--soft);
+}
+.pasteTools button {flex:1 1 124px;}
+.timeVariants button[aria-pressed=true] {
+  background:var(--fg);
+  color:var(--bg);
+}
+.pasteVideo textarea {
+  width:100%;
+  min-height:88px;
+  box-sizing:border-box;
+  font-size:16px;
+  padding:10px;
+  color:inherit;
+  background:var(--soft);
+  border:none;
+  border-radius:12px;
+}
+.pasteTools input {margin-top:10px;box-sizing:border-box;}

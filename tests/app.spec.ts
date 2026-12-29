@@ -7834,6 +7834,123 @@ test.describe("clipboard links", () => {
     expect(await page.evaluate(() => Reflect.get(window, "reads"))).toBe(1);
     return sheet;
   }
+  test("release 165 · narrow German sheet and clean clipboard write", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.addInitScript(() => {
+      localStorage.setItem("itube:language", "de");
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          readText: async () =>
+            "youtu.be/abcdefghijk?t=42 youtu.be/abcdefghijk?t=85 youtube.com/shorts/otherclip12?si=private",
+          writeText: async (text: string) =>
+            Reflect.set(window, "output165", text),
+        },
+      });
+    });
+    await fixture(page, "Off", false, "", false);
+    await page
+      .locator("header button:has(.lucide-clipboard-paste)")
+      .first()
+      .tap();
+    const d = page.getByRole("dialog");
+    await d.getByText("Sortieren und teilen").click();
+    await d.getByText("Bereinigte YouTube-Links kopieren").click();
+    await expect(d.getByText("Links kopiert")).toBeVisible();
+    expect(await page.evaluate(() => Reflect.get(window, "output165"))).toBe(
+      "https://youtu.be/abcdefghijk?t=42\nhttps://www.youtube.com/shorts/otherclip12",
+    );
+    expect(await d.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  });
+  test("release 165 · combine messages, choose a duplicate time and copy selected clean links", async ({
+    page,
+  }) => {
+    const d = await setup(
+      page,
+      "private note youtu.be/abcdefghijk?t=42&si=private",
+    );
+    await expect(d).toContainText("Start at 0:42");
+    await d.getByText("Organize and share").click();
+    await d.getByText("Paste more links").click();
+    const field = d.getByLabel("Additional links");
+    await field.fill("nothing valid");
+    await expect(d.getByRole("status")).toContainText("No additional");
+    await field.fill(
+      "youtube.com/watch?v=abcdefghijk&t=60&end=82 youtu.be/12345678901?t=9",
+    );
+    await expect(d.locator(".pasteEntry")).toHaveCount(2);
+    await d.getByText("1:00 – 1:22", { exact: true }).click();
+    await d.getByLabel("Move up", { exact: true }).last().click();
+    await d.getByText("Copy clean YouTube links").click();
+    await expect(d.getByLabel("Select links to copy")).toHaveValue(
+      "https://youtu.be/12345678901?t=9\nhttps://youtu.be/abcdefghijk?t=60&end=82",
+    );
+    await d.getByLabel("Include in queue").first().uncheck();
+    await expect(d.getByLabel("Select links to copy")).toHaveCount(0);
+    await d.getByText("Copy clean YouTube links").click();
+    await expect(d.getByLabel("Select links to copy")).toHaveValue(
+      "https://youtu.be/abcdefghijk?t=60&end=82",
+    );
+    expect(
+      await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])),
+    ).not.toContain("private note");
+    expect(await page.evaluate(() => Reflect.get(window, "reads"))).toBe(1);
+  });
+  test("release 165 · order and bulk selection keep the requested queue", async ({
+    page,
+  }) => {
+    const d = await setup(
+      page,
+      "youtu.be/abcdefghijk youtube.com/shorts/otherclip12 youtu.be/12345678901",
+    );
+    await d.getByText("Organize and share").click();
+    await d.getByText("Deselect all").click();
+    await expect(d.locator("button.queueAll")).toBeDisabled();
+    await d.getByText("Select all", { exact: true }).click();
+    await expect(d.getByText("Queue all 3 videos")).toBeEnabled();
+    await d.getByText("Exclude Shorts").click();
+    await d.getByLabel("Move up", { exact: true }).last().click();
+    await d.getByLabel("Move down", { exact: true }).first().click();
+    await d.getByText("Queue selected 2 videos").click();
+    await page.getByLabel("Queue", { exact: true }).click();
+    await expect(page.locator(".queueItem strong")).toHaveText([
+      "Lake",
+      "Ocean sunset",
+    ]);
+  });
+  test("release 165 · queue next preserves waiting videos", async ({
+    page,
+  }) => {
+    const d = await setup(page, "youtu.be/abcdefghijk");
+    await d.getByText("Add to queue").tap();
+    await page.evaluate(
+      () =>
+        (navigator.clipboard.readText = async () =>
+          "youtu.be/12345678901?t=17"),
+    );
+    await page.getByRole("button", { name: paste }).tap();
+    await d.getByText("Organize and share").tap();
+    await d.getByText("Queue next · 1").tap();
+    await page.getByLabel("Queue", { exact: true }).tap();
+    await expect(page.locator(".queueItem strong")).toHaveText([
+      "Lake",
+      "Ocean sunset",
+    ]);
+  });
+  test("release 165 · manual iTube copy preserves explicit zero", async ({
+    page,
+  }) => {
+    const d = await setup(page, "youtu.be/abcdefghijk?t=0&si=secret");
+    await d.getByText("Timing and sharing").click();
+    await d.getByText("Copy iTube link").click();
+    await expect(d.getByLabel("Select links to copy")).toHaveValue(
+      new URL(page.url()).origin +
+        "/#share=" +
+        encodeURIComponent("https://youtu.be/abcdefghijk?t=0"),
+    );
+  });
   test("release 145 · search honors embed bounds without storing the URL", async ({
     page,
   }) => {

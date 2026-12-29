@@ -2011,9 +2011,10 @@ export function App({
     (v, time) => {
       play(v, undefined, time);
     },
-    (items) => {
+    (items, first) => {
       const ids = new Set(items.map((v) => v.id));
-      updateQueue([...upNext.filter((v) => !ids.has(v.id)), ...items]);
+      const rest = upNext.filter((v) => !ids.has(v.id));
+      updateQueue(first ? [...items, ...rest] : [...rest, ...items]);
       notify(
         items.length === 1
           ? "Added to queue"
