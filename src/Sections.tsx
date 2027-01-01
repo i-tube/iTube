@@ -11,7 +11,7 @@ import {
 } from "react";
 import { read, store, Context, Thumbnail } from "./library";
 import type { Video } from "./browser";
-import { clock, type Chapter } from "./chapters";
+import { clock, timestamp, type Chapter } from "./chapters";
 type Line = { start: number; end: number; text: string };
 type Index = { video: Video; lines: Line[] };
 const index = () => read<Index[]>("transcriptIndex", []);
@@ -34,8 +34,14 @@ function prepare({ video, lines }: Index) {
 function hits(
   { text, starts, lines }: ReturnType<typeof prepare>,
   term: string,
+  whole: boolean,
+  from: number,
+  until: number,
 ) {
-  if (!term) return [];
+  const within = (i: number) =>
+    lines[i].start >= from && lines[i].start < until;
+  if (!term)
+    return lines.flatMap((_, i) => (within(i) ? [{ first: i, last: i }] : []));
   const results: { first: number; last: number }[] = [];
   let i = 0;
   for (
@@ -44,7 +50,15 @@ function hits(
     p = text.indexOf(term, p + term.length)
   ) {
     while (starts[i + 1] <= p) i++;
-    if (results.at(-1)?.first === i) continue;
+    if (!within(i) || results.at(-1)?.first === i) continue;
+    if (
+      whole &&
+      (/[\p{L}\p{N}_]$/u.test(text.slice(Math.max(0, p - 2), p)) ||
+        /^[\p{L}\p{N}_]/u.test(
+          text.slice(p + term.length, p + term.length + 2),
+        ))
+    )
+      continue;
     let last = i;
     while (starts[last + 1] < p + term.length) last++;
     if (last < lines.length) results.push({ first: i, last });
@@ -53,33 +67,42 @@ function hits(
 }
 function TranscriptCard({
   entry,
+  found,
+  context,
+  lead,
+  filtered,
   term,
   forget,
   close,
 }: {
   entry: ReturnType<typeof prepare>;
+  found: ReturnType<typeof hits> | null;
+  context: number;
+  lead: number;
+  filtered: boolean;
   term: string;
   forget: () => void;
   close: () => void;
 }) {
-  const { play } = useContext(Context);
+  const { play, batch } = useContext(Context);
   const { video, lines } = entry;
   const [limit, more] = useState(20);
-  const [open, expand] = useState(!!term);
+  const [open, expand] = useState(filtered);
   const [active, pick] = useState<number>();
   const [message, tell] = useState("");
   const [fallback, manual] = useState("");
-  const found = useMemo(() => hits(entry, term), [entry, term]);
-  if (term && !found.length) return null;
-  const count = term ? found.length : lines.length;
+  const count = found?.length ?? lines.length;
   const shown = !open
     ? []
-    : term
+    : found
       ? found.slice(0, limit)
       : lines.slice(0, limit).map((_, i) => ({ first: i, last: i }));
+  function start(line: Line) {
+    return Math.max(0, line.start - lead);
+  }
   function jump(line: Line) {
     close();
-    play(video, undefined, line.start);
+    play(video, undefined, start(line));
   }
   return (
     <section className="indexCard">
@@ -136,18 +159,14 @@ function TranscriptCard({
             </div>
             {selected && (
               <div className="indexActions">
-                {first > 0 && (
-                  <button onClick={() => jump(lines[first - 1])}>
-                    <time>{clock(lines[first - 1].start)}</time>{" "}
-                    {lines[first - 1].text}
+                {[
+                  ...lines.slice(Math.max(0, first - context), first),
+                  ...lines.slice(last + 1, last + 1 + context),
+                ].map((near, i) => (
+                  <button key={i} onClick={() => jump(near)}>
+                    <time>{clock(near.start)}</time> {near.text}
                   </button>
-                )}
-                {last + 1 < lines.length && (
-                  <button onClick={() => jump(lines[last + 1])}>
-                    <time>{clock(lines[last + 1].start)}</time>{" "}
-                    {lines[last + 1].text}
-                  </button>
-                )}
+                ))}
                 <div className="personalChips">
                   <button
                     onClick={() => {
@@ -188,6 +207,15 @@ function TranscriptCard({
                   >
                     {tr("Copy timed link")}
                   </button>
+                  {!video.short && !video.live && !video.upcoming && (
+                    <button
+                      onClick={() =>
+                        batch("append", [{ ...video, queueStart: start(line) }])
+                      }
+                    >
+                      {tr("Queue passage")} · {clock(start(line))}
+                    </button>
+                  )}
                 </div>
                 {fallback && (
                   <input
@@ -222,6 +250,43 @@ export function TranscriptLibrary({ close }: { close: () => void }) {
   const [error, warn] = useState("");
   const prepared = useMemo(() => list.map(prepare), [list]);
   const term = fold(query);
+  const [whole, exact] = useState(false),
+    [ranked, rank] = useState(false);
+  const [creator, channel] = useState(""),
+    [lower, begin] = useState(""),
+    [upper, end] = useState("");
+  const [context, radius] = useState(1),
+    [lead, rewind] = useState(0);
+  const from = lower.trim() ? timestamp(lower.trim()) : 0;
+  const until = upper.trim() ? timestamp(upper.trim()) : Infinity;
+  const invalid = from === undefined || until === undefined || from >= until;
+  const filtered = !!term || !!lower.trim() || !!upper.trim();
+  const results = useMemo(() => {
+    if (from === undefined || until === undefined || from >= until) return [];
+    const rows = prepared
+      .filter(
+        (e) =>
+          (!scope || e.video.id === scope) &&
+          (!creator || e.video.by === creator),
+      )
+      .map((entry) => ({
+        entry,
+        found: filtered ? hits(entry, term, whole, from, until) : null,
+      }))
+      .filter((r) => r.found === null || r.found.length);
+    if (ranked && term)
+      rows.sort((a, b) => (b.found?.length ?? 0) - (a.found?.length ?? 0));
+    return rows;
+  }, [prepared, scope, creator, term, whole, from, until, filtered, ranked]);
+  const modified = !!(
+    whole ||
+    ranked ||
+    creator ||
+    lower ||
+    upper ||
+    context !== 1 ||
+    lead
+  );
   function write(next: Index[], restore = false) {
     if (JSON.stringify(index()) !== JSON.stringify(list))
       return warn(tr("Library changed. Reopen to refresh."));
@@ -232,6 +297,7 @@ export function TranscriptLibrary({ close }: { close: () => void }) {
     undo(restore ? undefined : list);
     set(next);
     choose("");
+    channel("");
   }
   return (
     <div className="transcriptShelf">
@@ -247,7 +313,10 @@ export function TranscriptLibrary({ close }: { close: () => void }) {
           <select
             aria-label={tr("Search within video")}
             value={scope}
-            onChange={(e) => choose(e.target.value)}
+            onChange={(e) => {
+              choose(e.target.value);
+              channel("");
+            }}
           >
             <option value="">{tr("All videos")}</option>
             {list.map(({ video }) => (
@@ -256,6 +325,95 @@ export function TranscriptLibrary({ close }: { close: () => void }) {
               </option>
             ))}
           </select>
+          <details className="passageFilters">
+            <summary>
+              {tr("Search and playback options")}
+              {modified ? " •" : ""}
+            </summary>
+            <div className="indexFilters">
+              <select
+                aria-label={tr("Channel")}
+                value={creator}
+                onChange={(e) => {
+                  channel(e.target.value);
+                  choose("");
+                }}
+              >
+                <option value="">{tr("All channels")}</option>
+                {[...new Set(list.map((e) => e.video.by).filter(Boolean))]
+                  .sort()
+                  .map((by) => (
+                    <option key={by} value={by}>
+                      {by}
+                    </option>
+                  ))}
+              </select>
+              <div className="personalChips">
+                <button aria-pressed={whole} onClick={() => exact(!whole)}>
+                  {tr("Whole words")}
+                </button>
+                <button aria-pressed={ranked} onClick={() => rank(!ranked)}>
+                  {tr("Most matches")}
+                </button>
+              </div>
+              <div className="passageRange">
+                <label>
+                  {tr("From time")}
+                  <input
+                    placeholder="0:00"
+                    value={lower}
+                    onChange={(e) => begin(e.target.value)}
+                  />
+                </label>
+                <label>
+                  {tr("Before time")}
+                  <input
+                    placeholder="1:30:00"
+                    value={upper}
+                    onChange={(e) => end(e.target.value)}
+                  />
+                </label>
+              </div>
+              <label>
+                {tr("Context lines per side")}
+                <select
+                  value={context}
+                  onChange={(e) => radius(Number(e.target.value))}
+                >
+                  {[0, 1, 2, 3, 5].map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {tr("Start before passage")}
+                <select
+                  value={lead}
+                  onChange={(e) => rewind(Number(e.target.value))}
+                >
+                  {[0, 3, 5, 10, 15].map((n) => (
+                    <option key={n} value={n}>
+                      {n} s
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                onClick={() => {
+                  exact(false);
+                  rank(false);
+                  channel("");
+                  choose("");
+                  begin("");
+                  end("");
+                  radius(1);
+                  rewind(0);
+                }}
+              >
+                {tr("Reset options")}
+              </button>
+            </div>
+          </details>
         </div>
       )}
       {error && <p role="alert">{error}</p>}
@@ -273,23 +431,35 @@ export function TranscriptLibrary({ close }: { close: () => void }) {
         </p>
       ) : (
         <>
-          {term &&
-            !prepared.some(
-              (e) => (!scope || e.video.id === scope) && e.text.includes(term),
-            ) && <p role="status">{tr("No matching lines")}</p>}
-          {prepared
-            .filter((e) => !scope || e.video.id === scope)
-            .map((e) => (
-              <TranscriptCard
-                key={e.video.id + ":" + term}
-                entry={e}
-                term={term}
-                close={close}
-                forget={() =>
-                  write(list.filter((x) => x.video.id !== e.video.id))
-                }
-              />
-            ))}
+          {invalid ? (
+            <p role="alert">
+              {tr("Use m:ss or h:mm:ss with the end after the start.")}
+            </p>
+          ) : (
+            !results.length && <p role="status">{tr("No matching lines")}</p>
+          )}
+          {results.map(({ entry: e, found }) => (
+            <TranscriptCard
+              key={JSON.stringify([
+                e.video.id,
+                term,
+                whole,
+                from,
+                until,
+                filtered,
+              ])}
+              entry={e}
+              term={term}
+              found={found}
+              context={context}
+              lead={lead}
+              filtered={filtered}
+              close={close}
+              forget={() =>
+                write(list.filter((x) => x.video.id !== e.video.id))
+              }
+            />
+          ))}
         </>
       )}
     </div>

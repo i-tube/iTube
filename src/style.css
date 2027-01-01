@@ -4978,3 +4978,9 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .restoreGroups {min-width:0;margin:14px 0;padding:12px;border:1px solid var(--hair);border-radius:16px;overflow-wrap:anywhere}
 .restoreGroups summary {padding-block:12px;cursor:pointer}
 .restoreGroups legend {font-weight:600}
+
+.passageFilters summary {padding:12px 0;cursor:pointer;font-size:15px;}
+.passageFilters label {font-size:14px;color:var(--dim);}
+.passageFilters :is(input,select) {margin-top:4px;}
+.passageRange {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.passageFilters button[aria-pressed=true] {background:var(--fg);color:var(--bg);}
