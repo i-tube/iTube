@@ -4975,3 +4975,6 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
   border-radius:12px;
 }
 .pasteTools input {margin-top:10px;box-sizing:border-box;}
+.restoreGroups {min-width:0;margin:14px 0;padding:12px;border:1px solid var(--hair);border-radius:16px;overflow-wrap:anywhere}
+.restoreGroups summary {padding-block:12px;cursor:pointer}
+.restoreGroups legend {font-weight:600}
