@@ -13035,8 +13035,8 @@ test.describe("release 148 · transcript library", () => {
         JSON.stringify([
           { video, lines },
           {
-            video: { ...video, id: "12345678901", title: "Another film" },
-            lines: [lines[0]],
+            video: { ...video, id: "12345678901", title: "Another film", by: "Red" },
+            lines: [lines[0], { ...lines[0], start: 5, end: 10 }],
           },
         ]),
       );
@@ -13052,6 +13052,65 @@ test.describe("release 148 · transcript library", () => {
     await expect(lib.locator(".indexCard")).toHaveCount(2);
     return lib;
   }
+  test("release 174 · filter, rank and reset indexed captions", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    const lib = await library(page);
+    const search = lib.getByRole("searchbox");
+    await lib.locator("summary").tap();
+    await search.fill("open");
+    await lib.getByText("Whole words").tap();
+    await expect(lib.getByText("No matching lines")).toBeVisible();
+    await search.fill("opening");
+    await lib.getByText("Most matches").tap();
+    await expect(lib.locator(".indexTitle").first()).toContainText(
+      "Another film",
+    );
+    await lib.getByLabel("Channel", { exact: true }).selectOption("Blue");
+    await expect(lib.locator(".indexCard")).toHaveCount(1);
+    await search.fill("study");
+    await lib.getByLabel("From time").fill("0:25");
+    await lib.getByLabel("Before time").fill("0:20");
+    await expect(lib.getByRole("alert")).toBeVisible();
+    await lib.getByLabel("Before time").fill("0:30");
+    await expect(lib.locator(".indexLine")).toHaveCount(1);
+    await expect(lib.locator(".indexLine")).toContainText("Study 5");
+    expect(
+      await lib.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await lib.getByText("Reset options").tap();
+    await expect(lib.locator(".indexLine")).toHaveCount(20);
+  });
+  for (const action of ["play", "queue"])
+    test("release 174 · context and lead-in " + action, async ({ page }) => {
+      const lib = await library(page);
+      await lib.locator("summary").tap();
+      await lib.getByLabel("Context lines per side").selectOption("2");
+      await lib
+        .getByLabel("Start before passage")
+        .selectOption(action === "play" ? "10" : "3");
+      await lib.getByRole("searchbox").fill("cafe at the");
+      await lib.getByLabel(/Passage options/).tap();
+      await expect(lib.locator(".indexActions")).toContainText("Study 4");
+      if (action === "queue") {
+        await lib.getByText("Queue passage · 0:02").tap();
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "Close", exact: true })
+          .click();
+        await page.getByRole("button", { name: "Queue", exact: true }).click();
+        await expect(
+          page.locator(".queueItem").filter({ hasText: "Ocean waves" }),
+        ).toContainText("Fixed start · 0:02");
+      } else {
+        await lib.getByText("Café at the beach").tap();
+        const media = page.locator(".watch video");
+        await expect(media).toHaveAttribute("data-stream", /googlevideo/);
+        await media.dispatchEvent("loadedmetadata");
+        await expect(media).toHaveJSProperty("currentTime", 0);
+      }
+    });
   test("cross-caption search shows context and seeks from the start of the phrase", async ({
     page,
   }) => {

@@ -1,5 +1,13 @@
 # Using iTube
 
+## Find and queue a passage (1.74)
+
+Open **You → Transcripts → Search and playback options**. Searches use only transcripts you indexed in this profile. Choose a channel by display name or one video. Selecting either resets the other. **Whole words** excludes partial words. **Most matches** puts videos with the most matching caption lines first.
+
+Enter a time range in m:ss or h:mm:ss. Matches include the start and exclude the end, based on the first caption of each phrase. Leave either boundary blank to search without that limit.
+
+Choose how many lines to show on each side under **…**. Set a lead-in of up to 15 seconds to hear what came before a passage. Tap a line to play, or use **Queue passage** to append a regular video with a fixed start. An existing queue entry keeps its position and start. Playback never starts before 0:00. Saved moments and copied links still point to the exact passage.
+
 ## Edit a saved queue (1.73)
 
 Open **Queue → Saved queues**, expand a list and choose **Edit saved queue**. The player and waiting queue stay unchanged.
