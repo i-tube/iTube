@@ -86,7 +86,7 @@ export function HomeRows({
   items: Video[];
   preview?: string;
   visible: boolean;
-  open: (tab: string, arg: string, title: string) => void;
+  open: (tab: string, arg: string, title: string, seed?: string) => void;
 }) {
   const index = new Map(items.map((v) => [v.id, v]));
   const layout = mobile ? mobileFeed(page, index) : page.layout || [];
@@ -128,7 +128,7 @@ export function HomeRows({
             {row.map((mix) => (
               <button
                 key={mix.id}
-                onClick={() => open("Mix", mix.id, mix.title)}
+                onClick={() => open("Mix", mix.id, mix.title, mix.cover)}
               >
                 <div className="thumb">
                   {mix.cover ? (
@@ -194,7 +194,14 @@ export function HomeRows({
       <button
         key={key}
         className="homeCollection"
-        onClick={() => open(mix ? "Mix" : "Playlist", row.id, row.title)}
+        onClick={() =>
+          open(
+            mix ? "Mix" : "Playlist",
+            row.id,
+            row.title,
+            mix ? row.cover : undefined,
+          )
+        }
       >
         {row.cover ? (
           <div className="thumb">

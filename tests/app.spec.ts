@@ -15578,3 +15578,177 @@ test.describe("release 164 · search preferences", () => {
     ).toBeNull();
   });
 });
+
+test.describe("Mix playback", () => {
+  // Mocked relay traffic must reach Playwright even on WebKit.
+  test.use({ serviceWorkers: "block" });
+  for (const mode of [
+    "web",
+    "mobile",
+    "missing",
+    "search",
+    "guest",
+    "signed out",
+  ]) {
+    test("release 166 Mix · " + mode, async ({ page }) => {
+      const guest = mode === "guest";
+      if (!guest) await fixture(page, "Off", false, "", false);
+      else {
+        await page.route("https://**/*", (r) => r.abort());
+        await page.route("**/relay", (r) =>
+          r.fulfill({
+            body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+          }),
+        );
+      }
+      const playlistId = "RDgenerated123456",
+        videoId = "01234567890";
+      const lookups: any[] = [];
+      const reports: any[] = [];
+      await page.route("**/diagnostics", (r) => {
+        reports.push(r.request().postDataJSON());
+        return r.fulfill({ status: 204 });
+      });
+      await page.route("**/relay", (r) => {
+        const { url, body, headers } = r.request().postDataJSON();
+        const watchEndpoint = { playlistId, videoId };
+        if (url.includes("/browse"))
+          return r.fulfill({
+            json: {
+              contents: [
+                {
+                  radioRenderer: {
+                    playlistId,
+                    title: { simpleText: "My station" },
+                    navigationEndpoint: { watchEndpoint },
+                  },
+                },
+              ],
+            },
+          });
+        if (url.includes("/search"))
+          return r.fulfill({
+            json: {
+              contents: [
+                {
+                  lockupViewModel: {
+                    contentId: videoId,
+                    contentType: "LOCKUP_CONTENT_TYPE_MUSIC",
+                    metadata: {
+                      lockupMetadataViewModel: { title: { content: "Mix song" } },
+                    },
+                    rendererContext: {
+                      commandContext: {
+                        onTap: { innertubeCommand: { watchEndpoint } },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          });
+        if (!url.includes("/next") || JSON.parse(body).playlistId !== playlistId)
+          return r.fallback();
+        const req = JSON.parse(body);
+        const client = req.context.client.clientName;
+        lookups.push([client, req.videoId, !!headers.authorization]);
+        const entry = (id: string, title: string) => ({
+          playlistPanelVideoRenderer: {
+            title: { simpleText: title },
+            videoId: id,
+          },
+        });
+        const content = [
+          entry(videoId, "First"),
+          entry("22222222222", "Second"),
+          entry(videoId, "Repeat"),
+          {
+            playlistPanelVideoRenderer: {
+              videoId: "33333333333",
+              title: { simpleText: "Unavailable" },
+              isPlayable: false,
+            },
+          },
+          {
+            playlistPanelVideoWrapperRenderer: {
+              primaryRenderer: entry("44444444444", "Third"),
+            },
+          },
+          entry("55555555555", "Last"),
+        ];
+        const panel = {
+          playlistId:
+            mode === "mobile" && client === "WEB" ? "RDanother" : playlistId,
+          contents: mode === "missing" ? [] : content,
+        };
+        return r.fulfill({
+          json: {
+            responseContext: {
+              mainAppWebResponseContext: {
+                loggedOut: guest || mode === "signed out",
+              },
+            },
+            contents: {
+              [client === "WEB"
+                ? "twoColumnWatchNextResults"
+                : "singleColumnWatchNextResults"]: {
+                playlist: { playlist: panel },
+                other: entry("66666666666", "Outside the Mix"),
+              },
+            },
+          },
+        });
+      });
+      if (guest) await page.goto("/");
+      else if (mode === "search") {
+        await page.getByLabel("Search", { exact: true }).click();
+        await page.getByLabel("Search YouTube").fill("mix");
+        await page.getByLabel("Search YouTube").press("Enter");
+      } else await page.getByLabel("Refresh", { exact: true }).click();
+      if (!guest)
+        await page.evaluate(() =>
+          localStorage.setItem("itube:reportErrors", "true"),
+        );
+      await page.locator(".homeCollection").first().click();
+      if (mode === "missing" || mode === "signed out") {
+        await expect(
+          page.getByText("Couldn’t load this Mix. Try again."),
+        ).toBeVisible();
+        await expect.poll(() => reports.map((r) => r.code)).toContain("mix_load");
+        expect(lookups.map((x) => x[0])).toEqual(["WEB", "MWEB"]);
+        await expect(page.locator(".watch video")).toHaveCount(0);
+        await page.getByRole("button", { name: "Play starting video" }).click();
+        await expect(page.locator(".watch video")).toHaveCount(1);
+        return;
+      }
+      await expect(page.locator(".grid .card .caption strong")).toHaveText([
+        "First",
+        "Second",
+        "Third",
+        "Last",
+      ]);
+      expect(lookups).toEqual(
+        (mode === "mobile" ? ["WEB", "MWEB"] : ["WEB"]).map((c) => [
+          c,
+          videoId,
+          !guest,
+        ]),
+      );
+      if (mode === "mobile") {
+        await expect
+          .poll(() => reports.map((r) => r.code))
+          .toContain("mix_fallback");
+        expect(JSON.stringify(reports)).not.toContain(videoId);
+      }
+      if (mode === "web") {
+        await page.locator(".grid .card").nth(1).click();
+        await page.getByLabel("Minimize").click();
+        await page.getByRole("button", { name: "Queue", exact: true }).click();
+        await expect(page.locator(".queueItem strong")).toHaveText([
+          "Third",
+          "Last",
+        ]);
+      }
+    });
+  }
+});

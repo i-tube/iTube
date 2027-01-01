@@ -55,7 +55,7 @@ import { Inbox } from "./Inbox";
 import { EditPlaylist, NewPlaylist } from "./Playlists";
 import { clock as formatTime } from "./chapters";
 import { retitle } from "./navigation";
-import { sections } from "./browser";
+import { mixSeed, sections } from "./browser";
 import { RecentFeeds } from "./RecentFeeds";
 import { freshRecommendations, balanceHome } from "./refresh";
 import { HomeRows, mergeRows, useHomeHeader } from "./HomeRows";
@@ -345,7 +345,7 @@ function Feed({
   changeLocal: (n: ReturnType<typeof localFilters>) => void;
   rulesLocal: ReturnType<typeof localFilters>;
   rename: (name: string) => void;
-  startList: (items: Video[]) => boolean;
+  startList: (items: Video[], time?: number) => boolean;
   previews: boolean;
   mobile: boolean;
   localRank: boolean;
@@ -672,7 +672,7 @@ function Feed({
       set(next);
     } catch {
       if (seq === current.current) {
-        reportError("feed");
+        reportError(tab === "Mix" ? "mix_load" : "feed");
         if (!background) fail(true);
       }
     } finally {
@@ -935,6 +935,7 @@ function Feed({
       ? eligible.filter((v) => !previousHome.has(v.id))
       : eligible;
   const raw = freshRows.length ? freshRows : eligible;
+  const seed = tab === "Mix" ? mixSeed(arg, route.selection) : undefined;
   const explore =
     guest && home && !page?.layout?.length && !busy && !error && !!page;
   const titleGroups = new Map<string, number>();
@@ -1003,10 +1004,12 @@ function Feed({
   const info = channel
     ? cache.get(channelKey)?.channelInfo || page?.channelInfo
     : undefined;
-  const links =
+  const destinations =
     channel && section !== "Playlists" && section !== "Podcasts"
       ? []
       : page?.links?.filter((l) => l.title.toLowerCase().includes(needle));
+  const mixes = destinations?.filter((l) => l.tab === "Mix");
+  const links = destinations?.filter((l) => l.tab !== "Mix");
   const shelf =
     tab === "Home" &&
     !route.selection &&
@@ -1603,6 +1606,25 @@ function Feed({
           {tr("No new recommendations right now.")}
         </p>
       )}
+      {!!mixes?.length && page && (
+        <HomeRows
+          mobile={false}
+          page={{
+            items: [],
+            token: "",
+            layout: mixes.map((l) => ({
+              kind: "mix",
+              id: l.id,
+              title: l.title,
+              by: l.summary || "",
+              cover: l.seed,
+            })),
+          }}
+          items={[]}
+          visible={visible}
+          open={open}
+        />
+      )}
       {!!links?.length && (
         <div className="destinations">
           {links.map((l) => (
@@ -1667,8 +1689,14 @@ function Feed({
               (v) =>
                 !channel || section !== "Featured" || v.id !== info?.featured,
             )
-            .map((v) => (
+            .map((v, index, rows) => (
               <Card
+                onStart={
+                  tab === "Mix"
+                    ? (selected, time) =>
+                        startList([selected, ...rows.slice(index + 1)], time)
+                    : undefined
+                }
                 key={v.id}
                 video={v}
                 reason={ranked ? why(v) : undefined}
@@ -1681,7 +1709,7 @@ function Feed({
       {!busy &&
         !explore &&
         !error &&
-        !links?.length &&
+        !destinations?.length &&
         !(sourceRows.length && !raw.length) &&
         !structured?.length &&
         !list.length &&
@@ -1703,12 +1731,32 @@ function Feed({
         )}
       {error && (
         <p className="feedError" role="alert">
-          {guest
-            ? tr("Couldn’t load public videos. Try searching or refresh.")
-            : tr(
-                "Couldn’t load videos. Reload the page if your session expired.",
-              )}
+          {tab === "Mix"
+            ? tr("Couldn’t load this Mix. Try again.")
+            : guest
+              ? tr("Couldn’t load public videos. Try searching or refresh.")
+              : tr(
+                  "Couldn’t load videos. Reload the page if your session expired.",
+                )}
         </p>
+      )}
+      {error && seed && !page?.items.length && (
+        <button
+          className="more"
+          onClick={() =>
+            play({
+              id: seed,
+              title: route.title,
+              by: "",
+              channel: "",
+              stats: "",
+              duration: "",
+              progress: 0,
+            })
+          }
+        >
+          {tr("Play starting video")}
+        </button>
       )}
       {(error ||
         ((page?.token || (page && restored.has(page))) &&
@@ -2461,14 +2509,14 @@ export function App({
               settings={settings}
               sectionsHome={sectionsHome}
               key={keyFor(route) + (tab === "History" ? removed : "")}
-              startList={(items) => {
+              startList={(items, time) => {
                 if (
                   upNext.length &&
                   !confirm(tr("Replace the current queue with this playlist?"))
                 )
                   return false;
                 cycle(false);
-                showVideo(items[0]);
+                showVideo(items[0], time);
                 if (items[0].podcast) setListenNext(true);
                 updateQueue(items.slice(1));
                 return true;
