@@ -299,6 +299,25 @@ for (const mode of [
           .poll(codes)
           .toEqual(expect.arrayContaining(["track_hls", "track_combined"]));
         expect(codes()).not.toContain("recovery_playing");
+        // A brief recovery followed by companion drift must start a new
+        // observation window, even if the two clocks later line up again.
+        await video.evaluate((v: HTMLVideoElement) => {
+          const a = (window as any).track;
+          for (let i = 0; i < 6; i++) {
+            v.currentTime += 0.25;
+            a.currentTime = v.currentTime;
+            v.dispatchEvent(new Event("timeupdate"));
+          }
+          a.currentTime = v.currentTime + 1;
+          a.dispatchEvent(new Event("timeupdate"));
+          for (let i = 0; i < 7; i++) {
+            v.currentTime += 0.25;
+            a.currentTime = v.currentTime;
+            v.dispatchEvent(new Event("timeupdate"));
+          }
+        });
+        await expect.poll(codes).toContain("audio_drift");
+        expect(codes()).not.toContain("recovery_playing");
         await video.evaluate((v: HTMLVideoElement) => {
           const a = (window as any).track;
           for (let i = 0; i < 12; i++) {

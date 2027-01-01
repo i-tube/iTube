@@ -2,6 +2,12 @@
 
 [Installation](install.md) · [User guide](guide.md)
 
+## Troubleshooting lock-screen playback
+
+If Play advances briefly and freezes, iTube checks the playback clock again and retries from the saved position. A later manual pause cancels the pending Play check. If Pause fails to stop the media element, iTube reloads the stream in a paused state. iOS can delay checks while the app is suspended.
+
+With error reporting enabled, `remote_stall` identifies a failed system resume. `control_stall`, `control_play` and `control_pause` distinguish a stalled in-app Play, a rejected Play request and a Pause that failed to stop playback. A browser permission denial requires another user gesture.
+
 ## Serving the app
 Build the Dockerfile and serve its port 8080 behind HTTPS. For local development use Node 24, `npm ci` and `npm run dev` on localhost:8080. The relay has no built-in access control. On a public deployment, anyone can use the permitted YouTube endpoints through your IP address. Rate-limit requests at the ingress and use a trusted TLS provider. Never log request bodies or cache relay traffic. The server sees tokens in transit. It stores no user state.
 
@@ -37,7 +43,7 @@ With **Direct tracks**, iTube holds audio that runs ahead of a frozen picture. I
 
 Opt-in diagnostics distinguish separate tracks (`paired`) from a combined file (`file`). The codes `audio_paused`, `audio_stall` and `audio_drift` describe an unexpected pause, a stopped audio clock and a synchronization correction. `direct_start` and `buffered_freeze` identify early recovery attempts. No media URLs, track names or playback positions are sent.
 
-Opt-in reports identify failures in HLS, a combined file, separate video or separate audio with `track_hls`, `track_combined`, `track_video` and `track_audio`. A `recovery_playing` event requires playback progress and, for separate audio, a moving audio clock close to the video. This cannot verify audible speaker output. `recovery_failed` indicates an exhausted recovery. `recovery_gesture` and `audio_blocked` indicate a browser playback restriction. Reports are rate limited and contain no session identifier.
+Opt-in reports identify failures in HLS, a combined file, separate video or separate audio with `track_hls`, `track_combined`, `track_video` and `track_audio`. A `recovery_playing` event requires at least two seconds of progress across three or more updates since the last interruption or drift correction and, for separate audio, a moving audio clock close to the video. This cannot verify audible speaker output. `recovery_failed` indicates an exhausted recovery. `recovery_gesture` and `audio_blocked` indicate a browser playback restriction. Reports are rate limited and contain no session identifier.
 
 ## Live playback checks
 

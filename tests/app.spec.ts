@@ -15820,3 +15820,101 @@ test.describe("Mix playback", () => {
     });
   }
 });
+
+
+for (const mode of [
+  "single frame",
+  "manual pause",
+  "ignored pause",
+  "stalled play",
+  "blocked play",
+  "healthy",
+]) {
+  test("resume controls · " + mode, async ({ page }) => {
+    await page.clock.install();
+    const codes: string[] = [];
+    await page.route("**/diagnostics", (r) => {
+      codes.push(r.request().postDataJSON().code);
+      return r.fulfill({ status: 204 });
+    });
+    await page.addInitScript(() => {
+      localStorage.setItem("itube:reportErrors", "true");
+      Object.defineProperty(navigator, "mediaSession", {
+        value: {
+          setActionHandler(key: string, fn: Function) {
+            Reflect.set(window, "remote" + key, fn);
+          },
+        },
+      });
+    });
+    const ids = lookups(page);
+    const { tick } = await fixture(page, "Off");
+    await tick(42);
+    const count = ids.length;
+    const video = page.locator(".watch video");
+    await video.evaluate((v: HTMLVideoElement, mode) => {
+      Object.defineProperty(v, "paused", { get: () => v.dataset.stop === "1" });
+      Object.defineProperty(v, "readyState", { get: () => 4 });
+      v.pause = () => {
+        if (mode === "ignored pause") return;
+        v.dataset.stop = "1";
+        v.dispatchEvent(new Event("pause"));
+      };
+      v.play = async () => {
+        if (mode === "manual pause")
+          return new Promise<void>((_, reject) =>
+            Reflect.set(window, "rejectPlay", reject),
+          );
+        if (mode === "blocked play" && v.paused)
+          throw new DOMException("", "NotAllowedError");
+        v.dataset.stop = "0";
+        v.dispatchEvent(new Event("playing"));
+      };
+      for (const value of [true, false]) {
+        Object.defineProperty(document, "hidden", {
+          value,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+        if (value) Reflect.get(window, "remoteplay")();
+      }
+    }, mode);
+    await tick(43);
+    const transport = page.locator(".transport");
+    if (mode !== "single frame" && mode !== "healthy") {
+      await transport.getByLabel("Pause", { exact: true }).click();
+      if (mode === "manual pause")
+        await page.evaluate(() =>
+          Reflect.get(window, "rejectPlay")(new DOMException("", "AbortError")),
+        );
+      if (mode.endsWith("play"))
+        await transport.getByLabel("Play", { exact: true }).click();
+    }
+    await page.clock.fastForward(5100);
+    if (mode === "healthy") await tick(44);
+    await page.clock.fastForward(3100);
+    const expected =
+      mode === "single frame"
+        ? "remote_stall"
+        : mode === "ignored pause"
+          ? "control_pause"
+          : mode === "stalled play"
+            ? "control_stall"
+            : mode === "blocked play"
+              ? "control_play"
+              : null;
+    if (expected) await expect.poll(() => codes).toContain(expected);
+    if (expected && mode !== "blocked play") {
+      await expect.poll(() => ids.length).toBe(count + 1);
+      await video.dispatchEvent("loadedmetadata");
+      await expect(video).toHaveJSProperty("currentTime", 43);
+      if (mode === "ignored pause")
+        await expect(
+          transport.getByLabel("Play", { exact: true }),
+        ).toBeAttached();
+    } else {
+      expect(ids).toHaveLength(count);
+      await expect(video).toHaveJSProperty("paused", mode !== "healthy");
+    }
+  });
+}

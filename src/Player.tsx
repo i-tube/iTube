@@ -225,7 +225,12 @@ export function Player({
   const [quality, qualityMenu] = useState<ReturnType<typeof qualityOptions>>();
   const [choice, choose] = useState("auto");
   const [height, resolution] = useState(0);
-  const remote = useRef<{ play(): void; pause(): void } | null>(null);
+  const remote = useRef<{
+    play(): void;
+    pause(): void;
+    manual(request: number, play: boolean): void;
+    cancel(): void;
+  } | null>(null);
   const playRequest = useRef(0);
   // WebKit can reset currentTime before dispatching error. The player is keyed by video ID.
   const checkpoint = useRef<number | undefined>(undefined);
@@ -657,6 +662,12 @@ export function Player({
     let companionKey: string | undefined;
     let pendingRecovery = !!retryState?.recovering;
     let pairedProgress = false;
+    let recoverySeconds = 0,
+      recoverySamples = 0;
+    function resetEvidence() {
+      recoverySeconds = recoverySamples = 0;
+      pairedProgress = false;
+    }
     function excludeFailed(companion = false) {
       if (!ios || !activeStream || activeStream.live || !navigator.onLine)
         return;
@@ -1282,6 +1293,7 @@ export function Player({
     for (const event of ["pause", "seeking", "playing", "ended", "error"])
       on(event, cancelGap);
     on("waiting", () => {
+      resetEvidence();
       trace?.add("waiting");
       if (!video.seeking && !video.paused) {
         if (!waiting) {
@@ -1334,6 +1346,7 @@ export function Player({
       }
     });
     on("seeking", () => {
+      resetEvidence();
       if (started) cancelProbe();
       if (started && settled >= 10) seekingFrom ??= settled;
       // A native loop can enter waiting before seeked without a new playing event.
@@ -1374,6 +1387,7 @@ export function Player({
       savePosition(true);
     }
     on("pause", () => {
+      resetEvidence();
       const pauseAt = performance.now();
       // WebKit can pause inline video before it announces that the page is
       // hidden. Only remember a transition from active playback, never a
@@ -1495,7 +1509,7 @@ export function Player({
         audioStart.current = undefined;
       const dt = video.currentTime - last;
       last = video.currentTime;
-      if (dt > 0 && pendingPlay && !video.seeking) cancelRemote();
+      if (dt < 0 || dt >= 3 || video.seeking) resetEvidence();
       // Delayed timeupdates can span several seconds. End a wait without
       // counting the missing interval as watched or treating a seek as progress.
       if (
@@ -1528,7 +1542,18 @@ export function Player({
           learnTime(dt);
           if (
             pendingRecovery &&
-            progressed >= 2 &&
+            !waiting &&
+            !video.seeking &&
+            seekingFrom === undefined &&
+            video.readyState >= 2
+          ) {
+            recoverySeconds += dt;
+            recoverySamples++;
+          }
+          if (
+            pendingRecovery &&
+            recoverySeconds >= 2 &&
+            recoverySamples >= 3 &&
             !failed &&
             !refreshing &&
             !waiting &&
@@ -1571,22 +1596,110 @@ export function Player({
       remoteTimer = undefined;
       pendingPlay = undefined;
     }
+    // A single timeupdate can be a seek or the last buffered frame. Sample
+    // the clock a second time before retiring the user's Play request.
+    function watchPlay(request: number, system: boolean) {
+      let before = video.currentTime;
+      let confirming = false;
+      function check() {
+        if (
+          !alive ||
+          refreshing ||
+          request !== playRequest.current ||
+          video.ended ||
+          video.seeking ||
+          (!system && (suspended || document.hidden))
+        )
+          return cancelRemote();
+        if (!video.paused && video.currentTime > before) {
+          if (
+            confirming &&
+            (engine !== "Direct tracks" || pairedProgress || suspended)
+          )
+            return cancelRemote();
+          if (!confirming) {
+            confirming = true;
+            pairedProgress = false;
+            before = video.currentTime;
+            pendingPlay = { at: Date.now(), check };
+            remoteTimer = window.setTimeout(check, 3000);
+            return;
+          }
+        }
+        cancelRemote();
+        reportError(
+          system ? "remote_stall" : "control_stall",
+          video,
+          true,
+          engine,
+        );
+        wasPaused = false;
+        recover(false, 0, system);
+      }
+      pendingPlay = { at: Date.now(), check };
+      remoteTimer = window.setTimeout(check, 5000);
+    }
+    function checkPause(request: number) {
+      if (video.paused) {
+        pause(true);
+        return;
+      }
+      remoteTimer = window.setTimeout(() => {
+        if (
+          !alive ||
+          request !== playRequest.current ||
+          refreshing ||
+          video.ended
+        )
+          return;
+        if (video.paused) {
+          pause(true);
+          return;
+        }
+        reportError("control_pause", video, false, engine);
+        wasPaused = true;
+        recover(false, 0, true);
+      }, 350);
+    }
     remote.current = {
+      cancel: cancelRemote,
+      manual(request, play) {
+        trace?.cancelAttempt();
+        cancelRemote();
+        cancelReplacement();
+        cancelProbe();
+        wasPaused = !play;
+        if (play) {
+          intentionalPause.current = false;
+          resetEvidence();
+          watchPlay(request, false);
+        } else {
+          pauseIntentionally(video);
+          checkPause(request);
+        }
+      },
       pause() {
         trace?.cancelAttempt();
         trace?.add("remote_pause");
         lockWindow.current = 0;
         cancelRemote();
+        cancelReplacement();
+        cancelProbe();
         wasPaused = true;
+        const request = ++playRequest.current;
         pauseIntentionally(video);
+        checkPause(request);
       },
       play() {
         earlyPause.current = 0;
         trace?.remotePlay();
         lockWindow.current = 0;
         cancelRemote();
+        cancelReplacement();
+        cancelProbe();
+        resetEvidence();
         wasPaused = false;
-        const before = video.currentTime;
+        intentionalPause.current = false;
         const request = ++playRequest.current;
         function current() {
           return (
@@ -1603,13 +1716,7 @@ export function Player({
           reportError(code, video, true, engine);
           recover(false, 0, true);
         }
-        const check = () => {
-          if (video.currentTime === before && !video.seeking)
-            retry("remote_stall");
-          else cancelRemote();
-        };
-        pendingPlay = { at: Date.now(), check };
-        remoteTimer = window.setTimeout(check, 5000);
+        watchPlay(request, true);
         if (
           video.error ||
           (started &&
@@ -2062,7 +2169,7 @@ export function Player({
               if (!refreshing) video.pause();
             },
             (code, audio) => {
-              pairedProgress = false;
+              resetEvidence();
               if (code !== "audio_drift") pendingRecovery = true;
               reportError(code, audio, resuming, engine);
             },
@@ -2169,13 +2276,20 @@ export function Player({
         pause(true);
         return;
       }
+      const initialRequest = playRequest.current;
       try {
         // A playing preview already has a decoded frame. Avoid waiting for a
         // redundant play promise, but restart if WebKit paused it on transfer.
         if (!reused || video.paused || video.readyState < 3) await video.play();
         if (alive && reused && !started && !video.paused) playing();
       } catch (e) {
-        if (!alive || refreshing || failed) return;
+        if (
+          !alive ||
+          refreshing ||
+          failed ||
+          initialRequest !== playRequest.current
+        )
+          return;
         if (["NotAllowedError", "AbortError"].includes((e as Error).name)) {
           clearTimeout(watchdog);
           if (pendingRecovery && (e as Error).name === "NotAllowedError")
@@ -2590,7 +2704,8 @@ export function Player({
     const request = ++playRequest.current;
     if (item.short) flashIcon({ playing: el.paused, at: performance.now() });
     if (!el.paused) {
-      pauseIntentionally(el);
+      if (remote.current) remote.current.manual(request, false);
+      else pauseIntentionally(el);
       return;
     }
     if (el.error) {
@@ -2598,6 +2713,7 @@ export function Player({
       return;
     }
     if (!source) return;
+    remote.current?.manual(request, true);
     function attempt(retry: boolean) {
       void el.play().catch((e: Error) => {
         if (
@@ -2611,6 +2727,8 @@ export function Player({
           attempt(false);
           return;
         }
+        remote.current?.cancel();
+        reportError("control_play", el);
         if (e.name === "AbortError" || e.name === "NotAllowedError") {
           pause(true);
           say("Play");
