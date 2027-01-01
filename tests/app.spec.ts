@@ -16023,3 +16023,166 @@ for (const mode of [
     }
   });
 }
+
+test.describe("release 168 · saved queues", () => {
+  test.use({ serviceWorkers: "block", isMobile: true, hasTouch: true });
+  for (const mode of [
+    "restore",
+    "append",
+    "suffix",
+    "manage",
+    "quota",
+    "conflict",
+    "timing",
+  ]) {
+    test(mode, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 680 });
+      await openPlaylistQueue(page, ["Now", "Two", "Three", "Four"]);
+      const playing = await page.locator(".mini video").elementHandle();
+      const pane = page.locator(".savedQueues");
+      const rows = page.locator(".queueItem strong");
+      const click = (name: string) =>
+        page.getByRole("button", { name, exact: true }).click();
+      if (mode === "timing") {
+        await page.getByText("Queue start times", { exact: true }).click();
+        await page.getByLabel("Start time in queue").fill("1:17");
+        await click("Set start time");
+      }
+      await pane.locator("summary").click();
+      await pane.getByLabel("Queue name").fill("Weekend");
+      if (mode === "quota")
+        await page.evaluate(() => {
+          const set = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (k, v) {
+            if (k.endsWith(":savedQueues")) throw new Error();
+            set.call(this, k, v);
+          };
+        });
+      if (mode === "conflict")
+        await page.evaluate(() => {
+          localStorage.setItem(
+            "itube:profile:00000000-0000-4000-8000-000000000001:savedQueues",
+            JSON.stringify([
+              {
+                id: "a",
+                name: "Elsewhere",
+                items: [
+                  { id: "12345678901", by: "a", duration: "", title: "b" },
+                ],
+              },
+            ]),
+          );
+        });
+      await click("Save queue");
+      if (mode === "quota" || mode === "conflict") {
+        await expect(pane.getByRole("status")).toContainText(
+          mode === "quota" ? "Couldn’t save changes" : "Queues changed",
+        );
+        await expect(rows).toHaveText(["Two", "Three", "Four"]);
+        return;
+      }
+      await expect(pane.locator("li strong")).toHaveText([
+        "Two",
+        "Three",
+        "Four",
+      ]);
+      expect(
+        await pane.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      expect(
+        await page.evaluate(() =>
+          Object.keys(localStorage).filter((k) => k.endsWith(":savedQueues")),
+        ),
+      ).toEqual([
+        "itube:profile:00000000-0000-4000-8000-000000000001:savedQueues",
+      ]);
+      if (mode === "manage") {
+        await click("Rename queue");
+        await pane.getByLabel("Queue name").fill("Commute");
+        await click("Rename");
+        const find = pane.getByLabel("Find saved queues");
+        await find.fill("Weekend");
+        await expect(pane.locator("section")).toHaveCount(0);
+        for (const q of ["ocean", "THREE", "Commute"]) {
+          await find.fill(q);
+          await expect(pane.locator("section")).toHaveCount(1);
+        }
+        await click("Delete queue");
+        await expect(pane.locator("section")).toHaveCount(0);
+        await click("Undo queue deletion");
+        await expect(pane).toContainText("Commute");
+        return;
+      }
+      if (mode === "append") {
+        await click("Remove Three");
+        await click("Append missing");
+        await expect(rows).toHaveText(["Two", "Four", "Three"]);
+        await click("Append missing");
+        await expect(pane).toContainText("Nothing to add");
+        return;
+      }
+      if (mode === "suffix") {
+        page.once("dialog", (d) => d.accept());
+        await pane.getByText("Restore from here").first().click();
+        await expect(rows).toHaveText(["Three", "Four"]);
+        await click("Undo queue change");
+        await expect(rows).toHaveText(["Two", "Three", "Four"]);
+        return;
+      }
+      await click("Clear queue");
+      await click("Restore queue");
+      await expect(rows).toHaveText(["Two", "Three", "Four"]);
+      if (mode === "timing")
+        await expect(page.locator(".queueItem small")).toContainText("1:17");
+      expect(await playing!.evaluate((v) => v.isConnected)).toBe(true);
+    });
+  }
+});
+
+test.describe("release 168 · guest queue", () => {
+  test.use({ serviceWorkers: "block" });
+  test("reopen a local queue without reading account saves", async ({
+    page,
+  }) => {
+    await page.route("https://**/*", (r) => r.abort());
+    await page.route("**/relay", (r) =>
+      r.fulfill({
+        body: ")]}'\n" + JSON.stringify([[0, 0, [[["en", "US"]], "key"]]]),
+      }),
+    );
+    await page.addInitScript(() => {
+      const v = {
+        id: "12345678901",
+        title: "Trip",
+        by: "Sea",
+        duration: "3:00",
+        channel: "",
+        stats: "",
+        progress: 0,
+        queueStart: 0,
+      };
+      localStorage.setItem(
+        "itube:profile:guest:guestQueue",
+        JSON.stringify([v]),
+      );
+      localStorage.setItem(
+        "itube:profile:other:savedQueues",
+        JSON.stringify([{ id: "a", name: "Private", items: [v] }]),
+      );
+    });
+    await page.goto("/");
+    const queue = page.getByRole("button", { name: "Queue", exact: true });
+    await queue.click();
+    const pane = page.locator(".savedQueues");
+    await pane.locator("summary").click();
+    await expect(pane).not.toContainText("Private");
+    await pane.getByLabel("Queue name").fill("Weekend");
+    await pane.getByText("Save queue", { exact: true }).click();
+    await page.reload();
+    await queue.click();
+    await pane.locator("summary").click();
+    await pane.getByText("Weekend").click();
+    await expect(pane.locator("li")).toContainText("0:00");
+    await expect(pane).not.toContainText("Private");
+  });
+});

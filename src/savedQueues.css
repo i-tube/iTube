@@ -1,0 +1,76 @@
+.savedQueues {
+  background: var(--soft);
+  border-radius: 16px;
+  margin: 6px 0 10px;
+  overflow-wrap: anywhere;
+}
+.savedQueues summary,
+.savedQueues .savedSummary,
+.savedQueues form,
+.savedActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.savedQueues summary {
+  padding: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.savedQueues > div {
+  padding: 0 12px 12px;
+}
+.savedQueues input,
+.savedQueues button {
+  background: var(--bg);
+  color: var(--fg);
+  min-height: 44px;
+  border-radius: 14px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+.savedQueues input {
+  font-size: 16px;
+  border: 0;
+  width: 100%;
+  min-width: 0;
+}
+.savedQueues form input {
+  flex: 1 1 110px;
+}
+.savedQueues small {
+  display: block;
+  color: var(--dim);
+  margin: 5px 0 9px;
+}
+.savedQueues .savedSummary {
+  justify-content: space-between;
+  text-align: left;
+  width: 100%;
+  margin-top: 8px;
+  flex-wrap: nowrap;
+}
+.savedQueues .savedSummary[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.savedQueues .savedSummary small {
+  margin-bottom: 0;
+}
+.savedQueues button:disabled {
+  opacity: 0.5;
+}
+.savedActions {
+  margin: 10px 0;
+}
+.savedActions button:first-child {
+  background: var(--fg);
+  color: var(--bg);
+}
+.savedQueues ol {
+  padding-left: 24px;
+}
+.savedQueues li {
+  padding: 9px 0;
+  border-top: 1px solid var(--hair);
+}
