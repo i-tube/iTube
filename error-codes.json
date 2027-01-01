@@ -1,6 +1,6 @@
 {
   "mix_load": "Mix unavailable after lookup",
-  "mix_fallback": "Mobile web recovered a Mix",
+  "mix_fallback": "An alternate client recovered a Mix",
   "runtime": "Uncaught script error",
   "promise": "Unhandled promise rejection",
   "session": "Session restore or login failed",

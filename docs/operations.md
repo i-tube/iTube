@@ -21,9 +21,9 @@ The service worker caches up to 96 public YouTube thumbnails under 1 MiB each. I
 
 ## Mix lookups
 
-iTube reads the YouTube web client’s watch playlist using YouTube.js and includes a starting video when available. If the panel is missing, mismatched or empty, it tries mobile web once while the app is visible and online. It uses the current session for both requests and rejects an explicitly signed-out response for an account. These internal response shapes can change. Recommendations beside the playlist are excluded.
+For signed-in Mixes, iTube first reads the TV watch response using YouTube.js. Only tiles whose playback action matches the requested playlist ID are eligible. If no tracks match, iTube tries web and then mobile web while the app is visible and online. Guest sessions start with web. Each request includes a starting video when available. iTube uses the current session for every request and rejects an explicitly signed-out response for an account. These internal response shapes can change. Recommendations beside the playlist are excluded.
 
-Opt-in reports use `mix_fallback` for a successful mobile-web recovery and `mix_load` when the list cannot be loaded. Neither includes playlist IDs, video IDs or titles. Opening a Mix loads metadata. Tap a track or **Play all** to begin playback, as [WebKit can require a user gesture](https://webkit.org/blog/6784/new-video-policies-for-ios/) for audible media.
+Opt-in reports use `mix_fallback` for a successful fallback and `mix_load` when the list cannot be loaded. Neither includes playlist IDs, video IDs or titles. Opening a Mix loads metadata. Tap a track or **Play all** to begin playback, as [WebKit can require a user gesture](https://webkit.org/blog/6784/new-video-policies-for-ios/) for audible media.
 
 ## Direct playback recovery
 
