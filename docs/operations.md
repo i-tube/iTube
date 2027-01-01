@@ -21,11 +21,17 @@ The service worker caches up to 96 public YouTube thumbnails under 1 MiB each. I
 
 ## Direct playback recovery
 
-At the same resolution, iTube prefers a healthy combined stream when separate language tracks are unnecessary. If direct video takes 10 seconds to start, iTube requests fresh URLs and tries another compatible format at the same resolution or a lower resolution when available. This leaves the saved quality preference unchanged. A foreground video clock that stops for six seconds between samples with at least three seconds buffered can trigger the same recovery. Pauses, background playback and seeks are excluded from this early freeze check.
+On iPhone and iPad, each new on-demand play starts with native HLS when YouTube offers a compatible manifest. Past format scores cannot suppress that first attempt. If HLS fails or is unavailable, iTube prefers a single file containing picture and sound, even at a lower resolution. Separate tracks remain available when a combined file would remove language choices or no compatible combined file remains.
+
+On automatic retries, the iOS player excludes failed formats across fresh URLs. A failed companion track can be replaced by another encoding of the same language. If all compatible options fail, playback stops with a retry option. Manual retry starts a new attempt. Exclusions stay in memory and clear after 20 seconds of progress. All media still travels directly from the CDN.
+
+Other platforms prefer a healthy combined stream at the same resolution when separate language tracks are unnecessary. If direct video or native iOS on-demand HLS takes 10 seconds to start, iTube requests fresh URLs and tries another compatible format at the same resolution or a lower resolution when available. This leaves the saved quality preference unchanged. A foreground video clock that stops for six seconds between samples with at least three seconds buffered can trigger the same recovery. Pauses, background playback and seeks are excluded from this early freeze check.
 
 With **Direct tracks**, iTube holds audio that runs ahead of a frozen picture. If the video keeps advancing while audio stops, iTube tries to restart the audio twice before escalating to stream recovery. Ten seconds of stable progress restores the audio retry budget. Safari can still require a tap to resume.
 
 Opt-in diagnostics distinguish separate tracks (`paired`) from a combined file (`file`). The codes `audio_paused`, `audio_stall` and `audio_drift` describe an unexpected pause, a stopped audio clock and a synchronization correction. `direct_start` and `buffered_freeze` identify early recovery attempts. No media URLs, track names or playback positions are sent.
+
+Opt-in reports identify failures in HLS, a combined file, separate video or separate audio with `track_hls`, `track_combined`, `track_video` and `track_audio`. A `recovery_playing` event requires playback progress and, for separate audio, a moving audio clock close to the video. This cannot verify audible speaker output. `recovery_failed` indicates an exhausted recovery. `recovery_gesture` and `audio_blocked` indicate a browser playback restriction. Reports are rate limited and contain no session identifier.
 
 ## Live playback checks
 

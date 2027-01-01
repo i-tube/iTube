@@ -875,9 +875,15 @@ export async function comments(
   visit(page?.contents || data);
   return { items, token: continuation(page?.continuations || data) };
 }
-export async function direct(yt: Client, id: string) {
+export async function direct(
+  yt: Client,
+  id: string,
+  excluded?: ReadonlySet<string>,
+) {
   const info = await yt.getBasicInfo(id, { client: "VISIONOS" });
-  const manifest = cdnUrl(info.streaming_data?.hls_manifest_url);
+  const manifest = excluded?.has("hls")
+    ? undefined
+    : cdnUrl(info.streaming_data?.hls_manifest_url);
   const checking = performance.now();
   const file = info.basic_info.is_live
     ? undefined
@@ -888,6 +894,7 @@ export async function direct(yt: Client, id: string) {
         ],
         manifest,
         info.basic_info.channel_id,
+        excluded,
       );
   const formatMs = Math.round(performance.now() - checking);
   const url = file?.selected.url ?? manifest;

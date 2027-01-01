@@ -2382,6 +2382,7 @@ test("a background error replaces the stream once and restores the position on r
     v.dispatchEvent(new Event("error"));
   });
   await expect.poll(() => reports.some((r) => r.code === "media")).toBe(true);
+  await expect.poll(() => reports.some((r) => r.code === "track_hls")).toBe(true);
   expect(reports.find((r) => r.code === "media")).toMatchObject({
     hidden: true,
     resuming: true,

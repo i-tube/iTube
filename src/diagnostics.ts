@@ -153,6 +153,7 @@ async function flush() {
   clearTimeout(retryTimer);
   const controller = new AbortController();
   sending = controller;
+  let completed = false;
   try {
     for (const code of queueCodes) {
       if (controller.signal.aborted || !reportingEnabled()) return;
@@ -176,11 +177,14 @@ async function flush() {
       }
       if (localStorage.getItem(name) === raw) localStorage.removeItem(name);
     }
+    // A report may have arrived for a code already visited while a POST
+    // was in flight. Drain that entry immediately after a successful pass.
+    completed = true;
   } catch {
     // A transport failure leaves the unsent entry in storage.
   } finally {
     sending = undefined;
-    const retryNow = reconnected;
+    const retryNow = reconnected || completed;
     reconnected = false;
     try {
       if (

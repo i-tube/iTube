@@ -2,6 +2,12 @@ import { test, expect } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
 for (const mode of [
+  "ios cascade",
+  "ios combined",
+  "ios audio alternate",
+  "ios exhausted",
+  "ios video",
+  "ios slow hls",
   "silent audio",
   "stuck audio",
   "audio ahead",
@@ -27,6 +33,13 @@ for (const mode of [
     let lookups = 0;
     const grants: boolean[] = [];
     await page.addInitScript((mode) => {
+      Object.defineProperty(navigator, "userAgent", {
+        value: mode.startsWith("ios")
+          ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
+          : "Desktop",
+      });
+      if (mode.startsWith("ios") && mode !== "ios video")
+        localStorage.setItem("itube:reportErrors", "true");
       if (mode === "signed")
         sessionStorage.setItem(
           "itube-session",
@@ -47,7 +60,7 @@ for (const mode of [
             "Default/Paired WebM": { at: Date.now(), score: 3 },
           }),
         );
-      if (mode === "adaptive") {
+      if (mode === "adaptive" || mode.startsWith("ios")) {
         localStorage.setItem(
           "itube:formatHealth",
           JSON.stringify({
@@ -69,11 +82,13 @@ for (const mode of [
       const m = HTMLMediaElement.prototype;
       m.canPlayType = (t) =>
         t.includes("mpegurl")
-          ? mode === "native" || mode === "adaptive"
-            ? "probably"
-            : mode === "signed"
-              ? "maybe"
-              : ""
+          ? mode.startsWith("ios")
+            ? "maybe"
+            : mode === "native" || mode === "adaptive"
+              ? "probably"
+              : mode === "signed"
+                ? "maybe"
+                : ""
           : "probably";
       Object.defineProperty(navigator, "vendor", { value: "Google Inc." });
       Object.defineProperties(m, {
@@ -116,6 +131,8 @@ for (const mode of [
       });
       m.play = async function () {
         this.dataset.running = "yes";
+        if (mode === "ios slow hls" && this.dataset.src?.endsWith("m3u8"))
+          return;
         if (mode.startsWith("slow") && this.dataset.src?.endsWith("/webm"))
           return;
         this.dispatchEvent(new Event("playing"));
@@ -174,10 +191,29 @@ for (const mode of [
             channelId: "UCabcdefghijklmnopqrstuv",
           },
           streamingData: {
-            hlsManifestUrl: cdn + "main.m3u8",
-            formats: mode.startsWith("combined")
-              ? [{ ...picture, url: cdn + "combined", audioBitrate: 128 }]
-              : [],
+            hlsManifestUrl:
+              mode.startsWith("ios") &&
+              !["ios cascade", "ios slow hls"].includes(mode)
+                ? undefined
+                : cdn + "main.m3u8",
+
+            formats: ["ios cascade", "ios combined", "ios slow hls"].includes(
+              mode,
+            )
+              ? [
+                  {
+                    ...picture,
+                    itag: 18,
+                    width: 640,
+                    height: 360,
+                    qualityLabel: "360p",
+                    url: cdn + "mux" + lookups,
+                    audioBitrate: 128,
+                  },
+                ]
+              : mode.startsWith("combined")
+                ? [{ ...picture, url: cdn + "combined", audioBitrate: 128 }]
+                : [],
             adaptiveFormats: [
               { ...picture, url: "https://evilexample.org/not-allowed" },
               ...(mode === "slow no alternate" ? [] : [picture]),
@@ -201,6 +237,16 @@ for (const mode of [
                 mimeType: "audio/mp4",
                 url: cdn + "audio",
               },
+              ...(mode === "ios audio alternate"
+                ? [
+                    {
+                      itag: 251,
+                      audioBitrate: 128,
+                      mimeType: "audio/webm",
+                      url: cdn + "otherAudio",
+                    },
+                  ]
+                : []),
             ],
           },
         },
@@ -220,6 +266,75 @@ for (const mode of [
     }
     await page.locator("article .card").first().click();
     const video = page.locator(".watch video");
+    if (mode.startsWith("ios")) {
+      const error = async (audio = false) =>
+        video.evaluate((v: HTMLVideoElement, audio) => {
+          v.currentTime = 41;
+          v.dispatchEvent(new Event("timeupdate"));
+          const target = audio ? (window as any).track : v;
+          Object.defineProperty(target, "error", {
+            configurable: true,
+            value: { code: 4, message: "unsupported" },
+          });
+          target.dispatchEvent(new Event("error"));
+          Reflect.deleteProperty(target, "error");
+        }, audio);
+      const codes = () => reports.map((r) => r.code);
+      if (mode === "ios combined") {
+        await expect(video).toHaveAttribute("data-src", cdn + "mux1");
+        expect(await page.evaluate(() => !!(window as any).track)).toBe(false);
+        return;
+      }
+      if (mode === "ios cascade" || mode === "ios slow hls") {
+        await expect(video).toHaveAttribute("data-src", cdn + "main.m3u8");
+        if (mode === "ios cascade") await error();
+        await expect(video).toHaveAttribute("data-src", cdn + "mux2", {
+          timeout: 13000,
+        });
+        if (mode === "ios slow hls") return;
+        await expect(video).toHaveJSProperty("currentTime", 41);
+        await error();
+        await expect(video).toHaveAttribute("data-src", cdn + "video3");
+        await expect
+          .poll(codes)
+          .toEqual(expect.arrayContaining(["track_hls", "track_combined"]));
+        expect(codes()).not.toContain("recovery_playing");
+        await video.evaluate((v: HTMLVideoElement) => {
+          const a = (window as any).track;
+          for (let i = 0; i < 12; i++) {
+            v.currentTime += 0.25;
+            a.currentTime = v.currentTime;
+            v.dispatchEvent(new Event("timeupdate"));
+          }
+        });
+        await expect.poll(codes).toContain("recovery_playing");
+        expect(lookups).toBe(3);
+      } else {
+        await expect(video).toHaveAttribute("data-src", cdn + "video");
+        if (mode === "ios video") {
+          await error();
+          await expect(video).toHaveAttribute("data-src", cdn + "webm2");
+          await error();
+          await expect(video).toHaveAttribute("data-src", cdn + "low");
+          expect(reports).toEqual([]);
+          return;
+        }
+        await error(true);
+        await expect.poll(codes).toContain("track_audio");
+        if (mode === "ios exhausted") {
+          await expect.poll(codes).toContain("recovery_failed");
+          expect(lookups).toBe(2);
+          expect(codes()).not.toContain("recovery_playing");
+        } else {
+          await expect(video).toHaveAttribute("data-src", cdn + "video2");
+          await expect
+            .poll(() => page.evaluate(() => (window as any).track.dataset.src))
+            .toBe(cdn + "otherAudio");
+        }
+      }
+      expect(JSON.stringify(reports)).not.toContain("googlevideo");
+      return;
+    }
     await expect(video).toHaveAttribute(
       "data-src",
       cdn +
