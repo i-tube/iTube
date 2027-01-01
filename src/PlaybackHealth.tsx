@@ -44,6 +44,18 @@ function inspectRanges(media: HTMLMediaElement) {
   return { ahead, bridge: undefined };
 }
 type EventName =
+  | "System Play"
+  | "System Pause"
+  | "In-app Play"
+  | "In-app Pause"
+  | "Playback confirmed"
+  | "Recovery confirmed"
+  | "Play stalled"
+  | "Pause failed"
+  | "Play blocked"
+  | "Play failed"
+  | "Audio drift"
+  | "Audio interrupted"
   | "Playing"
   | "Waiting"
   | "Stalled"
@@ -118,6 +130,12 @@ export function PlaybackHealth({
         "Offline",
         "Media error",
         "Clock stopped",
+        "Play stalled",
+        "Pause failed",
+        "Play blocked",
+        "Play failed",
+        "Audio drift",
+        "Audio interrupted",
       ].includes(e.name),
   );
   const measured = data.samples.filter((s) => s.quality);
