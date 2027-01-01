@@ -1,4 +1,13 @@
 {
+  "Pin uses current progress for automatic starts, including 0:00.": "Fixieren übernimmt den aktuellen Fortschritt für automatische Starts, auch 0:00.",
+  "Edits leave the waiting queue unchanged.": "Die aktuelle Warteschlange bleibt unverändert.",
+  "Save as copy": "Als Kopie speichern",
+  "Copy name": "Name der Kopie",
+  "Save edits": "Änderungen speichern",
+  "Redo": "Wiederholen",
+  "Pin resume times": "Fortsetzungszeiten fixieren",
+  "Add waiting videos": "Wartende Videos hinzufügen",
+  "Edit saved queue": "Gespeicherte Warteschlange bearbeiten",
   "Undo edit": "Bearbeitung rückgängig",
   "Save videos": "Videos speichern",
   "Play selection": "Auswahl abspielen",

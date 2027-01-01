@@ -1,5 +1,16 @@
 # Using iTube
 
+## Edit a saved queue (1.73)
+
+Open **Queue → Saved queues**, expand a list and choose **Edit saved queue**. The player and waiting queue stay unchanged.
+
+- Move videos up or down and remove individual entries. Keep at least one video. **Add waiting videos** adds missing entries at the end in waiting order, preserving existing starts.
+- Use **Queue start times** inside the editor to set a timestamp or return to automatic resume. **Pin resume times** freezes eligible automatic starts at the current estimate, including 0:00. It skips unknown durations, Shorts and live videos and keeps existing fixed starts.
+- Undo or redo up to 20 changes. **Cancel** discards the draft. Closing the queue also discards unsaved edits.
+- **Save edits** updates the original. To keep both versions, enter a unique name and choose **Save as copy**. If another tab changes saved queues, iTube reloads them and discards the conflicting draft.
+
+Keep edits in the same profile and installed app. [Home Screen web apps have separate storage](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/). Use a backup to transfer saved queues.
+
 ## Plan a Mix (1.72)
 
 Open a Mix and expand **Plan a Mix**. Pick individual tracks or use **Add matches** to collect results across searches. Each track appears once. Change the order with the arrows, remove a track or clear your picks. **Undo edit** reverses the last selection change.
