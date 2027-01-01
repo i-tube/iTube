@@ -118,8 +118,10 @@ export function selectFile(
     .sort(
       (a, b) =>
         a.height - b.height ||
-        formatScore(b.format, scores) - formatScore(a.format, scores) ||
+        Math.min(0, formatScore(b.format, scores)) -
+          Math.min(0, formatScore(a.format, scores)) ||
         Number(b.combined) - Number(a.combined) ||
+        formatScore(b.format, scores) - formatScore(a.format, scores) ||
         Number(b.preferred) - Number(a.preferred),
     );
   const variants = candidates.filter(
@@ -155,11 +157,20 @@ export function pairAudio(
   url: string,
   signal: AbortSignal,
   fail: (element: HTMLAudioElement) => void,
+  issue: (
+    code: "audio_paused" | "audio_stall" | "audio_drift",
+    audio: HTMLAudioElement,
+  ) => void = () => {},
 ) {
   const audio = new Audio();
   const opts = { signal };
   let active = false;
   let generation = 0;
+  let previousAudio = 0,
+    stagnant = 0,
+    repairs = 0,
+    stable = 0;
+  let lastCorrection = -Infinity;
   function syncPitch() {
     if ("preservesPitch" in video && "preservesPitch" in audio)
       audio.preservesPitch = video.preservesPitch;
@@ -174,12 +185,20 @@ export function pairAudio(
   function pause() {
     generation++;
     active = false;
+    stagnant = stable = 0;
     audio.pause();
   }
-  function sync() {
+  function sync(force = false) {
     if (signal.aborted || audio.readyState < 1) return;
     const drift = video.currentTime - audio.currentTime;
-    if (Math.abs(drift) > 0.16) audio.currentTime = video.currentTime;
+    if (
+      Math.abs(drift) > 0.16 &&
+      (force || performance.now() - lastCorrection >= 1200)
+    ) {
+      if (!force) issue("audio_drift", audio);
+      audio.currentTime = video.currentTime;
+      lastCorrection = performance.now();
+    }
     const rate = video.playbackRate;
     audio.playbackRate =
       rate *
@@ -198,7 +217,8 @@ export function pairAudio(
       return;
     active = true;
     volume();
-    sync();
+    sync(true);
+    previousAudio = audio.currentTime;
     const attempt = generation;
     void audio.play().catch((e) => {
       if (
@@ -208,8 +228,10 @@ export function pairAudio(
         e.name === "AbortError"
       )
         return;
-      if (e.name === "NotAllowedError") video.pause();
-      else fail(audio);
+      if (e.name === "NotAllowedError") {
+        issue("audio_paused", audio);
+        video.pause();
+      } else fail(audio);
     });
   }
   for (const name of ["pause", "waiting", "seeking", "ended", "emptied"])
@@ -228,7 +250,36 @@ export function pairAudio(
   video.addEventListener(
     "timeupdate",
     () => {
-      if (active && !audio.seeking) sync();
+      // Never pull audio back to a stationary video clock. Measure the
+      // companion before correcting drift so a seek cannot mask a stall.
+      if (
+        active &&
+        !video.paused &&
+        !video.seeking &&
+        video.currentTime > lastTime
+      ) {
+        const advanced = audio.currentTime > previousAudio;
+        const elapsed = Math.min(
+          0.5,
+          (video.currentTime - lastTime) / video.playbackRate,
+        );
+        if (!document.hidden && (audio.paused || !advanced)) {
+          stable = 0;
+          stagnant += elapsed;
+          if (stagnant >= (audio.paused ? 0.35 : 2)) {
+            issue(audio.paused ? "audio_paused" : "audio_stall", audio);
+            pause();
+            if (++repairs <= 2) play();
+            else fail(audio);
+          }
+        } else if (advanced && !audio.seeking) {
+          stagnant = 0;
+          stable += elapsed;
+          if (stable >= 10) repairs = 0;
+          sync();
+        }
+        previousAudio = audio.currentTime;
+      }
       // WebKit can resume its clock at HAVE_CURRENT_DATA after seeking
       // without another playing event. Never infer progress from a seek.
       else if (!active && video.currentTime > lastTime && video.readyState >= 2)
@@ -237,7 +288,27 @@ export function pairAudio(
     },
     opts,
   );
-  audio.addEventListener("loadedmetadata", () => sync(), opts);
+  audio.addEventListener(
+    "timeupdate",
+    () => {
+      // A frozen video may emit no events at all. Hold the companion until
+      // the video moves again instead of replaying the same syllable.
+      if (
+        active &&
+        !document.hidden &&
+        !video.seeking &&
+        !audio.seeking &&
+        audio.currentTime - video.currentTime >
+          Math.max(0.7, video.playbackRate * 0.7)
+      ) {
+        issue("audio_drift", audio);
+        lastTime = video.currentTime;
+        pause();
+      }
+    },
+    opts,
+  );
+  audio.addEventListener("loadedmetadata", () => sync(true), opts);
   audio.addEventListener("error", () => fail(audio), opts);
   signal.addEventListener(
     "abort",
@@ -251,6 +322,7 @@ export function pairAudio(
   function select(src: string) {
     pause();
     volume();
+    repairs = 0;
     audio.preload = "auto";
     audio.src = src;
     if (video.readyState >= 3) play();

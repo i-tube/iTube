@@ -19,6 +19,14 @@ When the CDN refuses a media request, iTube drops the cached stream and requests
 
 The service worker caches up to 96 public YouTube thumbnails under 1 MiB each. It omits credentials and skips signed URLs, private responses and media. Clearing local data or signing out deletes this cache. Allow `https://i.ytimg.com` in the worker’s connect policy. A browser can evict cached data earlier.
 
+## Direct playback recovery
+
+At the same resolution, iTube prefers a healthy combined stream when separate language tracks are unnecessary. If direct video takes 10 seconds to start, iTube requests fresh URLs and tries another compatible format at the same resolution or a lower resolution when available. This leaves the saved quality preference unchanged. A foreground video clock that stops for six seconds between samples with at least three seconds buffered can trigger the same recovery. Pauses, background playback and seeks are excluded from this early freeze check.
+
+With **Direct tracks**, iTube holds audio that runs ahead of a frozen picture. If the video keeps advancing while audio stops, iTube tries to restart the audio twice before escalating to stream recovery. Ten seconds of stable progress restores the audio retry budget. Safari can still require a tap to resume.
+
+Opt-in diagnostics distinguish separate tracks (`paired`) from a combined file (`file`). The codes `audio_paused`, `audio_stall` and `audio_drift` describe an unexpected pause, a stopped audio clock and a synchronization correction. `direct_start` and `buffered_freeze` identify early recovery attempts. No media URLs, track names or playback positions are sent.
+
 ## Live playback checks
 
 The **Public playback** GitHub workflow supports manual runs. Set the repository variable `LIVE_PLAYBACK=true` to opt into daily checks at 06:23 UTC. YouTube can require login on hosted runners, so test manually first. For repeatable checks on your own network, schedule the commands below with `APP` set to your instance URL. Each browser opens a clean guest session on a local build, searches for a public Blender film, verifies direct playback and prints counts, test phases and a limited set of playback status codes. A search failure can indicate changed availability. A failure from a hosted runner can also reflect YouTube restrictions on that network. Playwright WebKit runs on Linux and cannot verify iPhone hardware decoding, AirPlay or iOS suspension.

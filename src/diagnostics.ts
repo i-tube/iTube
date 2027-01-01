@@ -86,11 +86,13 @@ function saveReport(
             engine:
               engine === "hls.js"
                 ? "hls"
-                : engine.startsWith("Direct ")
-                  ? "file"
-                  : engine === "Audio only"
-                    ? "audio"
-                    : "native",
+                : engine === "Direct tracks"
+                  ? "paired"
+                  : engine.startsWith("Direct ")
+                    ? "file"
+                    : engine === "Audio only"
+                      ? "audio"
+                      : "native",
             resuming,
             paused: media.paused,
             seeking: media.seeking,
