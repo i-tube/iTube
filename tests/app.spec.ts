@@ -16583,3 +16583,72 @@ test.describe("release 171 · compare Home formats", () => {
     await expect(rows).toHaveCount(0);
   });
 });
+
+test.describe("release 173 · saved queue editor", () => {
+  test.use({ serviceWorkers: "block", isMobile: true, hasTouch: true });
+  for (const mode of ["copy", "edit", "conflict", "cancel"]) {
+    test(mode, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 680 });
+      await openPlaylistQueue(page, ["Now", "Two", "Three", "Four"]);
+      const video = await page.locator(".mini video").elementHandle();
+      const pane = page.locator(".savedQueues");
+      const click = (name: string) =>
+        pane.getByRole("button", { name, exact: true }).click();
+      await pane.locator("summary").click();
+      await pane.getByLabel("Queue name").fill("Weekend");
+      await click("Save queue");
+      await click("Edit saved queue");
+      await click("Move up · Three");
+      await click("Remove · Four");
+      const titles = pane.locator("li strong");
+      await expect(titles).toHaveText(["Three", "Two"]);
+      await click("Undo");
+      await expect(titles).toHaveText(["Three", "Two", "Four"]);
+      await click("Redo");
+      await expect(titles).toHaveText(["Three", "Two"]);
+      if (mode === "copy") {
+        await click("Add waiting videos · 1");
+        await click("Pin resume times");
+        await expect(
+          pane.locator("li small").filter({ hasText: "Fixed start · 0:00" }),
+        ).toHaveCount(3);
+        await pane.getByLabel("Copy name").fill("weekend");
+        await click("Save as copy");
+        await expect(pane.getByText("Choose another queue name")).toBeVisible();
+        await pane.getByLabel("Copy name").fill("Morning");
+        await click("Save as copy");
+        await expect(titles).toHaveText(["Three", "Two", "Four"]);
+        await pane.getByText("Weekend", { exact: true }).click();
+        await expect(titles).toHaveText(["Two", "Three", "Four"]);
+      } else if (mode === "edit") {
+        await pane.getByText("Queue start times", { exact: true }).click();
+        await pane.getByLabel("Start time in queue").fill("1:17");
+        await click("Set start time");
+        expect(
+          await pane.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+        await click("Save edits");
+        await expect(titles).toHaveText(["Three", "Two"]);
+        await expect(pane.locator("li").first()).toContainText("1:17");
+      } else if (mode === "conflict") {
+        await page.evaluate(() =>
+          localStorage.removeItem(
+            "itube:profile:00000000-0000-4000-8000-000000000001:savedQueues",
+          ),
+        );
+        await click("Save edits");
+        await expect(pane.getByRole("status")).toContainText("Queues changed");
+        await expect(titles).toHaveCount(0);
+      } else {
+        await click("Cancel");
+        await expect(titles).toHaveText(["Two", "Three", "Four"]);
+      }
+      await expect(page.locator(".queueItem strong")).toHaveText([
+        "Two",
+        "Three",
+        "Four",
+      ]);
+      expect(await video!.evaluate((el) => el.isConnected)).toBe(true);
+    });
+  }
+});

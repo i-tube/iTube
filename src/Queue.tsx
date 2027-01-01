@@ -114,6 +114,7 @@ export function Queue({
       <div className="upNext">
         <Transfer current={current} items={items} receive={receive} />
         <SavedQueues
+          starts={(rows, change) => <QueueStarts items={rows} apply={change} />}
           items={items}
           current={current}
           apply={(after) => {

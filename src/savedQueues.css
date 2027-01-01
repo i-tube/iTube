@@ -74,3 +74,21 @@
   padding: 9px 0;
   border-top: 1px solid var(--hair);
 }
+.queueDraft .draftButtons {
+  display: flex;
+  gap: 8px;
+}
+.queueDraft .draftButtons button {
+  min-width: 44px;
+  display: grid;
+  place-items: center;
+}
+.queueDraft .draftButtons button:last-child {
+  margin-left: auto;
+}
+.queueDraft .startForm {
+  padding-inline: 0;
+}
+.queueDraft .startForm select {
+  max-width: 100%;
+}
