@@ -25,7 +25,7 @@ import { backgroundTrace } from "./background";
 import type { BackgroundStep } from "./diagnostics";
 import { LockPlayback } from "./Preferences";
 import { defaults, validChannel, saveDefaults } from "./channelDefaults";
-import { pairAudio } from "./directMedia";
+import { pairAudio, iosPlayback } from "./directMedia";
 import { FollowButton } from "./guestHome";
 import { learn } from "./reliability";
 import { isGuest } from "./guest";
@@ -237,6 +237,8 @@ export function Player({
         delay?: number;
         rejectedFormat?: string;
         slowHeight?: number;
+        excluded?: Set<string>;
+        recovering?: boolean;
       }
     | undefined
   >(undefined);
@@ -650,6 +652,19 @@ export function Player({
       waiting = false,
       frameHandle: number | undefined;
     let activeStream: Stream | undefined;
+    const ios = iosPlayback() && !listening && !item.live;
+    const excluded = new Set(retryState?.excluded);
+    let companionKey: string | undefined;
+    let pendingRecovery = !!retryState?.recovering;
+    let pairedProgress = false;
+    function excludeFailed(companion = false) {
+      if (!ios || !activeStream || activeStream.live || !navigator.onLine)
+        return;
+      const key = companion
+        ? companionKey
+        : (activeStream.file?.selected.key ?? "hls");
+      if (key) excluded.add(key);
+    }
     function slowDirect() {
       if (
         !activeStream?.file ||
@@ -664,6 +679,7 @@ export function Player({
       )
         return false;
       const { selected } = activeStream.file;
+      excludeFailed();
       rejectedFormat = selected.format;
       slowHeight = selected.height;
       discardPrepared(id);
@@ -681,11 +697,15 @@ export function Player({
             (started && video.paused)
           )
             return;
-          if (!started && slowDirect()) {
+          if (!started && !ios && slowDirect()) {
             reportError("direct_start", video, resuming, engine);
             metrics.failures++;
             recover();
-          } else broken("timeout");
+          } else {
+            if (ios && !started && activeStream)
+              reportError("direct_start", video, resuming, engine);
+            broken("timeout");
+          }
         },
         // A range seek may need a new CDN connection and a fresh buffer.
         // Reopening too early restarts that work from scratch.
@@ -695,7 +715,8 @@ export function Player({
             : 8000
           : listening
             ? 10000
-            : activeStream?.file && retryAllowed.current
+            : (activeStream?.file && retryAllowed.current) ||
+                (ios && activeStream && !activeStream.live)
               ? 10000
               : 30000,
       );
@@ -845,6 +866,8 @@ export function Player({
         delay,
         rejectedFormat,
         slowHeight,
+        recovering: true,
+        excluded: excluded.size ? excluded : undefined,
         replacement,
         time: position() || checkpoint.current,
         paused:
@@ -898,8 +921,10 @@ export function Player({
       recoveries.current++;
       health.event(video, "Recovery");
       metrics.retry();
+      if (stalled && !remotePlay) excludeFailed();
       if (
         stalled &&
+        !excluded.size &&
         started &&
         activeStream &&
         !listening &&
@@ -948,6 +973,11 @@ export function Player({
           (code === "media" || code === "play") &&
           element.error?.code === 4;
         const directFailure =
+          (ios &&
+            !!activeStream &&
+            !activeStream.live &&
+            !video.seeking &&
+            (code === "media" || code === "play" || code === "timeout")) ||
           denied ||
           nativeRejection ||
           (!!activeStream?.file &&
@@ -956,10 +986,32 @@ export function Player({
               (code === "play" && !!element.error)));
         if (denied) metrics.denials++;
         else if (
+          !companion &&
           (code === "media" || code === "hls") &&
           element.error?.code !== 2
         )
           observeFormat(false);
+        if (
+          directFailure ||
+          code === "timeout" ||
+          code === "play" ||
+          code === "media"
+        ) {
+          excludeFailed(!!companion);
+          if (activeStream && !listening)
+            reportError(
+              companion
+                ? "track_audio"
+                : engine === "Direct tracks"
+                  ? "track_video"
+                  : engine === "Direct file"
+                    ? "track_combined"
+                    : "track_hls",
+              element,
+              resuming,
+              engine,
+            );
+        }
         if (directFailure) {
           discardPrepared(id);
           if (!companion && !listening)
@@ -985,7 +1037,7 @@ export function Player({
         if (
           directFailure &&
           navigator.onLine &&
-          mediaRefreshes.current < (nativeRejection ? 1 : 2)
+          mediaRefreshes.current < (nativeRejection && !ios ? 1 : 2)
         ) {
           const delay =
             mediaRefreshes.current++ === 0
@@ -1015,6 +1067,13 @@ export function Player({
           return recover(code === "timeout");
         if (listening)
           return returnToVideo("Audio couldn’t play. Returning to video.");
+        if (pendingRecovery)
+          reportError(
+            "recovery_failed",
+            activeStream ? element : undefined,
+            resuming,
+            engine,
+          );
         metrics.startError = true;
         if (directFailure) video.pause();
         say("");
@@ -1467,6 +1526,19 @@ export function Player({
             playing();
           progressed += dt;
           learnTime(dt);
+          if (
+            pendingRecovery &&
+            progressed >= 2 &&
+            !failed &&
+            !refreshing &&
+            !waiting &&
+            !video.error &&
+            video.readyState >= 2 &&
+            (engine !== "Direct tracks" || pairedProgress)
+          ) {
+            pendingRecovery = false;
+            reportError("recovery_playing", video, resuming, engine);
+          }
           if (progressed >= 5 && !learned) {
             learned = true;
             observeFormat(true);
@@ -1474,6 +1546,7 @@ export function Player({
           if (progressed >= 20) {
             retryAllowed.current = true;
             mediaRefreshes.current = 0;
+            excluded.clear();
           }
           if (!document.hidden) metrics.played += dt;
         }
@@ -1887,11 +1960,16 @@ export function Player({
         retryState?.replacement ??
         (resume && source && mediaDeadline(source, listening) > Date.now()
           ? source
-          : await streamFor(id, !!retryState || !!resume));
-      // Use only URLs from the fresh lookup. A CDN refusal is not a
-      // persistent codec preference and an audio error should not swap video.
+          : await streamFor(
+              id,
+              !!retryState || !!resume,
+              retryState?.excluded,
+            ));
+      // iOS filters failed tracks in the fresh lookup. Other engines keep
+      // their existing same-resolution format fallback.
       const file = stream.file;
       if (
+        !ios &&
         file &&
         retryState?.slowHeight === file.selected.height &&
         retryState.rejectedFormat === file.selected.format
@@ -1908,6 +1986,7 @@ export function Player({
             file: { ...file, selected: fallback, alternate: undefined },
           };
       } else if (
+        !ios &&
         file?.alternate &&
         file.selected.format === retryState?.rejectedFormat
       ) {
@@ -1973,6 +2052,7 @@ export function Player({
         guard();
         if (!reused) video.src = url;
         if (!selected.combined) {
+          companionKey = available[0].key;
           const select = pairAudio(
             video,
             available[0].url,
@@ -1981,9 +2061,20 @@ export function Player({
               broken("media", audio);
               if (!refreshing) video.pause();
             },
-            (code, audio) => reportError(code, audio, resuming, engine),
+            (code, audio) => {
+              pairedProgress = false;
+              if (code !== "audio_drift") pendingRecovery = true;
+              reportError(code, audio, resuming, engine);
+            },
+            () => {
+              pairedProgress = true;
+            },
           );
-          tracks.direct(available, (i) => select(available[i].url));
+          tracks.direct(available, (i) => {
+            companionKey = available[i].key;
+            pairedProgress = false;
+            select(available[i].url);
+          });
         }
         const preferred = qualityPreference(owner);
         choose(
@@ -2002,6 +2093,7 @@ export function Player({
         });
       } else if (supportsMedia(video)) {
         tracks.native(screen.current!, controller.signal);
+        if (ios) guard();
         if (!reused) video.src = url;
       } else {
         const { default: Hls } = await import("hls.js");
@@ -2086,6 +2178,8 @@ export function Player({
         if (!alive || refreshing || failed) return;
         if (["NotAllowedError", "AbortError"].includes((e as Error).name)) {
           clearTimeout(watchdog);
+          if (pendingRecovery && (e as Error).name === "NotAllowedError")
+            reportError("recovery_gesture", video, resuming, engine);
           say("Play");
         } else if (
           activeStream?.file &&

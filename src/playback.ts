@@ -301,16 +301,18 @@ export function mediaDeadline(
     audio ? streamDeadline(audio) : Infinity,
   );
 }
-function request(id: string, fresh = false) {
+function request(id: string, fresh = false, excluded?: ReadonlySet<string>) {
   const start = performance.now();
   const client = playbackClient(fresh);
   const stream = client
-    .then((yt) => direct(yt, id))
+    .then((yt) => direct(yt, id, excluded))
     .then((data) => ({
       ...data,
       apiMs: Math.round(performance.now() - start),
     }));
   const entry = { expires: Date.now() + 90000, stream };
+  // A fallback must never displace the default choice for another play.
+  if (excluded?.size) return entry;
   for (const [key, row] of prepared)
     if (row.expires <= Date.now()) prepared.delete(key);
   if (prepared.size >= 5) prepared.delete(prepared.keys().next().value!);
@@ -325,10 +327,14 @@ function request(id: string, fresh = false) {
     });
   return entry;
 }
-export async function streamFor(id: string, fresh = false) {
+export async function streamFor(
+  id: string,
+  fresh = false,
+  excluded?: ReadonlySet<string>,
+) {
   return resolveStream(
-    () => (fresh ? undefined : cached(id)),
-    () => request(id, fresh),
+    () => (fresh || excluded?.size ? undefined : cached(id)),
+    () => request(id, fresh, excluded),
   );
 }
 let nextFeedRequest = 0;

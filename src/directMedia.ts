@@ -2,6 +2,7 @@ import { health, formatScore } from "./reliability";
 import { qualityPreference } from "./quality";
 
 type Format = {
+  itag?: number;
   url?: string;
   mime_type: string;
   has_audio: boolean;
@@ -47,23 +48,39 @@ export function supportsMedia(
   support.set(type, result);
   return result;
 }
+export function iosPlayback() {
+  return (
+    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
+// Signed URLs change on every lookup. Keep only the format identity for
+// this playback attempt so retries can exclude a failed track.
+function identity(f: Format) {
+  return [f.itag, f.mime_type, f.height, f.width, f.audio_track?.id].join("/");
+}
+
 export function selectFile(
   formats: Format[],
   manifest?: string,
   channel?: string,
+  excluded?: ReadonlySet<string>,
 ) {
   const probe = document.createElement("video");
   const hls = supportsMedia(probe);
   // Chromium can answer "maybe" yet fail to demux YouTube HLS. Keep
   // Apple's native path for Safari, Home Screen and embedded WebKit.
   const scores = health();
+  const ios = iosPlayback();
   const native =
     manifest &&
     (hls === "probably" ||
       (hls &&
-        (navigator.vendor === "Apple Computer, Inc." ||
+        (ios ||
+          navigator.vendor === "Apple Computer, Inc." ||
           "webkitSetPresentationMode" in probe)));
-  if (native && formatScore("Native HLS", scores) >= 0) return;
+  if (native && (ios || formatScore("Native HLS", scores) >= 0)) return;
   const playable = formats.filter(
     (f) => cdnUrl(f.url) && supportsMedia(probe, f.mime_type),
   );
@@ -79,17 +96,26 @@ export function selectFile(
           Number(a.mime_type.startsWith("audio/mp4")) ||
         b.bitrate - a.bitrate,
     );
-  const tracks = audio
-    .map((f) => ({
-      name: f.audio_track?.display_name || f.language || "Audio",
-      language: f.language || f.audio_track?.id?.split(".")[0] || "",
-      url: f.url!,
-    }))
+  const allTracks = audio.map((f) => ({
+    key: identity(f),
+    name: f.audio_track?.display_name || f.language || "Audio",
+    language: f.language || f.audio_track?.id?.split(".")[0] || "",
+    url: f.url!,
+  }));
+  const tracks = allTracks
+    .filter((t) => !excluded?.has(t.key))
     .filter(
       (t, i, all) =>
         all.findIndex((x) => x.language === t.language && x.name === t.name) ===
         i,
     );
+  // Never silently substitute a dub when the original track fails.
+  const singleLanguage = allTracks.every(
+    (t) => t.name === allTracks[0].name && t.language === allTracks[0].language,
+  );
+  const complete = allTracks.every((t) =>
+    tracks.some((x) => x.language === t.language && x.name === t.name),
+  );
   // On WebKitGTK/WPE without native HLS, WebM can begin playing
   // progressively where the MP4 pipeline waits for most of a Short.
   const preferWebM =
@@ -98,11 +124,13 @@ export function selectFile(
     .filter(
       (f) =>
         f.has_video &&
-        (f.has_audio ? tracks.length < 2 : tracks.length > 0) &&
+        !excluded?.has(identity(f)) &&
+        (f.has_audio ? singleLanguage : complete && tracks.length > 0) &&
         f.height &&
         f.width,
     )
     .map((f) => ({
+      key: identity(f),
       height: Math.min(f.height!, f.width!),
       fps: f.fps,
       bytes: f.content_length,
@@ -124,7 +152,13 @@ export function selectFile(
         formatScore(b.format, scores) - formatScore(a.format, scores) ||
         Number(b.preferred) - Number(a.preferred),
     );
-  const variants = candidates.filter(
+  // One media element keeps audio and video on the same iOS clock.
+  // Never silently replace a chosen language with a single-track dub.
+  const pool =
+    ios && candidates.some((f) => f.combined)
+      ? candidates.filter((f) => f.combined)
+      : candidates;
+  const variants = pool.filter(
     (f, i, all) => !i || f.height !== all[i - 1].height,
   );
   if (!variants.length) return;
@@ -158,9 +192,10 @@ export function pairAudio(
   signal: AbortSignal,
   fail: (element: HTMLAudioElement) => void,
   issue: (
-    code: "audio_paused" | "audio_stall" | "audio_drift",
+    code: "audio_paused" | "audio_stall" | "audio_drift" | "audio_blocked",
     audio: HTMLAudioElement,
   ) => void = () => {},
+  advancing?: () => void,
 ) {
   const audio = new Audio();
   const opts = { signal };
@@ -229,7 +264,7 @@ export function pairAudio(
       )
         return;
       if (e.name === "NotAllowedError") {
-        issue("audio_paused", audio);
+        issue("audio_blocked", audio);
         video.pause();
       } else fail(audio);
     });
@@ -275,6 +310,11 @@ export function pairAudio(
         } else if (advanced && !audio.seeking) {
           stagnant = 0;
           stable += elapsed;
+          if (
+            stable >= 1 &&
+            Math.abs(video.currentTime - audio.currentTime) < 0.25
+          )
+            advancing?.();
           if (stable >= 10) repairs = 0;
           sync();
         }
