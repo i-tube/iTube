@@ -1,3 +1,4 @@
+import { SavedQueues } from "./SavedQueues";
 import { tr } from "./locale";
 import { Transfer } from "./Transfer";
 import { GripVertical, Repeat, Shuffle } from "lucide-react";
@@ -97,6 +98,7 @@ export function Queue({
     after: Video[];
     repeat: boolean;
     timing?: boolean;
+    restored?: boolean;
   }>();
   function remove(after: Video[], timing = false) {
     remember({ before: items, after, repeat, timing });
@@ -111,6 +113,14 @@ export function Queue({
     <Sheet title={tr("Queue")} close={close}>
       <div className="upNext">
         <Transfer current={current} items={items} receive={receive} />
+        <SavedQueues
+          items={items}
+          current={current}
+          apply={(after) => {
+            remember({ before: items, after, repeat, restored: true });
+            update(after);
+          }}
+        />
         {episodes.length > 0 && (
           <button
             className="channelMore"
@@ -130,13 +140,15 @@ export function Queue({
               remember(undefined);
             }}
           >
-            {undo.timing
-              ? tr("Undo start change")
-              : undo.before.length < items.length
-                ? tr("Undo addition")
-                : undo.before.length === items.length
-                  ? tr("Undo reorder")
-                  : tr("Undo removal")}
+            {undo.restored
+              ? tr("Undo queue change")
+              : undo.timing
+                ? tr("Undo start change")
+                : undo.before.length < items.length
+                  ? tr("Undo addition")
+                  : undo.before.length === items.length
+                    ? tr("Undo reorder")
+                    : tr("Undo removal")}
           </button>
         )}
         {items.length ? (

@@ -1,5 +1,17 @@
 # Using iTube
 
+## Saved queues (1.68)
+
+Open **Queue → Saved queues**. If the waiting queue is empty, the Queue button is still available under **You**.
+
+1. Name the waiting list and tap **Save queue**. The snapshot keeps the order and fixed starts, including 0:00. It excludes the playing video. Later edits to the live queue leave the snapshot intact.
+2. Find a queue by name, video title or channel. Expand it to check the order, fixed starts and estimated remaining time. A plus sign means some durations are unknown. Automatic starts follow current progress.
+3. **Restore queue** replaces waiting videos after confirmation if the queue has entries. **Restore from here** loads only the chosen video and those after it. **Append missing** keeps existing positions and appends new entries in saved order. All three skip the current video and leave playback alone.
+4. **Undo queue change** restores the previous waiting list until you close the sheet or edit the queue again.
+5. Rename a saved queue or delete it. **Undo queue deletion** remains available until the next saved-list change or closing the sheet.
+
+Saved queues belong to this profile on this device. They contain references to videos and do not provide offline playback. Clearing local data or [browser storage eviction](https://webkit.org/blog/14403/updates-to-storage-policy/) can remove them. They are separate from YouTube playlists, whose [start and end fields are ignored](https://developers.google.com/youtube/data/reference/rest/v3/playlistItems).
+
 ## Organize a Mix (1.67)
 
 - Tap the clipboard beside Search and paste a YouTube Mix link. Choose **Open Mix** to browse the list. When the link includes a video, **Play now** opens just that video with its timestamp.
