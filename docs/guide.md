@@ -1,5 +1,14 @@
 # Using iTube
 
+## Organize a Mix (1.67)
+
+- Tap the clipboard beside Search and paste a YouTube Mix link. Choose **Open Mix** to browse the list. When the link includes a video, **Play now** opens just that video with its timestamp.
+- The copy icon shares a clean YouTube link with the Mix ID and starting video when available. It leaves out timestamps, filters and tracking parameters. If [WebKit blocks the clipboard write](https://webkit.org/blog/10855/async-clipboard-api/), select and copy the displayed link.
+- Bookmark a Mix to find it under **You → Saved Mixes**. The bookmark stores a shortcut in this profile on this device. YouTube chooses the available tracks, so another person may get a different list. Tap × beside the shortcut to remove it.
+- Tap the list icon to switch between compact tracks and video cards. iTube remembers this choice for the profile.
+- Search the loaded tracks by title or channel. Combine search with **Unwatched** to hide tracks with known progress. Clear both filters to see the full list.
+- **Play all**, **Shuffle** and tapping a track use the visible results. **Next** moves them ahead of the waiting queue. **Append** moves them to the end. Both preserve the current video and unrelated queue entries, and move matching entries without duplicating them.
+
 ## Play a Mix (1.66)
 
 Open a Mix on Home or in Search. A song can also appear as a regular video below the Mix shelf. Tap a track in the Mix to start there and queue the remaining tracks in order. **Play all** starts at the beginning. **Shuffle** uses the loaded tracks in random order. If you have a queue, iTube asks before replacing it.

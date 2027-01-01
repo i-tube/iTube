@@ -55,6 +55,7 @@ import { Inbox } from "./Inbox";
 import { EditPlaylist, NewPlaylist } from "./Playlists";
 import { clock as formatTime } from "./chapters";
 import { retitle } from "./navigation";
+import { MixShelf, MixTools, MixTracks } from "./Mix";
 import { mixSeed, sections } from "./browser";
 import { RecentFeeds } from "./RecentFeeds";
 import { freshRecommendations, balanceHome } from "./refresh";
@@ -265,6 +266,7 @@ function Profile({
           ))}
         </div>
       )}
+      {section !== "YouTube" && <MixShelf open={open} />}
       {(
         [
           ["Watch later", Clock3],
@@ -332,6 +334,7 @@ function Feed({
   changeLocal,
   rename,
   startList,
+  queueMix,
   covered,
   refresh,
 }: {
@@ -345,6 +348,7 @@ function Feed({
   changeLocal: (n: ReturnType<typeof localFilters>) => void;
   rulesLocal: ReturnType<typeof localFilters>;
   rename: (name: string) => void;
+  queueMix: (items: Video[], first: boolean) => void;
   startList: (items: Video[], time?: number) => boolean;
   previews: boolean;
   mobile: boolean;
@@ -354,6 +358,9 @@ function Feed({
   refresh: number;
 }) {
   const { play } = useContext(Context);
+  const [compactMix, compact] = useState(
+    () => route.tab === "Mix" && read<boolean>("compactMix", false),
+  );
   const [shortMode, pickShortMode] = useState("Home");
   const { tab, arg } = route,
     key = keyFor(route);
@@ -935,6 +942,10 @@ function Feed({
       ? eligible.filter((v) => !previousHome.has(v.id))
       : eligible;
   const raw = freshRows.length ? freshRows : eligible;
+  const albumTitle =
+    tab === "Mix" && route.title === "Mix" && page?.items[0]
+      ? page.items[0].title
+      : route.title || tab;
   const seed = tab === "Mix" ? mixSeed(arg, route.selection) : undefined;
   const explore =
     guest && home && !page?.layout?.length && !busy && !error && !!page;
@@ -1543,14 +1554,43 @@ function Feed({
             {tab === "Playlist" && (
               <FollowShow id={arg} title={route.title} items={page.items} />
             )}
-            <Album title={route.title || tab} items={page.items} />
-            <PlaylistPlay
-              tab={tab}
-              id={arg}
-              page={page}
-              start={startList}
-              loading={busy}
+            <Album
+              title={albumTitle}
+              items={page.items}
+              mix={tab === "Mix"}
             />
+            {tab === "Mix" && (
+              <MixTools
+                station={{
+                  id: arg,
+                  title: albumTitle,
+                  seed,
+                  cover: page.items[0].id,
+                }}
+                query={query}
+                search={search}
+                items={list}
+                queue={queueMix}
+                unwatched={filter === "Unwatched"}
+                filter={() =>
+                  choose(filter === "Unwatched" ? "All" : "Unwatched")
+                }
+                compact={compactMix}
+                toggle={() => {
+                  store("compactMix", !compactMix);
+                  compact(!compactMix);
+                }}
+              />
+            )}
+            {(tab !== "Mix" || !!list.length) && (
+              <PlaylistPlay
+                tab={tab}
+                id={arg}
+                page={tab === "Mix" ? { ...page, items: list } : page}
+                start={startList}
+                loading={busy}
+              />
+            )}
           </>
         )}
       {tab === "Playlists" && (
@@ -1667,7 +1707,9 @@ function Feed({
             expanded={onlyShorts}
           />
         )}
-        {channel && section === "Shorts" && page && list.length ? (
+        {tab === "Mix" && compactMix ? (
+          <MixTracks items={list} start={startList} />
+        ) : channel && section === "Shorts" && page && list.length ? (
           <Shorts home={page} embedded={list} expanded visible={visible} />
         ) : structured && page ? (
           <HomeRows
@@ -2069,7 +2111,10 @@ export function App({
           : items.length + " videos added to queue",
       );
     },
-    (id) => open("Playlist", id, "Playlist"),
+    (id, seed) =>
+      id.startsWith("RD")
+        ? open("Mix", id, "Mix", seed)
+        : open("Playlist", id, "Playlist"),
   );
   const unobstructed =
     !paste.active &&
@@ -2509,6 +2554,18 @@ export function App({
               settings={settings}
               sectionsHome={sectionsHome}
               key={keyFor(route) + (tab === "History" ? removed : "")}
+              queueMix={(rows, first) => {
+                const additions = rows.filter(
+                  (v) => !v.upcoming && v.id !== video?.id,
+                );
+                if (!additions.length) return notify(tr("Already playing"));
+                const ids = new Set(additions.map((v) => v.id));
+                const rest = upNext.filter((v) => !ids.has(v.id));
+                updateQueue(
+                  first ? [...additions, ...rest] : [...rest, ...additions],
+                );
+                notify(tr("Queue updated"));
+              }}
               startList={(items, time) => {
                 if (
                   upNext.length &&
