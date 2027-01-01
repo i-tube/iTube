@@ -1,5 +1,13 @@
 # Using iTube
 
+## Plan a Mix (1.72)
+
+Open a Mix and expand **Plan a Mix**. Pick individual tracks or use **Add matches** to collect results across searches. Each track appears once. Change the order with the arrows, remove a track or clear your picks. **Undo edit** reverses the last selection change.
+
+Choose a time budget and tap **Fill remaining time**. iTube keeps your picks, then walks the loaded matches in order, skipping tracks that are too long or have unknown durations. The estimate uses saved progress and playback speed. An untimed pick blocks automatic fill until you remove it. Manual picks can exceed the budget.
+
+**Play selection** starts the first track and queues the rest. **Queue next** and **Append** place the selection before or after other waiting videos. **Save videos** keeps the individual videos in your local library. The plan itself lasts until you leave the Mix. Planning makes no changes to the YouTube Mix.
+
 ## Compare Home recommendations (1.71)
 
 After a Home refresh changes the feed, open **Recent feeds**. Pick Videos, Shorts or Live and compare against an earlier feed or all three previous feeds. Gone, Added and In both count distinct items before extra filters. A Live result records what was streaming when you loaded the feed. A broadcast may have ended since then.

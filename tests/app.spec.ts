@@ -15742,6 +15742,8 @@ test.describe("Mix playback", () => {
   // Mocked relay traffic must reach Playwright even on WebKit.
   test.use({ serviceWorkers: "block" });
   for (const mode of [
+    "plan",
+    "plan play",
     "compact",
     "save",
     "clipboard",
@@ -15883,6 +15885,9 @@ test.describe("Mix playback", () => {
           playlistPanelVideoRenderer: {
             title: { simpleText: title },
             videoId: id,
+            lengthText: mode.startsWith("plan") && title !== "Last"
+              ? { simpleText: title === "Second" ? "8:00" : "5:00" }
+              : undefined,
           },
         });
         const content = [
@@ -15984,6 +15989,36 @@ test.describe("Mix playback", () => {
         ).map((c) => [c, videoId, !guest]),
       );
       const tools = page.locator(".mixTools");
+      if (mode.startsWith("plan")) {
+        await page.setViewportSize({ width: 320, height: 740 });
+        const plan = tools.locator(".mixPlan");
+        await plan.locator("summary").click();
+        await plan.getByLabel("Time budget").selectOption("10");
+        await plan.getByText("Fill remaining time").click();
+        const picked = plan.locator(".planList").first().locator("div > span");
+        await expect(picked).toHaveCount(2);
+        await expect(picked.first()).toContainText("First");
+        await expect(picked.last()).toContainText("Third");
+        await plan.getByLabel("Move up · Third").click();
+        await expect(picked.first()).toContainText("Third");
+        await tools.getByRole("searchbox").fill("Last");
+        await plan.getByText("Add matches").click();
+        await expect(picked).toHaveCount(3);
+        await expect(plan.getByRole("status")).toContainText("Unknown duration");
+        await plan.getByText("Undo edit").click();
+        await expect(picked).toHaveCount(2);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+        if (mode === "plan") {
+          await plan.getByText("Append").click();
+        } else {
+          await plan.getByText("Play selection").click();
+          await page.getByLabel("Minimize").click();
+        }
+        await page.getByRole("button", { name: "Queue", exact: true }).click();
+        await expect(page.locator(".queueItem strong")).toHaveText(
+          mode === "plan" ? ["Third", "First"] : ["First"],
+        );
+      }
       if (mode === "clipboard") {
         await tools.getByRole("button", { name: "Copy Mix link" }).click();
         await expect(tools.getByRole("textbox")).toHaveValue(

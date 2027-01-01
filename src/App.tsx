@@ -1563,6 +1563,7 @@ function Feed({
             />
             {tab === "Mix" && (
               <MixTools
+                start={startList}
                 station={{
                   id: arg,
                   title: albumTitle,

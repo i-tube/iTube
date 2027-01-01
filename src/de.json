@@ -1,4 +1,13 @@
 {
+  "Undo edit": "Bearbeitung rückgängig",
+  "Save videos": "Videos speichern",
+  "Play selection": "Auswahl abspielen",
+  "Estimated time": "Geschätzte Dauer",
+  "Unknown duration. Remove untimed tracks to use automatic fill.": "Unbekannte Dauer. Entferne Titel ohne Zeitangabe zum automatischen Füllen.",
+  "No more timed tracks fit.": "Keine weiteren Titel mit bekannter Länge passen.",
+  "Fill remaining time": "Restzeit füllen",
+  "Time budget": "Zeitbudget",
+  "Plan a Mix": "Mix planen",
   "Only seen in one feed": "Nur in einem Feed",
   "Hide saved": "Gespeicherte ausblenden",
   "Unknown length": "Unbekannte Länge",

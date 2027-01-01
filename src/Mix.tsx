@@ -1,3 +1,4 @@
+import { MixPlan } from "./MixPlan";
 import { useContext, useState } from "react";
 import {
   Bookmark,
@@ -67,6 +68,7 @@ export function MixShelf({
 }
 export function MixTools({
   station,
+  start,
   query,
   search,
   unwatched,
@@ -77,6 +79,7 @@ export function MixTools({
   items,
 }: {
   station: Station;
+  start: (rows: Video[]) => void;
   query: string;
   search: (q: string) => void;
   unwatched: boolean;
@@ -171,6 +174,7 @@ export function MixTools({
           {tr("Append")}
         </button>
       </div>
+      <MixPlan items={items} start={start} queue={queue} />
     </section>
   );
 }
