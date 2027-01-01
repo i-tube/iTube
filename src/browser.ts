@@ -229,15 +229,23 @@ function extraRow(n: any): HomeRow | undefined {
       ? lock
       : undefined);
   if (!collection) return;
+  const endpoint =
+    collection.onSelectCommand?.watchEndpoint ||
+    collection.navigationEndpoint?.watchEndpoint ||
+    collection.rendererContext?.commandContext?.onTap?.innertubeCommand
+      ?.watchEndpoint;
   const id =
     collection.playlistId ||
+    endpoint?.playlistId ||
     collection.contentId ||
     field(collection, "playlistId");
   const title =
     label(collection.title) || label(field(collection.metadata, "title"));
   if (typeof id !== "string" || !/^[-\w]{2,100}$/.test(id) || !title) return;
   const cover =
-    field(collection, "videoId") || field(collection, "firstVideoId");
+    (endpoint?.playlistId === id && endpoint.videoId) ||
+    field(collection, "firstVideoId") ||
+    field(collection, "videoId");
   return {
     kind:
       id.startsWith("RD") || n.radioRenderer || n.compactRadioRenderer
@@ -611,6 +619,76 @@ function continuation(data: any): string {
   visit(data);
   return token;
 }
+// A generated playlist ID is not necessarily derived from a video.
+export function mixSeed(id: string, seed?: string) {
+  if (seed && /^[\w-]{11}$/.test(seed)) return seed;
+  return /^RD[\w-]{11}$/.test(id) ? id.slice(2) : undefined;
+}
+
+function mixItems(data: any, id: string) {
+  const watch =
+    data?.contents?.twoColumnWatchNextResults ??
+    data?.contents?.singleColumnWatchNextResults;
+  const container = watch?.playlist;
+  const panel =
+    container?.playlist ??
+    container?.playlistPanelRenderer ??
+    data?.playlistPanelRenderer;
+  if (
+    !Array.isArray(panel?.contents) ||
+    (panel.playlistId && panel.playlistId !== id)
+  )
+    return [];
+  // Related recommendations and secondary videos in the panel are not tracks.
+  const entries = panel.contents.flatMap((entry: any) => {
+    const v =
+      entry?.playlistPanelVideoRenderer ??
+      entry?.playlistPanelVideoWrapperRenderer?.primaryRenderer
+        ?.playlistPanelVideoRenderer;
+    return v &&
+      v.isPlayable !== false &&
+      !v.unplayableText &&
+      typeof v.videoId === "string" &&
+      /^[\w-]{11}$/.test(v.videoId)
+      ? [{ playlistPanelVideoRenderer: v }]
+      : [];
+  });
+  return videos(entries);
+}
+
+async function mixPage(
+  yt: Client,
+  playlistId: string,
+  selection: string,
+): Promise<Page> {
+  const videoId = mixSeed(playlistId, selection);
+  for (const client of ["WEB", "MWEB"] as const) {
+    if (client === "MWEB" && (!navigator.onLine || document.hidden)) break;
+    try {
+      const { data } = await yt.actions.execute("/next", {
+        client,
+        playlistId,
+        ...(videoId ? { videoId } : {}),
+      });
+      if (
+        !isGuest(yt) &&
+        (!yt.session.logged_in ||
+          data?.responseContext?.mainAppWebResponseContext?.loggedOut === true)
+      )
+        continue;
+      if (data?.error) continue;
+      const items = mixItems(data, playlistId);
+      if (items.length) {
+        if (client === "MWEB") reportError("mix_fallback");
+        return { items, token: "", client };
+      }
+    } catch {
+      /* The other client can expose a usable panel. */
+    }
+  }
+  throw Error("Mix unavailable");
+}
+
 export async function browse(
   yt: Client,
   tab: string,
@@ -640,17 +718,7 @@ export async function browse(
         : tab === "Channel"
           ? arg
           : feeds[tab as keyof typeof feeds];
-  if (tab === "Mix") {
-    const { data } = await yt.actions.execute("/next", {
-      client: "TV",
-      playlistId: arg,
-    });
-    const panel =
-      field(data, "playlistPanelRenderer") ||
-      (field(data, "playlistPanelVideoRenderer") && field(data, "playlist"));
-    if (data.error || !panel) throw Error();
-    return { items: videos(panel), token: "" };
-  }
+  if (tab === "Mix") return mixPage(yt, arg, selection);
   if (!search && !browseId) throw Error();
   const r = await yt.actions.execute(search ? "/search" : "/browse", {
     client,
@@ -674,7 +742,9 @@ export async function browse(
   const context = r.data.responseContext;
   const targets =
     search || tab === "Playlists" || channel ? destinations(r.data) : [];
-  const links = targets.filter((l) => !channel || l.tab === "Playlist");
+  const links = targets.filter(
+    (l) => !channel || l.tab === "Playlist" || l.tab === "Mix",
+  );
   const related = targets
     .filter((l) => l.tab === "Channel" && l.id !== arg)
     .slice(0, 20);
@@ -1035,7 +1105,8 @@ export function toggleFilter(current: string | undefined, choice: string) {
 type Destination = {
   summary?: string;
   id: string;
-  tab: "Channel" | "Playlist";
+  tab: "Channel" | "Playlist" | "Mix";
+  seed?: string;
   title: string;
   picture?: string;
 };
@@ -1049,6 +1120,36 @@ function destinations(data: any) {
       n.promotedVideoRenderer
     )
       return;
+    const music = n.lockupViewModel;
+    const endpoint =
+      music?.rendererContext?.commandContext?.onTap?.innertubeCommand
+        ?.watchEndpoint;
+    if (
+      music?.contentType === "LOCKUP_CONTENT_TYPE_MUSIC" &&
+      /^RD[\w-]{1,98}$/.test(endpoint?.playlistId || "") &&
+      /^[\w-]{11}$/.test(endpoint.videoId || "")
+    ) {
+      const title = label(music.metadata?.lockupMetadataViewModel?.title);
+      if (title)
+        out.set(endpoint.playlistId, {
+          id: endpoint.playlistId,
+          title,
+          seed: endpoint.videoId,
+          tab: "Mix",
+        });
+      return;
+    }
+    const collection = extraRow(n);
+    if (collection?.kind === "mix") {
+      out.set(collection.id, {
+        id: collection.id,
+        title: collection.title,
+        seed: collection.cover,
+        tab: "Mix",
+        summary: collection.by,
+      });
+      return;
+    }
     const v =
       n.channelRenderer ||
       n.playlistRenderer ||
@@ -1071,7 +1172,11 @@ function destinations(data: any) {
       out.set(id, {
         id,
         title,
-        tab: id.startsWith("UC") ? "Channel" : "Playlist",
+        tab: id.startsWith("UC")
+          ? "Channel"
+          : id.startsWith("RD")
+            ? "Mix"
+            : "Playlist",
         picture: avatar(v.thumbnail || v.contentImage),
         summary: [
           label(v.subscriberCountText) || label(v.shortBylineText),

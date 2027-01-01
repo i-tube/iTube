@@ -1,5 +1,11 @@
 # Using iTube
 
+## Play a Mix (1.66)
+
+Open a Mix on Home or in Search. A song can also appear as a regular video below the Mix shelf. Tap a track in the Mix to start there and queue the remaining tracks in order. **Play all** starts at the beginning. **Shuffle** uses the loaded tracks in random order. If you have a queue, iTube asks before replacing it.
+
+YouTube generates each Mix and can change it on refresh. iTube shows the available tracks returned for that request, skipping repeats and unavailable entries. If the list fails, tap **Try again** or **Play starting video** when a starting video is available. The latter opens that video alone.
+
 ## Organize pasted links (1.65)
 
 Tap the clipboard beside Search. Paste a message containing one or more YouTube links, including short links without `https://`. Open **Organize and share** for batch actions.

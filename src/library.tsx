@@ -157,12 +157,14 @@ export function Avatar({ name, url }: { name: string; url?: Logo }) {
   );
 }
 export function Card({
+  onStart,
   video: v,
   preview,
   compact = false,
   reason,
 }: {
   compact?: boolean;
+  onStart?: (video: Video, time?: number) => void;
   reason?: string;
   video: Video;
   preview?: boolean;
@@ -255,7 +257,9 @@ export function Card({
           const time = media.current?.closest(".ready")
             ? media.current.currentTime
             : undefined;
-          play(!v.avatar && logo ? { ...v, avatar: logo } : v, undefined, time);
+          const selected = !v.avatar && logo ? { ...v, avatar: logo } : v;
+          if (onStart) onStart(selected, time);
+          else play(selected, undefined, time);
         }}
       >
         <div

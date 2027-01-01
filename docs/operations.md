@@ -19,6 +19,12 @@ When the CDN refuses a media request, iTube drops the cached stream and requests
 
 The service worker caches up to 96 public YouTube thumbnails under 1 MiB each. It omits credentials and skips signed URLs, private responses and media. Clearing local data or signing out deletes this cache. Allow `https://i.ytimg.com` in the worker’s connect policy. A browser can evict cached data earlier.
 
+## Mix lookups
+
+iTube reads the YouTube web client’s watch playlist using YouTube.js and includes a starting video when available. If the panel is missing, mismatched or empty, it tries mobile web once while the app is visible and online. It uses the current session for both requests and rejects an explicitly signed-out response for an account. These internal response shapes can change. Recommendations beside the playlist are excluded.
+
+Opt-in reports use `mix_fallback` for a successful mobile-web recovery and `mix_load` when the list cannot be loaded. Neither includes playlist IDs, video IDs or titles. Opening a Mix loads metadata. Tap a track or **Play all** to begin playback, as [WebKit can require a user gesture](https://webkit.org/blog/6784/new-video-policies-for-ios/) for audible media.
+
 ## Direct playback recovery
 
 On iPhone and iPad, each new on-demand play starts with native HLS when YouTube offers a compatible manifest. Past format scores cannot suppress that first attempt. If HLS fails or is unavailable, iTube prefers a single file containing picture and sound, even at a lower resolution. Separate tracks remain available when a combined file would remove language choices or no compatible combined file remains.
