@@ -190,14 +190,119 @@ const settings = z
     speedPresets: z.object({ regular: speed, long: speed, short: speed }),
   })
   .partial();
-const schema = z.strictObject({ format: z.literal("iTube-1"), data: settings });
+// Keep local library additions out of WebDAV and sync.
+function unique(rows: { id: string }[]) {
+  return new Set(rows.map((r) => r.id)).size === rows.length;
+}
+function canonical(name: string) {
+  return name.trim().normalize("NFC").toLowerCase();
+}
+const queues = z
+  .array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string().trim().min(1).max(70),
+      items: z
+        .array(
+          video
+            .extend({
+              queueStart: n.max(604800).optional(),
+              sectionEnd: n.max(604800).optional(),
+              podcast: text.optional(),
+            })
+            .refine(
+              (v) =>
+                v.sectionEnd === undefined ||
+                v.sectionEnd > (v.queueStart ?? 0),
+            ),
+        )
+        .min(1)
+        .refine(unique),
+    }),
+  )
+  .refine(
+    (rows) =>
+      unique(rows) &&
+      new Set(rows.map((r) => canonical(r.name))).size === rows.length,
+  );
+const mixes = z
+  .array(
+    z.object({
+      id: z.string().regex(/^RD[\w-]{1,98}$/),
+      title: text,
+      cover: id,
+      seed: id.optional(),
+    }),
+  )
+  .refine(unique);
+const local = settings.extend({
+  savedQueues: queues.optional(),
+  savedMixes: mixes.optional(),
+  compactMix: flag.optional(),
+});
+const schema = z.strictObject({ format: z.literal("iTube-1"), data: local });
+type Data = z.infer<typeof local>;
+const groups = {
+  savedQueues: "Saved queues",
+  savedMixes: "Saved Mixes",
+  other: "Other profile data",
+};
+type Group = keyof typeof groups;
+const all = Object.keys(groups) as Group[];
+function group(k: string): Group {
+  return k === "savedQueues" || k === "savedMixes" ? k : "other";
+}
+function choices(
+  enabled: Group[],
+  change: (v: Group[]) => void,
+  available = all,
+) {
+  return available.map((g) => (
+    <label key={g} className="row">
+      <span>{tr(groups[g])}</span>
+      <input
+        type="checkbox"
+        checked={enabled.includes(g)}
+        onChange={(e) =>
+          change(
+            e.target.checked ? [...enabled, g] : enabled.filter((v) => v !== g),
+          )
+        }
+      />
+    </label>
+  ));
+}
+function mergeLists(data: Data) {
+  const result: Data = {};
+  if (data.savedQueues) {
+    const existing = queues.parse(
+      JSON.parse(localStorage.getItem(profileKey("savedQueues")) ?? "[]"),
+    );
+    const ids = new Set(existing.map((r) => r.id)),
+      names = new Set(existing.map((r) => canonical(r.name)));
+    const add = data.savedQueues.filter(
+      (r) => !ids.has(r.id) && !names.has(canonical(r.name)),
+    );
+    if (add.length) result.savedQueues = [...existing, ...add];
+  }
+  if (data.savedMixes) {
+    const existing = mixes.parse(
+      JSON.parse(localStorage.getItem(profileKey("savedMixes")) ?? "[]"),
+    );
+    const ids = new Set(existing.map((r) => r.id));
+    const add = data.savedMixes.filter((r) => !ids.has(r.id));
+    if (add.length) result.savedMixes = [...existing, ...add];
+  }
+  return result;
+}
 const max = 5 * 1024 * 1024;
 function raw(k: string) {
   return k.startsWith("quality:");
 }
-function snapshot() {
+function snapshot(enabled: Group[] = all, remote = false) {
   const data: Record<string, unknown> = {};
-  for (const k of Object.keys(settings.shape)) {
+  for (const k of Object.keys(remote ? settings.shape : local.shape)) {
+    if (!enabled.includes(group(k))) continue;
     const v = localStorage.getItem(profileKey(k));
     if (v !== null) data[k] = raw(k) ? v : JSON.parse(v);
   }
@@ -209,21 +314,21 @@ function snapshot() {
   if (blob.size > max) throw Error();
   return blob;
 }
-function download() {
-  const blob = snapshot();
+function download(blob: Blob) {
   const a = document.createElement("a");
   a.download = "itube-" + new Date().toISOString().slice(0, 10) + ".json";
   a.href = URL.createObjectURL(blob);
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-function apply(data: z.infer<typeof settings>) {
+function apply(data: Data) {
   const before = new Map<string, string | null>();
   try {
     for (const [k, v] of Object.entries(data)) {
       const key = profileKey(k);
-      before.set(key, localStorage.getItem(key));
+      const previous = localStorage.getItem(key);
       localStorage.setItem(key, raw(k) ? String(v) : JSON.stringify(v));
+      before.set(key, previous);
     }
   } catch (e) {
     for (const [key] of before) localStorage.removeItem(key);
@@ -233,7 +338,36 @@ function apply(data: z.infer<typeof settings>) {
   location.reload();
 }
 export default function Backup() {
-  const [pending, set] = useState<z.infer<typeof settings>>();
+  const [pending, set] = useState<Data>();
+  const [out, exportGroups] = useState<Group[]>(all);
+  const [included, include] = useState<Group[]>([]);
+  const selected: Data = Object.fromEntries(
+    Object.entries(pending || {}).filter(([k]) => included.includes(group(k))),
+  );
+  function restore(merge: boolean) {
+    try {
+      if (owner !== profilePrefix()) throw Error();
+      const data = merge ? mergeLists(selected) : selected;
+      if (!Object.keys(data).length) return fail(tr("No new lists to add"));
+      apply(data);
+    } catch {
+      fail(tr("Restore failed. Check available storage."));
+    }
+  }
+  async function share() {
+    try {
+      if (owner !== profilePrefix()) throw Error();
+      const file = new File([snapshot(out)], "itube.json", {
+        type: "application/json",
+      });
+      if (!navigator.canShare?.({ files: [file] })) throw Error();
+      await navigator.share({ files: [file] });
+      fail("");
+    } catch (e) {
+      if ((e as Error).name !== "AbortError")
+        fail(tr("File sharing unavailable. Use Export backup."));
+    }
+  }
   const [error, fail] = useState("");
   const request = useRef(0);
   const [owner] = useState(profilePrefix);
@@ -246,7 +380,10 @@ export default function Backup() {
       if (file.size > max) throw Error();
       const { data } = schema.parse(JSON.parse(await file.text()));
       if (!Object.keys(data).length) throw Error();
-      if (seq === request.current) set(data);
+      if (seq === request.current) {
+        include(all);
+        set(data);
+      }
     } catch {
       if (seq === request.current)
         fail(tr("Choose a valid iTube backup up to 5 MB. No changes made."));
@@ -255,9 +392,19 @@ export default function Backup() {
   return (
     <>
       <h3 data-setting="backup">{tr("Local backup")}</h3>
+      <details className="queueStarts">
+        <summary>{tr("Choose file contents")}</summary>
+        {choices(out, exportGroups)}
+        <p>
+          {tr(
+            "Applies to local files only. Saved lists include video titles and IDs.",
+          )}
+        </p>
+      </details>
       <Vault
         sync={syncProfile(settings, video)}
-        snapshot={snapshot}
+        snapshot={() => snapshot(out)}
+        remoteSnapshot={() => snapshot(all, true)}
         receive={select}
       />
       <section>
@@ -267,9 +414,11 @@ export default function Backup() {
           )}
         </p>
         <button
+          disabled={!out.length}
           onClick={() => {
             try {
-              download();
+              if (owner !== profilePrefix()) throw Error();
+              download(snapshot(out));
               fail("");
             } catch {
               fail(
@@ -282,6 +431,11 @@ export default function Backup() {
         >
           {tr("Export backup")}
         </button>
+        {typeof navigator.share === "function" && (
+          <button disabled={!out.length} onClick={share}>
+            {tr("Share unencrypted backup")}
+          </button>
+        )}
         <label className="row">
           {tr("Restore backup")}
           <input
@@ -296,27 +450,58 @@ export default function Backup() {
         </label>
         {pending && (
           <>
+            <fieldset className="restoreGroups">
+              <legend>{tr("Choose what to restore")}</legend>
+              {choices(
+                included,
+                include,
+                all.filter((g) =>
+                  Object.keys(pending).some((k) => group(k) === g),
+                ),
+              )}
+              {(selected.savedQueues || selected.savedMixes) && (
+                <>
+                  <details>
+                    <summary>
+                      {tr("Preview saved lists")} ·{" "}
+                      {(selected.savedQueues?.length || 0) +
+                        (selected.savedMixes?.length || 0)}
+                    </summary>
+                    {selected.savedQueues?.map((r) => (
+                      <p key={r.id}>
+                        {r.name} · {r.items.length} {tr("videos")}
+                      </p>
+                    ))}
+                    {selected.savedMixes?.map((r) => (
+                      <p key={r.id}>{r.title}</p>
+                    ))}
+                  </details>
+                  <p>
+                    {tr(
+                      "Add only new queues and Mixes. Existing IDs and queue names win. Other data stays unchanged.",
+                    )}
+                  </p>
+                  <button onClick={() => restore(true)}>
+                    {tr("Add missing lists and reload")}
+                  </button>
+                </>
+              )}
+            </fieldset>
             <p>
               {tr("Replace the included groups in this profile and reload?")}{" "}
-              {pending.saved?.length ?? 0}
-              {tr(" bookmarks ·")} {pending.moments?.length ?? 0}
-              {tr(" moments ·")} {Object.keys(pending).length}
+              {selected.saved?.length ?? 0}
+              {tr(" bookmarks ·")} {selected.moments?.length ?? 0}
+              {tr(" moments ·")} {Object.keys(selected).length}
               {tr(" groups. Export your current data first.")}
             </p>
-            {pending.chapterSequences && (
+            {selected.chapterSequences && (
               <p>
-                {tr("Saved sequences")} · {pending.chapterSequences.length}
+                {tr("Saved sequences")} · {selected.chapterSequences.length}
               </p>
             )}
             <button
-              onClick={() => {
-                try {
-                  if (owner !== profilePrefix()) throw Error();
-                  apply(pending);
-                } catch {
-                  fail(tr("Restore failed. Check available storage."));
-                }
-              }}
+              disabled={!Object.keys(selected).length}
+              onClick={() => restore(false)}
             >
               {tr("Replace and reload")}
             </button>

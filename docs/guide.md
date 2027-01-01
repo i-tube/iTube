@@ -1,5 +1,15 @@
 # Using iTube
 
+## Move saved lists between devices (1.69)
+
+Open **Settings → Privacy and storage → Local backup**. A file can help if [WebKit removes stored data](https://webkit.org/blog/14403/updates-to-storage-policy/). Keep a copy outside the app.
+
+- Under **Choose file contents**, select saved queues, saved Mixes or other profile data. These choices apply to plain and encrypted local exports. For a lists-only file, uncheck **Other profile data**. Queues include fixed starts. Mixes contain shortcuts and YouTube may change the track list.
+- **Export backup** downloads plain JSON. **Share unencrypted backup** opens the share sheet on supported devices. Anyone with the file can read the included data. If [file sharing](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/share) is unavailable, download instead. Use encrypted export for private files.
+- In the destination profile on iTube 1.69 or later, choose **Restore backup** or open the encrypted file. Select groups and expand **Preview saved lists** to check names and queue sizes. Nothing is written before confirmation.
+- **Add missing lists and reload** keeps existing queues and Mixes. It skips duplicate IDs and queue names, ignoring case and surrounding spaces. It never imports other profile data. **Replace and reload** overwrites selected groups present in the file, including empty lists. Export current data first.
+- The 5 MB limit still applies. These controls do not enable sync or add lists to WebDAV.
+
 ## Saved queues (1.68)
 
 Open **Queue → Saved queues**. If the waiting queue is empty, the Queue button is still available under **You**.

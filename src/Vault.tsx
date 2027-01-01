@@ -50,6 +50,7 @@ async function unlock(input: Blob, pass: string) {
 export function Vault({
   sync,
   snapshot,
+  remoteSnapshot,
   receive,
 }: {
   sync: (
@@ -59,6 +60,7 @@ export function Vault({
     send: (blob: Blob) => Promise<void>,
   ) => Promise<string>;
   snapshot: () => Blob;
+  remoteSnapshot: () => Blob;
   receive: (v?: File) => Promise<void>;
 }) {
   const [choice, choose] = useState("ask");
@@ -155,7 +157,7 @@ export function Vault({
                 : { "If-None-Match": "*" }
               : {}),
           },
-          body: put ? await seal(snapshot(), pass) : undefined,
+          body: put ? await seal(remoteSnapshot(), pass) : undefined,
         });
         if (response.status === 412) {
           tell(

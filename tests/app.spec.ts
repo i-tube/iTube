@@ -8618,6 +8618,165 @@ test.describe("release 128", () => {
     await page.getByText("Privacy and storage", { exact: true }).click();
     await expect(button(page, "Export backup")).toBeVisible();
   }
+  for (const mode of [
+    "export",
+    "share",
+    "fallback",
+    "merge",
+    "select",
+    "invalid",
+    "quota",
+  ]) {
+    test("release 169 · " + mode, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 740 });
+      await fixture(page, "Off", false, "", false);
+      const list = {
+        id: "10000000-0000-4000-8000-000000000001",
+        name: "Weekend",
+        items: [{ ...v, queueStart: 0, sectionEnd: 90, avatar: "omit-me" }],
+      };
+      const mix = { id: "RDabcdefghijk", title: "Road", cover: v.id, seed: v.id };
+      await page.evaluate(
+        ({ p, list, mix, mode }) => {
+          localStorage.setItem(p + "savedQueues", JSON.stringify([list]));
+          localStorage.setItem(p + "savedMixes", JSON.stringify([mix]));
+          localStorage.setItem(p + "saved", JSON.stringify([]));
+          localStorage.setItem(
+            "itube:profile:guest:savedMixes",
+            JSON.stringify([{ ...mix, title: "Guest only" }]),
+          );
+          Object.defineProperty(navigator, "canShare", {
+            value: () => mode !== "fallback",
+          });
+          Object.defineProperty(navigator, "share", {
+            value: async ({ files }: { files: File[] }) =>
+              (document.body.dataset.shared = await files[0].text()),
+          });
+        },
+        { p, list, mix, mode },
+      );
+      await privacy(page);
+      const imports = {
+        savedQueues: [
+          { ...list, name: "Imported" },
+          {
+            ...list,
+            id: "20000000-0000-4000-8000-000000000002",
+            name: " weekend ",
+          },
+          {
+            ...list,
+            id: "30000000-0000-4000-8000-000000000003",
+            name: "Evening",
+          },
+        ],
+        savedMixes: [
+          { ...mix, title: "Changed" },
+          { ...mix, id: "RDnew", title: "Sun" },
+        ],
+        saved: [v],
+      };
+      if (mode === "export" || mode === "share" || mode === "fallback") {
+        await page.getByText("Choose file contents").click();
+        await page.getByLabel("Other profile data").uncheck();
+        if (mode === "export") {
+          const dl = page.waitForEvent("download");
+          await button(page, "Export backup").click();
+          let raw = "";
+          for await (const chunk of await (await dl).createReadStream())
+            raw += chunk;
+          expect(raw).not.toMatch(/omit-me|Guest only|dummy/);
+          const { data } = JSON.parse(raw);
+          expect(Object.keys(data).sort()).toEqual(["savedMixes", "savedQueues"]);
+          expect(data.savedQueues[0].items[0]).toMatchObject({
+            queueStart: 0,
+            sectionEnd: 90,
+          });
+          expect(data.savedMixes).toEqual([mix]);
+          return;
+        }
+        await page.getByLabel("Saved Mixes", { exact: true }).uncheck();
+        await button(page, "Share unencrypted backup").click();
+        if (mode === "fallback") {
+          await expect(page.getByRole("alert")).toContainText(
+            "Use Export backup",
+          );
+          return;
+        }
+        await expect(page.locator("body")).toHaveAttribute(
+          "data-shared",
+          /Weekend/,
+        );
+        expect(
+          await page.locator("body").getAttribute("data-shared"),
+        ).not.toContain("savedMixes");
+        return;
+      }
+      if (mode === "invalid") imports.savedQueues[0].items[0].queueStart = -1;
+      await page
+        .getByLabel("Restore backup")
+        .setInputFiles({
+          name: "test.json",
+          mimeType: "application/json",
+          buffer: Buffer.from(
+            JSON.stringify({ format: "iTube-1", data: imports }),
+          ),
+        });
+      if (mode === "invalid") {
+        await expect(page.getByRole("alert")).toContainText("No changes");
+        await expect(button(page, "Replace and reload")).toHaveCount(0);
+        return;
+      }
+      const form = page.locator(".restoreGroups");
+      await form.locator("summary").click();
+      await expect(form).toContainText("Evening");
+      expect(
+        await form.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      ).toBe(true);
+      if (mode === "select") {
+        await form.getByLabel("Other profile data").uncheck();
+        await form.getByLabel("Saved queues").uncheck();
+      }
+      if (mode === "quota") {
+        await page.evaluate(() => {
+          const orig = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (k, v) {
+            if (k.endsWith(":savedMixes")) throw new Error();
+            orig.call(this, k, v);
+          };
+        });
+        await button(page, "Replace and reload").click();
+        await expect(page.getByRole("alert")).toContainText("Restore failed");
+      } else
+        await Promise.all([
+          page.waitForEvent("load"),
+          button(
+            page,
+            mode === "merge"
+              ? "Add missing lists and reload"
+              : "Replace and reload",
+          ).click(),
+        ]);
+      const state = await page.evaluate(
+        (p) =>
+          ["savedQueues", "savedMixes", "saved"].map((k) =>
+            JSON.parse(localStorage.getItem(p + k)!),
+          ),
+        p,
+      );
+      expect(state[0].map((r: any) => r.name)).toEqual(
+        mode === "merge" ? ["Weekend", "Evening"] : ["Weekend"],
+      );
+      expect(state[1].map((r: any) => r.title)).toEqual(
+        mode === "select"
+          ? ["Changed", "Sun"]
+          : mode === "merge"
+            ? ["Road", "Sun"]
+            : ["Road"],
+      );
+      expect(state[2]).toEqual([]);
+    });
+  }
   test("backup exports only the active library and restores after confirmation", async ({
     page,
   }) => {
