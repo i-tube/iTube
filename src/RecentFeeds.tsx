@@ -4,6 +4,8 @@ import { History, Trash2 } from "lucide-react";
 import { Context, Sheet, Thumbnail, progress } from "./library";
 import type { Page, Video } from "./browser";
 import { tr } from "./locale";
+import { lengthOf } from "./DiscoveryLab";
+import { sourceId } from "./Collections";
 import "./recentFeeds.css";
 
 type Props = {
@@ -39,7 +41,13 @@ function Review({
   clear,
   close,
 }: Props & { close: () => void }) {
-  const { play, batch } = useContext(Context);
+  const { play, batch, saved } = useContext(Context);
+  const [kind, changeKind] = useState("Videos");
+  const [creator, setCreator] = useState("");
+  const [duration, setDuration] = useState("Any length");
+  const [unsaved, hideSaved] = useState(false);
+  const [once, single] = useState(false);
+  const savedIds = new Set(saved.map((v) => v.id));
   const [unwatched, watch] = useState(false);
   const [frequent, sort] = useState(false);
   const [index, pick] = useState(0);
@@ -51,7 +59,12 @@ function Review({
   function uploads(p: Page) {
     return new Map(
       p.items
-        .filter((v) => !v.short && !v.live && !v.upcoming && visible(v))
+        .filter(
+          (v) =>
+            !v.upcoming &&
+            visible(v) &&
+            (v.live ? "Live" : v.short ? "Shorts" : "Videos") === kind,
+        )
         .map((v) => [v.id, v]),
     );
   }
@@ -75,13 +88,28 @@ function Review({
   const normalize = (text: string) =>
     text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const words = normalize(query).trim().split(/\s+/);
-  const matches = groups[mode].filter(
-    (v) =>
-      (!unwatched || !progress(v)) &&
-      words.every((w) => normalize(v.title + " " + v.by).includes(w)),
+  const creators = new Map(
+    [...then.values(), ...now.values()]
+      .filter((v) => v.by)
+      .map((v) => [sourceId(v), v.by]),
   );
   const appearances = (v: Video) =>
     (counts.get(v.id) || 0) + Number(now.has(v.id));
+  const matches = groups[mode].filter((v) => {
+    const seconds = lengthOf(v);
+    return (
+      (!unwatched || !progress(v)) &&
+      (!unsaved || !savedIds.has(v.id)) &&
+      (!once || appearances(v) === 1) &&
+      (!creator || sourceId(v) === creator) &&
+      (duration === "Any length" ||
+        (duration === "Under 5 min" && seconds > 0 && seconds < 300) ||
+        (duration === "5 to 20 min" && seconds >= 300 && seconds < 1200) ||
+        (duration === "20 min or longer" && seconds >= 1200) ||
+        (duration === "Unknown length" && !seconds)) &&
+      words.every((w) => normalize(v.title + " " + v.by).includes(w))
+    );
+  });
   if (frequent) matches.sort((a, b) => appearances(b) - appearances(a));
   const selected = matches.filter((v) => selection.has(v.id));
   const reset = () => {
@@ -95,15 +123,32 @@ function Review({
           <summary>{tr("How comparison works")}</summary>
           <p>
             {tr(
-              "Compare regular videos from this Home visit. Older feeds disappear when you leave Home.",
+              "Compare videos, Shorts and live streams from this Home visit. Older feeds disappear when you leave Home.",
             )}
           </p>
         </details>
+        <div className="chips">
+          {["Videos", "Shorts", "Live"].map((name) => (
+            <button
+              key={name}
+              aria-pressed={kind === name}
+              onClick={() => {
+                changeKind(name);
+                setCreator("");
+                setDuration("Any length");
+                reset();
+              }}
+            >
+              {tr(name)}
+            </button>
+          ))}
+        </div>
         <div className="chips">
           <button
             aria-pressed={all}
             onClick={() => {
               pick(-1);
+              setCreator("");
               reset();
             }}
           >
@@ -115,6 +160,7 @@ function Review({
               aria-pressed={i === index}
               onClick={() => {
                 pick(i);
+                setCreator("");
                 reset();
               }}
             >
@@ -164,6 +210,71 @@ function Review({
             {tr("Most appearances")}
           </button>
         </div>
+        <details className="reviewFilters">
+          <summary>
+            {tr("More filters")}
+            {(once || unsaved || creator || duration !== "Any length") && " •"}
+          </summary>
+          <select
+            aria-label={tr("Channel")}
+            value={creator}
+            onChange={(e) => {
+              setCreator(e.target.value);
+              reset();
+            }}
+          >
+            <option value="">{tr("All channels")}</option>
+            {[...creators]
+              .sort((a, b) => a[1].localeCompare(b[1]))
+              .map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+          </select>
+          {kind === "Videos" && (
+            <select
+              aria-label={tr("Duration")}
+              value={duration}
+              onChange={(e) => {
+                setDuration(e.target.value);
+                reset();
+              }}
+            >
+              {[
+                "Any length",
+                "Under 5 min",
+                "5 to 20 min",
+                "20 min or longer",
+                "Unknown length",
+              ].map((d) => (
+                <option key={d} value={d}>
+                  {tr(d)}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="chips">
+            <button
+              aria-pressed={unsaved}
+              onClick={() => {
+                hideSaved(!unsaved);
+                reset();
+              }}
+            >
+              {tr("Hide saved")}
+            </button>
+            <button
+              aria-pressed={once}
+              onClick={() => {
+                single(!once);
+                reset();
+              }}
+            >
+              {tr("Only seen in one feed")}
+            </button>
+          </div>
+        </details>
         <input
           type="search"
           aria-label={tr("Find a video or channel")}
@@ -187,14 +298,16 @@ function Review({
             )}
           {selected.length ? (
             <>
-              <button
-                onClick={() => {
-                  batch("append", selected);
-                  close();
-                }}
-              >
-                {tr("Add to queue")} · {selected.length}
-              </button>
+              {kind === "Videos" && (
+                <button
+                  onClick={() => {
+                    batch("append", selected);
+                    close();
+                  }}
+                >
+                  {tr("Add to queue")} · {selected.length}
+                </button>
+              )}
               <button
                 onClick={() => {
                   batch("save", selected);
@@ -237,11 +350,16 @@ function Review({
           <p role="status">{tr("No videos in this comparison.")}</p>
         )}
         {matches.slice(0, limit).map((v) => (
-          <div key={v.id} className="reviewVideo">
+          <div key={v.id} className="reviewVideo" data-kind={kind}>
             <button
               onClick={() => {
                 close();
-                play(v);
+                play(
+                  v,
+                  kind === "Shorts"
+                    ? { items: matches, token: "", clipLibrary: true }
+                    : undefined,
+                );
               }}
             >
               <Thumbnail id={v.id} />

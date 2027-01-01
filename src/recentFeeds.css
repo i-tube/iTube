@@ -94,3 +94,20 @@
   margin-left: auto;
   min-width: 44px;
 }
+.reviewVideo[data-kind="Shorts"] img {
+  width: 54px;
+  aspect-ratio: 9/16;
+}
+.feedReview .reviewFilters select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  background: #8882;
+  color: inherit;
+  border: 0;
+  border-radius: 12px;
+  padding: 0 10px;
+  margin-bottom: 6px;
+  font-size: 16px;
+}

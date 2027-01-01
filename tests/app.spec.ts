@@ -16438,3 +16438,113 @@ test.describe("release 168 · guest queue", () => {
     await expect(pane).not.toContainText("Private");
   });
 });
+
+test.describe("release 171 · compare Home formats", () => {
+  async function review(page: import("@playwright/test").Page) {
+    await fixture(page, "Off", false, "", false);
+    let round = 0;
+    await page.route("**/relay", (route) => {
+      const { url, body } = route.request().postDataJSON();
+      if (
+        !url.includes("/browse") ||
+        JSON.parse(body).browseId !== "FEwhat_to_watch"
+      )
+        return route.fallback();
+      const old = ++round === 1;
+      const contents = [
+        ...[...(old ? "ABCDEFG" : "AHIJKLM")].map((n) => ({
+          videoRenderer: {
+            title: { simpleText: n },
+            videoId: n.padEnd(11, "0"),
+            shortBylineText: { runs: [{ text: "Channel " + n }] },
+            lengthText: { simpleText: n === "B" ? "20:00" : "4:59" },
+          },
+        })),
+        ...(old
+          ? ["short100000", "short200000"]
+          : ["short200000", "short300000", "short400000"]
+        ).map((videoId) => ({
+          reelItemRenderer: { videoId, headline: { simpleText: videoId } },
+        })),
+        {
+          videoRenderer: {
+            title: { simpleText: old ? "Old live" : "New live" },
+            videoId: old ? "live1000000" : "live2000000",
+            lengthText: { simpleText: "LIVE" },
+          },
+        },
+      ];
+      return route.fulfill({ json: { contents } });
+    });
+    const refresh = () => page.locator(".feed-refresh").dispatchEvent("click");
+    await refresh();
+    await expect(
+      page.locator("article .caption").filter({ hasText: /^B$/ }).first(),
+    ).toBeVisible();
+    await refresh();
+    await expect(
+      page.locator("article .caption").filter({ hasText: /^H$/ }).first(),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Recent feeds", exact: true })
+      .click();
+    return page.getByRole("dialog");
+  }
+  test("separates live and Shorts and clears stale selections", async ({
+    page,
+  }) => {
+    const d = await review(page);
+    await d.getByText("Live", { exact: true }).click();
+    await expect(d.locator(".reviewVideo")).toHaveCount(1);
+    await expect(d.locator(".reviewVideo")).toContainText("Old live");
+    await d.getByText("Select displayed").click();
+    await d.getByText("Shorts", { exact: true }).click();
+    await expect(d.getByText("Deselect all")).toHaveCount(0);
+    await expect(d.locator(".reviewVideo")).toContainText("short100000");
+    await d.getByText("In both · 1").click();
+    await expect(d.locator(".reviewVideo")).toContainText("short200000");
+    await d.getByText("Added · 2").click();
+    await d.locator(".reviewVideo button").first().click();
+    for (const id of ["short300000", "short400000"]) {
+      await expect(page.locator(".reel .stage")).toHaveAttribute(
+        "data-clip",
+        id,
+      );
+      await page.mouse.move(160, 450);
+      await page.mouse.down();
+      await page.mouse.move(160, 180, { steps: 8 });
+      await page.mouse.up();
+    }
+    await expect(page.getByText("End of selected Shorts")).toBeVisible();
+  });
+  test("combines runtime, channel, saved and appearance filters", async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "itube:profile:00000000-0000-4000-8000-000000000001:saved",
+        JSON.stringify([{ id: "B0000000000", title: "B" }]),
+      ),
+    );
+    const d = await review(page);
+    const rows = d.locator(".reviewVideo");
+    await expect(rows).toHaveCount(6);
+    await d.getByText("More filters").click();
+    await d
+      .getByLabel("Duration", { exact: true })
+      .selectOption("20 min or longer");
+    await expect(rows).toHaveCount(1);
+    await d.getByText("Hide saved").click();
+    await expect(rows).toHaveCount(0);
+    await d.getByLabel("Duration", { exact: true }).selectOption("Any length");
+    await d
+      .getByLabel("Channel", { exact: true })
+      .selectOption({ label: "Channel C" });
+    await expect(rows).toContainText("Channel C");
+    await d.getByLabel("Channel", { exact: true }).selectOption("");
+    await d.getByText("In both · 1").click();
+    await expect(rows).toHaveCount(1);
+    await d.getByText("Only seen in one feed").click();
+    await expect(rows).toHaveCount(0);
+  });
+});

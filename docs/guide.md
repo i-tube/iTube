@@ -1,5 +1,13 @@
 # Using iTube
 
+## Compare Home recommendations (1.71)
+
+After a Home refresh changes the feed, open **Recent feeds**. Pick Videos, Shorts or Live and compare against an earlier feed or all three previous feeds. Gone, Added and In both count distinct items before extra filters. A Live result records what was streaming when you loaded the feed. A broadcast may have ended since then.
+
+Under **More filters**, choose a channel, narrow videos by length, hide items already saved in this profile or show items that appeared in just one snapshot. That last option excludes every repeated item, including all results in In both. Unknown runtimes have their own option.
+
+Tap a Short to swipe forward through the filtered results in order. The sequence stops at the last match. Select items to save them, or queue regular videos. Restore brings back the whole selected feed. Comparisons use this Home visit only and disappear when you leave Home.
+
 ## Check a resume after screen lock (1.70)
 
 Open **Playback settings → Playback timeline** after an interruption. **System Play** and **System Pause** identify commands from Media Session, including the lock screen. **In-app Play** and **In-app Pause** identify the player controls. **Playback confirmed** means the player clock advanced across two checks. **Recovery confirmed** means playback progressed after a repair. Neither verifies what came out of the speaker.
