@@ -1372,6 +1372,8 @@ function Feed({
               archive={archive}
               busy={busy}
               visible={(v) =>
+                !(rulesLocal.shorts && v.short) &&
+                !(rulesLocal.live && v.live) &&
                 !hidden.has(v.id) &&
                 !hidden.has(v.channel) &&
                 allowed(v, rulesLocal)
