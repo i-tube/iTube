@@ -132,7 +132,7 @@ export function validReport(data) {
   const bounded = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
   return (
     !media ||
-    (["hls", "native", "audio", "file"].includes(data.engine) &&
+    (["hls", "native", "audio", "file", "paired"].includes(data.engine) &&
       bounded(data.ready, 4) &&
       bounded(data.network, 3) &&
       bounded(data.mediaError, 4))

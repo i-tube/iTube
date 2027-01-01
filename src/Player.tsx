@@ -236,6 +236,7 @@ export function Player({
         replacement?: Stream;
         delay?: number;
         rejectedFormat?: string;
+        slowHeight?: number;
       }
     | undefined
   >(undefined);
@@ -648,13 +649,43 @@ export function Player({
     let offline = !navigator.onLine,
       waiting = false,
       frameHandle: number | undefined;
+    let activeStream: Stream | undefined;
+    function slowDirect() {
+      if (
+        !activeStream?.file ||
+        listening ||
+        !retryAllowed.current ||
+        !navigator.onLine ||
+        activeStream.live ||
+        item.live ||
+        video.seeking ||
+        refreshing ||
+        failed
+      )
+        return false;
+      const { selected } = activeStream.file;
+      rejectedFormat = selected.format;
+      slowHeight = selected.height;
+      discardPrepared(id);
+      return true;
+    }
     function guard() {
       clearTimeout(watchdog);
       if (suspended || document.hidden) return;
       watchdog = window.setTimeout(
         () => {
-          if (alive && !document.hidden && (!started || !video.paused))
-            broken("timeout");
+          if (
+            !alive ||
+            document.hidden ||
+            suspended ||
+            (started && video.paused)
+          )
+            return;
+          if (!started && slowDirect()) {
+            reportError("direct_start", video, resuming, engine);
+            metrics.failures++;
+            recover();
+          } else broken("timeout");
         },
         // A range seek may need a new CDN connection and a fresh buffer.
         // Reopening too early restarts that work from scratch.
@@ -664,7 +695,9 @@ export function Player({
             : 8000
           : listening
             ? 10000
-            : 30000,
+            : activeStream?.file && retryAllowed.current
+              ? 10000
+              : 30000,
       );
     }
     guard();
@@ -796,7 +829,6 @@ export function Player({
       notify(message);
       listen(false);
     }
-    let activeStream: Stream | undefined;
     let pendingReplacement: number | undefined;
     function cancelReplacement() {
       if (pendingReplacement === undefined) return;
@@ -807,10 +839,12 @@ export function Player({
       retryAllowed.current = true;
     }
     let rejectedFormat: string | undefined;
+    let slowHeight: number | undefined;
     function restart(replacement?: Stream, delay = 0) {
       retryAt.current = {
         delay,
         rejectedFormat,
+        slowHeight,
         replacement,
         time: position() || checkpoint.current,
         paused:
@@ -1809,7 +1843,12 @@ export function Player({
         suspended ||
         refreshing ||
         resuming ||
-        waiting ||
+        (waiting &&
+          !(
+            activeStream?.file &&
+            !listening &&
+            bufferWindow(video).ahead >= 3
+          )) ||
         video.paused ||
         video.ended ||
         video.seeking ||
@@ -1819,6 +1858,16 @@ export function Player({
       ) {
         sampled = video.currentTime;
         frozenSince = performance.now();
+        return;
+      }
+      if (
+        performance.now() - frozenSince >= 6000 &&
+        bufferWindow(video).ahead >= 3 &&
+        slowDirect()
+      ) {
+        health.event(video, "Clock stopped");
+        reportError("buffered_freeze", video, resuming, engine);
+        recover();
         return;
       }
       if (
@@ -1843,6 +1892,22 @@ export function Player({
       // persistent codec preference and an audio error should not swap video.
       const file = stream.file;
       if (
+        file &&
+        retryState?.slowHeight === file.selected.height &&
+        retryState.rejectedFormat === file.selected.format
+      ) {
+        // Only use fresh signed URLs. Keep the requested resolution when
+        // another decoder is available, otherwise step down for this play.
+        const fallback =
+          file.alternate ??
+          file.variants.filter((v) => v.height < file.selected.height).at(-1);
+        if (fallback)
+          stream = {
+            ...stream,
+            url: fallback.url,
+            file: { ...file, selected: fallback, alternate: undefined },
+          };
+      } else if (
         file?.alternate &&
         file.selected.format === retryState?.rejectedFormat
       ) {
@@ -1905,6 +1970,7 @@ export function Player({
       } else if (stream.file) {
         const { selected, variants, tracks: available } = stream.file;
         engine = selected.combined ? "Direct file" : "Direct tracks";
+        guard();
         if (!reused) video.src = url;
         if (!selected.combined) {
           const select = pairAudio(
@@ -1915,6 +1981,7 @@ export function Player({
               broken("media", audio);
               if (!refreshing) video.pause();
             },
+            (code, audio) => reportError(code, audio, resuming, engine),
           );
           tracks.direct(available, (i) => select(available[i].url));
         }

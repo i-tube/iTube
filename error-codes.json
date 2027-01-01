@@ -33,5 +33,10 @@
   "remote_play": "System Play failed or needed a fresh stream",
   "remote_stall": "Playback did not advance after system Play",
   "remote_denied": "Browser declined system Play",
+  "audio_paused": "Companion audio stopped independently",
+  "audio_stall": "Companion audio clock stopped",
+  "audio_drift": "Companion audio needed resynchronization",
+  "direct_start": "Direct stream exceeded startup budget",
+  "buffered_freeze": "Video clock stopped with buffered data",
   "frozen": "Playback stopped progressing after resume"
 }

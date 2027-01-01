@@ -2,6 +2,13 @@ import { test, expect } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
 for (const mode of [
+  "silent audio",
+  "stuck audio",
+  "audio ahead",
+  "frozen clock",
+  "slow start",
+  "slow no alternate",
+  "combined learned",
   "signed",
   "guest",
   "bounded preparation",
@@ -31,6 +38,15 @@ for (const mode of [
           }),
         );
       localStorage.setItem("itube:profile:guest:previews", "false");
+      if (mode === "silent audio" || mode === "stuck audio")
+        localStorage.setItem("itube:reportErrors", "true");
+      if (mode === "combined learned")
+        localStorage.setItem(
+          "itube:formatHealth",
+          JSON.stringify({
+            "Default/Paired WebM": { at: Date.now(), score: 3 },
+          }),
+        );
       if (mode === "adaptive") {
         localStorage.setItem(
           "itube:formatHealth",
@@ -67,6 +83,7 @@ for (const mode of [
               (window as any).detached = this;
             this.dataset.src = v;
             this.currentTime = 0;
+            if (mode.startsWith("slow") && v.endsWith("/webm")) return;
             queueMicrotask(() =>
               this.dispatchEvent(new Event("loadedmetadata")),
             );
@@ -99,6 +116,8 @@ for (const mode of [
       });
       m.play = async function () {
         this.dataset.running = "yes";
+        if (mode.startsWith("slow") && this.dataset.src?.endsWith("/webm"))
+          return;
         this.dispatchEvent(new Event("playing"));
       };
       m.pause = function () {
@@ -107,6 +126,11 @@ for (const mode of [
       };
     }, mode);
     await page.route("https://**/*", (r) => r.abort());
+    const reports: any[] = [];
+    await page.route("**/diagnostics", (r) => {
+      reports.push(r.request().postDataJSON());
+      return r.fulfill({ status: 204 });
+    });
     await page.route("**/relay", (r) => {
       const { url, headers } = r.request().postDataJSON();
       if (url.includes("sw.js_data"))
@@ -151,13 +175,12 @@ for (const mode of [
           },
           streamingData: {
             hlsManifestUrl: cdn + "main.m3u8",
-            formats:
-              mode === "combined"
-                ? [{ ...picture, url: cdn + "combined", audioBitrate: 128 }]
-                : [],
+            formats: mode.startsWith("combined")
+              ? [{ ...picture, url: cdn + "combined", audioBitrate: 128 }]
+              : [],
             adaptiveFormats: [
               { ...picture, url: "https://evilexample.org/not-allowed" },
-              picture,
+              ...(mode === "slow no alternate" ? [] : [picture]),
               {
                 ...picture,
                 itag: 135,
@@ -202,7 +225,7 @@ for (const mode of [
       cdn +
         (mode === "native"
           ? "main.m3u8"
-          : mode === "combined"
+          : mode.startsWith("combined")
             ? "combined"
             : !signed && mode !== "adaptive"
               ? "webm"
@@ -216,6 +239,61 @@ for (const mode of [
       return;
     }
     expect(grants[0]).toBe(signed);
+    if (mode.startsWith("slow") || mode === "frozen clock") {
+      if (mode === "frozen clock") {
+        await video.evaluate((v: HTMLVideoElement) => {
+          Object.defineProperty(v, "buffered", {
+            value: { length: 1, start: () => 0, end: () => 198 },
+          });
+          v.currentTime = 41;
+          v.dispatchEvent(new Event("timeupdate"));
+          v.dispatchEvent(new Event("waiting"));
+        });
+      }
+      await expect(video).toHaveAttribute(
+        "data-src",
+        cdn + (mode === "slow no alternate" ? "low" : "video2"),
+        { timeout: 14000 },
+      );
+      expect(lookups).toBe(2);
+      if (mode === "frozen clock")
+        await expect(video).toHaveJSProperty("currentTime", 41);
+      expect(reports).toEqual([]);
+      return;
+    }
+    if (["silent audio", "stuck audio", "audio ahead"].includes(mode)) {
+      const result = await video.evaluate((v: HTMLVideoElement, mode) => {
+        const a = (window as any).track as HTMLAudioElement;
+        if (mode === "audio ahead") {
+          a.currentTime = 1;
+          a.dispatchEvent(new Event("timeupdate"));
+          for (let i = 0; i < 12; i++) v.dispatchEvent(new Event("timeupdate"));
+          if (!a.paused || a.currentTime !== 1)
+            throw Error("audio replayed during freeze");
+        } else if (mode === "silent audio") a.pause();
+        for (let i = 0; i < (mode === "stuck audio" ? 9 : 2); i++) {
+          v.currentTime += 0.25;
+          v.dispatchEvent(new Event("timeupdate"));
+        }
+        const recovered =
+          !a.paused && Math.abs(a.currentTime - v.currentTime) < 0.3;
+        v.pause();
+        v.dispatchEvent(new Event("timeupdate"));
+        return recovered && a.paused;
+      }, mode);
+      expect(result).toBe(true);
+      if (mode === "audio ahead") expect(reports).toEqual([]);
+      else {
+        await expect.poll(() => reports.length).toBe(1);
+        expect(reports[0]).toMatchObject({
+          code: mode === "silent audio" ? "audio_paused" : "audio_stall",
+          engine: "paired",
+          consent: true,
+        });
+        expect(JSON.stringify(reports)).not.toContain("googlevideo");
+      }
+      return;
+    }
     if (mode === "channel quality") {
       await page.getByLabel("Playback settings").click();
       await page.getByLabel("Remember quality for this channel").check();
@@ -301,7 +379,7 @@ for (const mode of [
       }
       return;
     }
-    if (mode === "native" || mode === "combined") {
+    if (mode === "native" || mode.startsWith("combined")) {
       expect(await page.evaluate(() => !!(window as any).track)).toBe(false);
       return;
     }
