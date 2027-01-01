@@ -100,3 +100,60 @@
     display: none;
   }
 }
+.mixPlan summary {
+  padding: 14px 4px;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+}
+.mixPlan .mixActions,
+.planList > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mixPlan select {
+  border: 0;
+  border-radius: 12px;
+  padding: 0 10px;
+  background: #8882;
+  color: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  flex: none;
+}
+.mixPlan p,
+.planList small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+.planList {
+  max-height: 34dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.planList:not(:empty) {
+  border-top: 1px solid #8884;
+  margin-top: 8px;
+  padding: 6px 0;
+}
+.planList span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  text-align: left;
+}
+.planList > button {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 12px;
+  min-height: 50px;
+}
+.planList button[aria-pressed="true"] small {
+  color: inherit;
+}
+.mixPlan button:disabled {
+  opacity: 0.45;
+}
