@@ -1,5 +1,13 @@
 # Using iTube
 
+## Check a resume after screen lock (1.70)
+
+Open **Playback settings → Playback timeline** after an interruption. **System Play** and **System Pause** identify commands from Media Session, including the lock screen. **In-app Play** and **In-app Pause** identify the player controls. **Playback confirmed** means the player clock advanced across two checks. **Recovery confirmed** means playback progressed after a repair. Neither verifies what came out of the speaker.
+
+**Issues only** includes missed controls, rejected playback, audio drift and interrupted audio. Freeze readings before copying the timeline to keep the events leading up to a failure. The timeline is local and contains no video ID. Error reporting remains optional.
+
+[WebKit can delay background timers](https://webkit.org/blog/8970/how-web-content-can-affect-power-usage/). On return, iTube checks overdue system playback requests once. Seeking during a resume restarts monitoring from the completed seek. If you choose **Reload stream** while paused, the player stays paused. **Retry** after an error still requests playback. If [Safari requires a gesture](https://webkit.org/blog/6784/new-video-policies-for-ios/), tap Play in the app.
+
 ## Move saved lists between devices (1.69)
 
 Open **Settings → Privacy and storage → Local backup**. A file can help if [WebKit removes stored data](https://webkit.org/blog/14403/updates-to-storage-policy/). Keep a copy outside the app.

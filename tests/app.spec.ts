@@ -16087,6 +16087,13 @@ test.describe("Mix playback", () => {
 });
 
 for (const mode of [
+  "backward seek",
+  "long seek",
+  "late pause",
+  "late playing",
+  "paused reload",
+  "delayed timer",
+  "confirmation deadline",
   "single frame",
   "manual pause",
   "ignored pause",
@@ -16145,6 +16152,92 @@ for (const mode of [
     }, mode);
     await tick(43);
     const transport = page.locator(".transport");
+    if (mode === "backward seek" || mode === "long seek") {
+      await video.evaluate((v: HTMLVideoElement) => {
+        Object.defineProperty(v, "seeking", {
+          get: () => v.dataset.seeking === "yes",
+        });
+        v.dataset.seeking = "yes";
+        v.dispatchEvent(new Event("seeking"));
+        v.currentTime = 10;
+      });
+      if (mode === "long seek") await page.clock.fastForward(5200);
+      await video.evaluate((v) => {
+        v.dataset.seeking = "no";
+        v.dispatchEvent(new Event("seeked"));
+      });
+      await tick(11);
+      await page.clock.fastForward(5100);
+      if (mode === "backward seek") await tick(12);
+      await page.clock.fastForward(3100);
+      if (mode === "long seek")
+        await expect.poll(() => codes).toContain("remote_stall");
+      else {
+        expect(ids).toHaveLength(count);
+        expect(codes).not.toContain("remote_stall");
+      }
+      return;
+    }
+    if (mode === "late pause") {
+      await video.dispatchEvent("pause");
+      await expect(
+        transport.getByLabel("Pause", { exact: true }),
+      ).toBeAttached();
+      await page.clock.fastForward(5100);
+      await page.clock.fastForward(3100);
+      await expect.poll(() => codes).toContain("remote_stall");
+      return;
+    }
+    if (mode === "late playing" || mode === "paused reload") {
+      await transport.getByLabel("Pause", { exact: true }).click();
+      if (mode === "late playing") await video.dispatchEvent("playing");
+      else {
+        await page.getByLabel("Playback settings").dispatchEvent("click");
+        await page.getByText("Reload stream", { exact: true }).click();
+        await expect.poll(() => ids.length).toBe(count + 1);
+        await video.dispatchEvent("loadedmetadata");
+        await expect(video).toHaveJSProperty("currentTime", 43);
+      }
+      await expect(
+        transport.getByLabel("Play", { exact: true }),
+      ).toBeAttached();
+      await expect(video).toHaveJSProperty("paused", true);
+      return;
+    }
+    if (mode === "delayed timer" || mode === "confirmation deadline") {
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", {
+          value: true,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await page.clock.fastForward(mode === "confirmation deadline" ? 5100 : 4500);
+      await page.clock.setSystemTime(
+        new Date((await page.evaluate(() => Date.now())) + 3500),
+      );
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", {
+          value: false,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      if (mode === "confirmation deadline") {
+        await expect.poll(() => codes, { timeout: 1800 }).toContain("remote_stall");
+        return;
+      }
+      await page.clock.fastForward(1000);
+      await tick(44);
+      await page.clock.fastForward(2200);
+      await page.getByLabel("Playback settings").dispatchEvent("click");
+      await page.getByText("Playback timeline").click();
+      const log = page.locator(".healthLog");
+      await expect(log).toContainText("Playback confirmed");
+      await expect(log).toContainText("System Play");
+      expect(ids).toHaveLength(count);
+      return;
+    }
     if (mode !== "single frame" && mode !== "healthy") {
       await transport.getByLabel("Pause", { exact: true }).click();
       if (mode === "manual pause")

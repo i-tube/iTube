@@ -748,8 +748,6 @@ export function Player({
     say("loading");
     pause(true);
     for (const [event, name] of [
-      ["playing", "Playing"],
-      ["pause", "Pause"],
       ["seeking", "Seek"],
       ["waiting", "Waiting"],
       ["stalled", "Stalled"],
@@ -1173,6 +1171,8 @@ export function Player({
     let recorded = false;
     let countedShort = false;
     function playing() {
+      if (video.paused && intentionalPause.current) return;
+      health.event(video, "Playing");
       if (item.short && !countedShort) {
         countedShort = true;
         markShort(id);
@@ -1307,6 +1307,7 @@ export function Player({
       }
     });
     on("seeked", () => {
+      if (!video.seeking && !video.error && !failed) pendingPlay?.rebase();
       if (
         !suspended &&
         !failed &&
@@ -1387,6 +1388,9 @@ export function Player({
       savePosition(true);
     }
     on("pause", () => {
+      // A queued pause event may arrive after a newer Play has succeeded.
+      if (pendingPlay && !video.paused && !video.error) return;
+      health.event(video, "Pause");
       resetEvidence();
       const pauseAt = performance.now();
       // WebKit can pause inline video before it announces that the page is
@@ -1562,6 +1566,7 @@ export function Player({
             (engine !== "Direct tracks" || pairedProgress)
           ) {
             pendingRecovery = false;
+            health.event(video, "Recovery confirmed");
             reportError("recovery_playing", video, resuming, engine);
           }
           if (progressed >= 5 && !learned) {
@@ -1590,7 +1595,9 @@ export function Player({
     // A user-initiated Media Session action can arrive while the normal
     // foreground watchdog is suspended. Allow one recovery for that action.
     let remoteTimer: number | undefined;
-    let pendingPlay: { at: number; check: () => void } | undefined;
+    let pendingPlay:
+      | { due: number; check: () => void; rebase: () => void }
+      | undefined;
     function cancelRemote() {
       clearTimeout(remoteTimer);
       remoteTimer = undefined;
@@ -1601,32 +1608,57 @@ export function Player({
     function watchPlay(request: number, system: boolean) {
       let before = video.currentTime;
       let confirming = false;
+      // A foreground check may run before WebKit drains expired timers.
+      // Only the most recently scheduled observation owns the next decision.
+      function schedule(delay: number) {
+        clearTimeout(remoteTimer);
+        const observation = {
+          due: Date.now() + delay,
+          check: () => {
+            if (pendingPlay !== observation) return;
+            clearTimeout(remoteTimer);
+            check();
+          },
+          rebase: () => {
+            before = video.currentTime;
+            confirming = false;
+            resetEvidence();
+            schedule(5000);
+          },
+        };
+        pendingPlay = observation;
+        remoteTimer = window.setTimeout(observation.check, delay);
+      }
       function check() {
         if (
           !alive ||
           refreshing ||
           request !== playRequest.current ||
           video.ended ||
-          video.seeking ||
           (!system && (suspended || document.hidden))
         )
           return cancelRemote();
+        // The seek watchdog owns an unfinished seek. Restart the Play
+        // observations from the confirmed target when seeked arrives.
+        if (video.seeking || seekingFrom !== undefined) return;
         if (!video.paused && video.currentTime > before) {
           if (
             confirming &&
             (engine !== "Direct tracks" || pairedProgress || suspended)
-          )
+          ) {
+            health.event(video, "Playback confirmed");
             return cancelRemote();
+          }
           if (!confirming) {
             confirming = true;
             pairedProgress = false;
             before = video.currentTime;
-            pendingPlay = { at: Date.now(), check };
-            remoteTimer = window.setTimeout(check, 3000);
+            schedule(3000);
             return;
           }
         }
         cancelRemote();
+        health.event(video, "Play stalled");
         reportError(
           system ? "remote_stall" : "control_stall",
           video,
@@ -1636,8 +1668,7 @@ export function Player({
         wasPaused = false;
         recover(false, 0, system);
       }
-      pendingPlay = { at: Date.now(), check };
-      remoteTimer = window.setTimeout(check, 5000);
+      schedule(5000);
     }
     function checkPause(request: number) {
       if (video.paused) {
@@ -1656,6 +1687,7 @@ export function Player({
           pause(true);
           return;
         }
+        health.event(video, "Pause failed");
         reportError("control_pause", video, false, engine);
         wasPaused = true;
         recover(false, 0, true);
@@ -1664,6 +1696,7 @@ export function Player({
     remote.current = {
       cancel: cancelRemote,
       manual(request, play) {
+        health.event(video, play ? "In-app Play" : "In-app Pause");
         trace?.cancelAttempt();
         cancelRemote();
         cancelReplacement();
@@ -1680,6 +1713,7 @@ export function Player({
       },
       pause() {
         trace?.cancelAttempt();
+        health.event(video, "System Pause");
         trace?.add("remote_pause");
         lockWindow.current = 0;
         cancelRemote();
@@ -1692,6 +1726,7 @@ export function Player({
       },
       play() {
         earlyPause.current = 0;
+        health.event(video, "System Play");
         trace?.remotePlay();
         lockWindow.current = 0;
         cancelRemote();
@@ -1733,6 +1768,7 @@ export function Player({
           if (!current()) return;
           if (error.name === "NotAllowedError") {
             cancelRemote();
+            health.event(video, "Play blocked");
             reportError("remote_denied", video, true, engine);
             pause(true);
             say("Play");
@@ -1837,7 +1873,7 @@ export function Player({
       }
       // A suspended timer can resume much later than its deadline. Check
       // the media clock now, before rearming the foreground watchdog.
-      if (pendingPlay && Date.now() - pendingPlay.at >= 5000) {
+      if (pendingPlay && Date.now() >= pendingPlay.due) {
         pendingPlay.check();
         if (refreshing) return;
       }
@@ -2170,6 +2206,10 @@ export function Player({
             },
             (code, audio) => {
               resetEvidence();
+              health.event(
+                video,
+                code === "audio_drift" ? "Audio drift" : "Audio interrupted",
+              );
               if (code !== "audio_drift") pendingRecovery = true;
               reportError(code, audio, resuming, engine);
             },
@@ -2684,6 +2724,9 @@ export function Player({
     reveal(true);
   }, [paused, mini]);
   function reloadStream() {
+    refreshMedia(false);
+  }
+  function refreshMedia(keepPaused: boolean) {
     stoppedForSleep.current = false;
     const el = media.current!;
     mediaRefreshes.current = 0;
@@ -2693,7 +2736,7 @@ export function Player({
         ((error || el.seeking) && checkpoint.current) ||
         el.currentTime ||
         checkpoint.current,
-      paused: false,
+      paused: keepPaused,
     };
     again((n) => n + 1);
   }
@@ -2728,6 +2771,7 @@ export function Player({
           return;
         }
         remote.current?.cancel();
+        health.event(el, "Play failed");
         reportError("control_play", el);
         if (e.name === "AbortError" || e.name === "NotAllowedError") {
           pause(true);
@@ -4189,7 +4233,7 @@ export function Player({
               </details>
               <button
                 onClick={() => {
-                  reloadStream();
+                  refreshMedia(!error && !!media.current?.paused);
                   show("");
                 }}
               >
