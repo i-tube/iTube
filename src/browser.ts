@@ -656,14 +656,42 @@ function mixItems(data: any, id: string) {
   return videos(entries);
 }
 
+// TV puts playlist metadata and tracks in different branches. Other shelves
+// contain unrelated suggestions even when they follow the same renderer shape.
+function tvMixItems(data: any, id: string) {
+  const watch = data?.contents?.singleColumnWatchNextResults;
+  const reported = watch?.playlist?.playlist?.playlistId;
+  const sections = watch?.pivot?.sectionListRenderer?.contents;
+  if ((reported && reported !== id) || !Array.isArray(sections)) return [];
+  const matches = sections.flatMap((section: any) => {
+    const rows = section?.shelfRenderer?.content?.horizontalListRenderer?.items;
+    if (!Array.isArray(rows)) return [];
+    return rows.filter((entry: any) => {
+      const tile = entry?.tileRenderer;
+      const target = tile?.onSelectCommand?.watchEndpoint;
+      return (
+        target?.playlistId === id &&
+        typeof target.videoId === "string" &&
+        /^[\w-]{11}$/.test(target.videoId) &&
+        tile.isPlayable !== false &&
+        !tile.unplayableText
+      );
+    });
+  });
+  return videos(matches);
+}
+
 async function mixPage(
   yt: Client,
   playlistId: string,
   selection: string,
 ): Promise<Page> {
   const videoId = mixSeed(playlistId, selection);
-  for (const client of ["WEB", "MWEB"] as const) {
-    if (client === "MWEB" && (!navigator.onLine || document.hidden)) break;
+  const clients = isGuest(yt)
+    ? (["WEB", "MWEB"] as const)
+    : (["TV", "WEB", "MWEB"] as const);
+  for (const client of clients) {
+    if (client !== clients[0] && (!navigator.onLine || document.hidden)) break;
     try {
       const { data } = await yt.actions.execute("/next", {
         client,
@@ -677,9 +705,10 @@ async function mixPage(
       )
         continue;
       if (data?.error) continue;
-      const items = mixItems(data, playlistId);
+      const shelf = client === "TV" ? tvMixItems(data, playlistId) : [];
+      const items = shelf.length ? shelf : mixItems(data, playlistId);
       if (items.length) {
-        if (client === "MWEB") reportError("mix_fallback");
+        if (client !== clients[0]) reportError("mix_fallback");
         return { items, token: "", client };
       }
     } catch {

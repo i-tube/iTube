@@ -15583,6 +15583,9 @@ test.describe("Mix playback", () => {
   // Mocked relay traffic must reach Playwright even on WebKit.
   test.use({ serviceWorkers: "block" });
   for (const mode of [
+    "tv",
+    "tv without metadata",
+    "tv mismatch",
     "web",
     "mobile",
     "missing",
@@ -15635,7 +15638,9 @@ test.describe("Mix playback", () => {
                     contentId: videoId,
                     contentType: "LOCKUP_CONTENT_TYPE_MUSIC",
                     metadata: {
-                      lockupMetadataViewModel: { title: { content: "Mix song" } },
+                      lockupMetadataViewModel: {
+                        title: { content: "Mix song" },
+                      },
                     },
                     rendererContext: {
                       commandContext: {
@@ -15647,11 +15652,69 @@ test.describe("Mix playback", () => {
               ],
             },
           });
-        if (!url.includes("/next") || JSON.parse(body).playlistId !== playlistId)
+        if (
+          !url.includes("/next") ||
+          JSON.parse(body).playlistId !== playlistId
+        )
           return r.fallback();
         const req = JSON.parse(body);
         const client = req.context.client.clientName;
         lookups.push([client, req.videoId, !!headers.authorization]);
+        if (client === "TVHTML5") {
+          const tile = (id: string, title: string, list = playlistId) => ({
+            tileRenderer: {
+              metadata: {
+                tileMetadataRenderer: { title: { simpleText: title } },
+              },
+              onSelectCommand: {
+                watchEndpoint: { videoId: id, playlistId: list },
+              },
+            },
+          });
+          const shelf = (items: unknown[]) => ({
+            shelfRenderer: { content: { horizontalListRenderer: { items } } },
+          });
+          const items =
+            mode.startsWith("tv") || mode === "signed out"
+              ? [
+                  tile(videoId, "First"),
+                  tile("22222222222", "Second"),
+                  tile("33333333333", "Wrong list", "RDelsewhere"),
+                  tile(videoId, "Duplicate"),
+                  tile("44444444444", "Third"),
+                  tile("short", "Bad id"),
+                  tile("55555555555", "Last"),
+                ]
+              : [];
+          return r.fulfill({
+            json: {
+              responseContext: {
+                mainAppWebResponseContext: { loggedOut: mode === "signed out" },
+              },
+              contents: {
+                singleColumnWatchNextResults: {
+                  playlist:
+                    mode === "tv without metadata"
+                      ? undefined
+                      : {
+                          playlist: {
+                            playlistId:
+                              mode === "tv mismatch" ? "RDwrong" : playlistId,
+                          },
+                        },
+                  pivot: {
+                    sectionListRenderer: {
+                      contents: [
+                        shelf([tile("77777777777", "Suggestion", "RDother")]),
+                        shelf(items),
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          });
+        }
         const entry = (id: string, title: string) => ({
           playlistPanelVideoRenderer: {
             title: { simpleText: title },
@@ -15714,8 +15777,10 @@ test.describe("Mix playback", () => {
         await expect(
           page.getByText("Couldn’t load this Mix. Try again."),
         ).toBeVisible();
-        await expect.poll(() => reports.map((r) => r.code)).toContain("mix_load");
-        expect(lookups.map((x) => x[0])).toEqual(["WEB", "MWEB"]);
+        await expect
+          .poll(() => reports.map((r) => r.code))
+          .toContain("mix_load");
+        expect(lookups.map((x) => x[0])).toEqual(["TVHTML5", "WEB", "MWEB"]);
         await expect(page.locator(".watch video")).toHaveCount(0);
         await page.getByRole("button", { name: "Play starting video" }).click();
         await expect(page.locator(".watch video")).toHaveCount(1);
@@ -15728,11 +15793,14 @@ test.describe("Mix playback", () => {
         "Last",
       ]);
       expect(lookups).toEqual(
-        (mode === "mobile" ? ["WEB", "MWEB"] : ["WEB"]).map((c) => [
-          c,
-          videoId,
-          !guest,
-        ]),
+        (guest
+          ? ["WEB"]
+          : mode === "tv" || mode === "tv without metadata"
+            ? ["TVHTML5"]
+            : mode === "mobile"
+              ? ["TVHTML5", "WEB", "MWEB"]
+              : ["TVHTML5", "WEB"]
+        ).map((c) => [c, videoId, !guest]),
       );
       if (mode === "mobile") {
         await expect
@@ -15740,7 +15808,7 @@ test.describe("Mix playback", () => {
           .toContain("mix_fallback");
         expect(JSON.stringify(reports)).not.toContain(videoId);
       }
-      if (mode === "web") {
+      if (mode === "web" || mode === "tv") {
         await page.locator(".grid .card").nth(1).click();
         await page.getByLabel("Minimize").click();
         await page.getByRole("button", { name: "Queue", exact: true }).click();
