@@ -19,14 +19,14 @@ type Action = (video: Video, time?: number) => void;
 type Link = NonNullable<ReturnType<typeof fromSharedText>>;
 type Batch = {
   links: Link[];
-  lists: string[];
+  lists: Map<string, string | undefined>;
   alternatives: Map<string, Link[]>;
 };
 type Paste = Batch | "manual" | "invalid";
 
 function preview(text: string, previous?: Batch): Batch | undefined {
   const links = new Map(previous?.links.map((l) => [l.video.id, l])),
-    lists = new Set(previous?.lists),
+    lists = new Map(previous?.lists),
     alternatives = new Map(previous?.alternatives);
   let recognized = false;
   for (const token of withProtocol(text.slice(0, 4096))
@@ -36,6 +36,14 @@ function preview(text: string, previous?: Batch): Batch | undefined {
     if (link) {
       recognized = true;
       const id = link.video.id;
+      // Preserve the single-video action alongside a YouTube-generated Mix.
+      if (/^https?:\/\//i.test(token)) {
+        const mix = new URL(
+          token.replace(/[>"'”.,!?)]+$/g, ""),
+        ).searchParams.get("list");
+        if (mix && /^RD[\w-]{1,98}$/.test(mix) && !lists.get(mix))
+          lists.set(mix, id);
+      }
       if (!links.has(id)) links.set(id, resolve(link));
       const variants = alternatives.get(id) ?? [];
       if (
@@ -64,14 +72,14 @@ function preview(text: string, previous?: Batch): Batch | undefined {
           id &&
           /^[\w-]{2,100}$/.test(id)
         ) {
-          lists.add(id);
+          if (!lists.has(id)) lists.set(id, undefined);
           recognized = true;
         }
       } catch {}
     }
   }
   return recognized
-    ? { links: [...links.values()], lists: [...lists], alternatives }
+    ? { links: [...links.values()], lists, alternatives }
     : undefined;
 }
 function resolve(link: Link) {
@@ -99,7 +107,7 @@ function resolve(link: Link) {
 export function usePasteVideo(
   play: Action,
   enqueue: (items: Video[], first: boolean) => void,
-  playlist: (id: string) => void,
+  playlist: (id: string, seed?: string) => void,
 ) {
   const [paste, set] = useState<Paste>();
   const pending = useRef(false);
@@ -231,16 +239,16 @@ export function usePasteVideo(
                   {selected.length === 1 ? tr(" video") : tr(" videos")}
                 </button>
               )}
-              {data.lists.map((id) => (
+              {[...data.lists].map(([id, seed]) => (
                 <button
                   key={id}
                   className="queueAll"
                   onClick={() => {
                     set(undefined);
-                    playlist(id);
+                    playlist(id, seed);
                   }}
                 >
-                  {tr("Open playlist · ")}
+                  {tr(id.startsWith("RD") ? "Open Mix · " : "Open playlist · ")}
                   {id}
                 </button>
               ))}

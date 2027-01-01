@@ -642,7 +642,15 @@ export function SubscriptionStudio({
     </>
   );
 }
-export function Album({ title, items }: { title: string; items: Video[] }) {
+export function Album({
+  title,
+  items,
+  mix,
+}: {
+  title: string;
+  items: Video[];
+  mix?: boolean;
+}) {
   const length = items.reduce((sum, v) => sum + lengthOf(v), 0);
   return (
     <section className="album">
@@ -652,7 +660,7 @@ export function Album({ title, items }: { title: string; items: Video[] }) {
         ))}
       </div>
       <div>
-        <small>{tr("PLAYLIST")}</small>
+        <small>{tr(mix ? "Mix" : "PLAYLIST")}</small>
         <h2>{tr(title)}</h2>
         <small>
           {items.length}

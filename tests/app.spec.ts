@@ -15583,6 +15583,11 @@ test.describe("Mix playback", () => {
   // Mocked relay traffic must reach Playwright even on WebKit.
   test.use({ serviceWorkers: "block" });
   for (const mode of [
+    "compact",
+    "save",
+    "clipboard",
+    "queue",
+    "filters",
     "tv",
     "tv without metadata",
     "tv mismatch",
@@ -15772,7 +15777,24 @@ test.describe("Mix playback", () => {
         await page.evaluate(() =>
           localStorage.setItem("itube:reportErrors", "true"),
         );
-      await page.locator(".homeCollection").first().click();
+      if (mode === "clipboard") {
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, "clipboard", {
+            value: {
+              readText: async () =>
+                "https://youtu.be/01234567890?list=RDgenerated123456&si=private-flag&t=30 https://youtube.com/playlist?list=RDgenerated123456",
+              writeText: async () => {
+                throw new Error("blocked");
+              },
+            },
+          });
+        });
+        await page.getByLabel("Paste YouTube link", { exact: true }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog.getByText("Play now")).toBeVisible();
+        expect(lookups).toHaveLength(0);
+        await dialog.getByText(/Open Mix/).click();
+      } else await page.locator(".homeCollection").first().click();
       if (mode === "missing" || mode === "signed out") {
         await expect(
           page.getByText("Couldn’t load this Mix. Try again."),
@@ -15802,6 +15824,90 @@ test.describe("Mix playback", () => {
               : ["TVHTML5", "WEB"]
         ).map((c) => [c, videoId, !guest]),
       );
+      const tools = page.locator(".mixTools");
+      if (mode === "clipboard") {
+        await tools.getByRole("button", { name: "Copy Mix link" }).click();
+        await expect(tools.getByRole("textbox")).toHaveValue(
+          "https://www.youtube.com/watch?v=01234567890&list=RDgenerated123456",
+        );
+      }
+      if (mode === "filters") {
+        await page.evaluate(() =>
+          localStorage.setItem(
+            "itube:profile:00000000-0000-4000-8000-000000000001:pos:22222222222",
+            JSON.stringify({ time: 40, length: 100 }),
+          ),
+        );
+        await tools.getByText("Unwatched").click();
+        await expect(page.locator(".grid .card .caption strong")).toHaveText([
+          "First",
+          "Third",
+          "Last",
+        ]);
+        await tools.getByRole("searchbox").fill("missing");
+        await expect(tools.getByLabel("Queue next")).toBeDisabled();
+        await expect(page.locator(".playGroup")).toHaveCount(0);
+        await tools.getByRole("searchbox").fill("THI");
+        await expect(page.locator(".grid .card .caption strong")).toHaveText([
+          "Third",
+        ]);
+      }
+      if (mode === "save" || guest) {
+        await tools.getByLabel("Save Mix").click();
+        await expect(tools.getByLabel("Save Mix")).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+        const keys = await page.evaluate(() =>
+          Object.keys(localStorage).filter((k) => k.endsWith(":savedMixes")),
+        );
+        expect(keys).toHaveLength(1);
+        expect(keys[0].includes(":guest:")).toBe(guest);
+        await page.getByRole("button", { name: "You", exact: true }).click();
+        const shelf = page.locator(".mixSaved");
+        await shelf.getByText("My station").click();
+        await expect(tools.getByLabel("Save Mix")).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+        await page.getByRole("button", { name: "You", exact: true }).click();
+        await shelf.getByLabel(/Remove Mix/).click();
+        await expect(shelf).toHaveCount(0);
+      }
+      if (mode === "compact") {
+        await tools.getByLabel("Compact tracks").click();
+        await page.setViewportSize({ width: 320, height: 760 });
+        await expect(page.locator(".mixTracks strong")).toHaveText([
+          "First",
+          "Second",
+          "Third",
+          "Last",
+        ]);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(320);
+        if (process.env.MIX_CAPTURE)
+          await page.screenshot({ path: "/tmp/compact167.png" });
+        await page.locator(".mixTracks strong").nth(1).click();
+        await page.getByLabel("Minimize").click();
+        await page.getByRole("button", { name: "Queue", exact: true }).click();
+        await expect(page.locator(".queueItem strong")).toHaveText([
+          "Third",
+          "Last",
+        ]);
+      }
+      if (mode === "queue") {
+        await tools.getByLabel("Add to queue").click();
+        await tools.getByRole("searchbox").fill("Third");
+        await tools.getByLabel("Queue next").click();
+        await page.getByRole("button", { name: "Queue", exact: true }).click();
+        await expect(page.locator(".queueItem strong")).toHaveText([
+          "Third",
+          "First",
+          "Second",
+          "Last",
+        ]);
+      }
       if (mode === "mobile") {
         await expect
           .poll(() => reports.map((r) => r.code))
@@ -15820,7 +15926,6 @@ test.describe("Mix playback", () => {
     });
   }
 });
-
 
 for (const mode of [
   "single frame",
