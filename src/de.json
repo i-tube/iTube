@@ -1628,5 +1628,15 @@
   "Keep one clip in this list.": "Mindestens einen Clip in dieser Liste behalten.",
   "Destination list": "Zielliste",
   "Already in destination": "Bereits in der Zielliste",
-  "Copy missing": "Fehlende kopieren"
+  "Copy missing": "Fehlende kopieren",
+  "Estimated play time": "Geschätzte Spielzeit",
+  "Earlier chapter end": "Früheres Kapitelende",
+  "Later chapter end": "Späteres Kapitelende",
+  "Available minutes (1–720)": "Verfügbare Minuten (1–720)",
+  "Set video stop": "Stopp setzen",
+  "Last chapter that fits": "Letztes passendes Kapitel",
+  "No chapter ends within this budget.": "Kein Kapitel endet in diesem Zeitraum.",
+  "Enter 1–720 minutes": "1–720 Minuten eingeben",
+  "Sets a video position at the current speed. Pauses, skips and speed changes affect the finish time.": "Legt eine Videoposition beim aktuellen Tempo fest. Pausen, Sprünge und Tempoänderungen beeinflussen die Endzeit.",
+  "Find a chapter": "Kapitel finden"
 }

@@ -34,6 +34,9 @@ export function SleepTimer({
   const [now, tick] = useState(Date.now);
   const [position, seek] = useState(() => media.current?.currentTime || 0);
   const [duration, length] = useState(() => media.current?.duration || 0);
+  const [budget, setBudget] = useState("15");
+  const [filter, search] = useState("");
+  const [rate, setRate] = useState(() => media.current?.playbackRate || 1);
   const [minutes, enter] = useState("");
   const [local, pick] = useState("");
   const [at, mark] = useState("");
@@ -46,13 +49,17 @@ export function SleepTimer({
       tick(Date.now());
       seek(Math.floor(el!.currentTime));
       length(el!.duration);
+      setRate(el!.playbackRate || 1);
     }
     const timer = window.setInterval(sync, 1000);
-    el.addEventListener("seeked", sync);
+    const events = ["seeked", "ratechange", "durationchange"];
+    events.forEach((event) => el.addEventListener(event, sync));
+    window.addEventListener("pageshow", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
       clearInterval(timer);
-      el.removeEventListener("seeked", sync);
+      events.forEach((event) => el.removeEventListener(event, sync));
+      window.removeEventListener("pageshow", sync);
       document.removeEventListener("visibilitychange", sync);
     };
   }, [media]);
@@ -82,9 +89,44 @@ export function SleepTimer({
       hour: "2-digit",
       minute: "2-digit",
     });
+  const finite =
+    !live &&
+    !short &&
+    Number.isFinite(duration) &&
+    duration > position &&
+    rate > 0;
+  const estimate = (end: number) =>
+    clock(Math.ceil((end - position) / rate)) + " · " + rate + "×";
+  const ends = chapters
+    .map((chapter, i) => ({
+      title: chapter.title,
+      end: chapters[i + 1]?.time ?? duration,
+    }))
+    .filter((c) => c.end > position && c.end <= duration);
+  const valid = /^\d{1,3}$/.test(budget) && +budget >= 1 && +budget <= 720;
+  const limit = valid
+    ? Math.min(duration, Math.floor(position + Number(budget) * 60 * rate))
+    : 0;
+  const fit = ends.filter((c) => c.end <= limit).at(-1);
+  const boundary = stopAt || duration;
+  const earlier = ends.filter((c) => c.end < boundary).at(-1);
+  const later = ends.find((c) => c.end > boundary);
+  function plan(end: number) {
+    const el = media.current;
+    if (
+      !el ||
+      !Number.isFinite(el.duration) ||
+      end <= el.currentTime ||
+      end > el.duration
+    )
+      return;
+    if (end === el.duration) change(-1, 0);
+    else until(end);
+  }
   const modes = [
     "Duration",
     "Local time",
+    ...(finite ? ["Time budget"] : []),
     ...(!live && !short ? ["Timestamp"] : []),
     ...(sections ? ["Chapter"] : []),
   ];
@@ -137,6 +179,37 @@ export function SleepTimer({
                 ? tr("Pause at") + " " + clock(stopAt)
                 : tr("End of video")}
           </strong>
+          {sleep === -1 && finite && (
+            <>
+              <small>
+                {tr("Estimated play time")} · {estimate(boundary)}
+              </small>
+              <div>
+                <button
+                  disabled={boundary - 10 <= position}
+                  onClick={() => plan(boundary - 10)}
+                >
+                  −10 s
+                </button>
+                <button
+                  disabled={!stopAt || boundary + 10 > duration}
+                  onClick={() => plan(boundary + 10)}
+                >
+                  +10 s
+                </button>
+                {earlier && (
+                  <button onClick={() => plan(earlier.end)}>
+                    {tr("Earlier chapter end")} · {clock(earlier.end)}
+                  </button>
+                )}
+                {later && (
+                  <button onClick={() => plan(later.end)}>
+                    {tr("Later chapter end")} · {clock(later.end)}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
           <div>
             {sleep > 0 && (
               <>
@@ -167,6 +240,47 @@ export function SleepTimer({
             </button>
           ))}
         </div>
+        {mode === "Time budget" && finite && (
+          <>
+            <label>
+              {tr("Available minutes (1–720)")}
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={720}
+                value={budget}
+                onChange={(e) => setBudget(e.target.value)}
+              />
+            </label>
+            {valid && limit > position ? (
+              <>
+                <button onClick={() => plan(limit)}>
+                  {tr("Set video stop")} · {clock(limit)}
+                </button>
+                <small>
+                  {tr("Estimated play time")} · {estimate(limit)}
+                </small>
+                {sections &&
+                  (fit ? (
+                    <button onClick={() => plan(fit.end)}>
+                      {tr("Last chapter that fits")} · {fit.title} ·{" "}
+                      {clock(fit.end)}
+                    </button>
+                  ) : (
+                    <small>{tr("No chapter ends within this budget.")}</small>
+                  ))}
+              </>
+            ) : (
+              <small>{tr("Enter 1–720 minutes")}</small>
+            )}
+            <small>
+              {tr(
+                "Sets a video position at the current speed. Pauses, skips and speed changes affect the finish time.",
+              )}
+            </small>
+          </>
+        )}
         {mode === "Duration" && (
           <>
             <label>
@@ -249,6 +363,16 @@ export function SleepTimer({
         )}
         {mode === "Chapter" && sections && (
           <label>
+            {tr("Find a chapter")}
+            <input
+              type="search"
+              value={filter}
+              onChange={(e) => search(e.target.value)}
+            />
+          </label>
+        )}
+        {mode === "Chapter" && sections && (
+          <label>
             {tr("Stop after chapter")}
             <select
               value=""
@@ -262,12 +386,17 @@ export function SleepTimer({
                 {tr("Choose chapter")}
               </option>
               {chapters.map((c, i) => {
+                if (
+                  !c.title.toLowerCase().includes(filter.trim().toLowerCase())
+                )
+                  return null;
                 const end = chapters[i + 1]?.time;
                 if (end !== undefined && end <= position) return null;
                 return (
                   <option key={c.time} value={end ?? -1}>
                     {c.title} ·{" "}
                     {end !== undefined ? clock(end) : tr("End of video")}
+                    {finite && " · ≈ " + estimate(end ?? duration)}
                   </option>
                 );
               })}

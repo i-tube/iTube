@@ -46,3 +46,9 @@
 .sleepActive button:disabled {
   opacity: 0.45;
 }
+.sleepTools button,
+.sleepActive button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

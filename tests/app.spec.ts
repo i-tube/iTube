@@ -12267,6 +12267,86 @@ test.describe("release 140 · sleep controls", () => {
       timer: sheet.getByLabel("Sleep timer", { exact: true }),
     };
   }
+  for (const mode of [
+    "budget",
+    "speed",
+    "fit",
+    "search",
+    "adjust",
+    "pageshow",
+    "seeked",
+    "visibilitychange",
+  ]) {
+    test("release 180 · stop planner " + mode, async ({ page }) => {
+      const { sheet, video, button, timer } = await controls(page);
+      const status = sheet.locator(".sleepActive");
+      if (mode === "search") {
+        await button("Chapter").tap();
+        await sheet.getByLabel("Find a chapter").fill("wAv");
+        const options = sheet.getByLabel("Stop after chapter").locator("option");
+        await expect(options).toHaveCount(2);
+        await expect(options.last()).toContainText("Waves");
+        await expect(options.last()).toContainText("2:46");
+        return;
+      }
+      await button("Time budget").tap();
+      const input = sheet.getByLabel("Available minutes (1–720)");
+      if (mode === "budget") {
+        for (const invalid of ["", "721", "1.5", "0"]) {
+          await input.fill(invalid);
+          await expect(sheet.getByText("Enter 1–720 minutes")).toBeVisible();
+        }
+        await input.fill("720");
+        await button("Set video stop · 3:20").tap();
+        await expect(timer).toHaveValue("-1");
+        return;
+      }
+      await input.fill("1");
+      if (mode === "fit") {
+        await button("Last chapter that fits · Start · 1:15").tap();
+        await expect(status).toContainText("0:41");
+        expect(
+          await sheet.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        return;
+      }
+      if (mode === "speed") {
+        await video.evaluate((v) => {
+          v.playbackRate = 2;
+          v.dispatchEvent(new Event("ratechange"));
+        });
+        await button("Set video stop · 2:34").tap();
+        await expect(status).toContainText("1:00 · 2×");
+        await video.evaluate((v) => {
+          v.playbackRate = 1;
+          v.dispatchEvent(new Event("ratechange"));
+        });
+        await expect(status).toContainText("2:00 · 1×");
+        await expect(status).toContainText("2:34");
+        return;
+      }
+      await button("Set video stop · 1:34").tap();
+      if (mode === "adjust") {
+        await button("−10 s").tap();
+        await expect(status).toContainText("1:24");
+        await button("+10 s").tap();
+        await expect(status).toContainText("1:34");
+        await button("Earlier chapter end · 1:15").tap();
+        await button("Later chapter end · 3:20").tap();
+        await expect(timer).toHaveValue("-1");
+        await expect(button("+10 s")).toBeDisabled();
+        return;
+      }
+      await video.evaluate((v, mode) => {
+        v.currentTime = 95;
+        const target =
+          mode === "pageshow" ? window : mode === "seeked" ? v : document;
+        target.dispatchEvent(new Event(mode));
+      }, mode);
+      await expect(video).toHaveAttribute("data-stopped", "yes");
+      await expect(timer).toHaveValue("0");
+    });
+  }
   test("custom duration, adjustment, cancellation and private quick reuse", async ({
     page,
   }) => {
