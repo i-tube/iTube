@@ -335,7 +335,7 @@ test("installed offline reader merges guest queue once without exposing another 
       );
       localStorage.setItem(
         guest + "reading",
-        JSON.stringify([{ v: clip, description: "Guest science notes" }]),
+        JSON.stringify([{ v: clip, description: "Guest science notes", lines: [{start:42,text:"Blue sea"}] }]),
       );
     },
     { prefix, guest, clip },
@@ -348,6 +348,10 @@ test("installed offline reader merges guest queue once without exposing another 
     .filter({ hasText: clip.title })
     .click();
   await expect(page.getByText("Guest science notes")).toBeVisible();
+  await page.getByLabel("Find in saved transcript").fill("sea");
+  await expect(page.locator(".readingHit")).toContainText("Blue sea");
+  await page.getByRole("button", {name: "Bookmark page · 0:42"}).click();
+  await expect(page.getByRole("button", {name: "Go to bookmark · 0:42"})).toBeVisible();
   await expect(page.getByText("Private entry")).toHaveCount(0);
   await page.getByRole("button", { name: "Add to queue on reconnect" }).click();
   await expect(page.getByText("Cancel queued addition")).toBeVisible();

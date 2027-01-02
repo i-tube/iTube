@@ -342,3 +342,17 @@ html.solidUI :is(.navAnchor nav, .top, .sheet, .chips) {
     }
   }
 }
+
+.reading :is(select,input[type=search]) {
+ width:100%; min-width:0; max-width:100%; min-height:44px;
+ font-size:16px; background:var(--soft); color:inherit; border:0; padding:8px;
+ border-radius:12px; box-sizing:border-box;
+}
+.reading :is(p,summary) { overflow-wrap:anywhere; }
+.reading .bookReader {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.reading .bookReader > div {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.reading .bookReader button {min-height:44px;padding:8px 12px;border-radius:22px;background:var(--soft);font-size:14px}
+.reading .bookReader button:disabled {opacity:.45}
+.reading .bookReader p {margin:0;padding:6px;line-height:1.45}
+.bookReader time {font-variant-numeric:tabular-nums;color:var(--dim)}
+.readingHit {background:var(--soft);border-inline-start:3px solid #ff1646}

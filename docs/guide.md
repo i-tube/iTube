@@ -1,5 +1,16 @@
 # Using iTube
 
+## Read a saved transcript offline (1.82)
+
+Open **Offline library** on the disconnected launch screen or in **Settings → Privacy and storage**. Save the transcript while online first.
+
+- Search titles, channels, descriptions, chapter names and transcript lines. Search ignores accents and case. A matching transcript opens at the first matching line. Use the match buttons to browse or clear the search inside the reader.
+- Filter by transcripts, bookmarks or thumbnails. In a saved collection, **Missing offline copy** shows videos you still need to save before disconnecting.
+- Choose title order or **Largest first**. Sizes are approximate thousands of stored characters. **Remove thumbnail only** keeps the saved text and bookmark.
+- Read twelve lines at a time or jump to the first line at or after a chapter start. **Bookmark page** remembers the first visible page line for this video. Reopening the copy without a search resumes there. **Clear bookmark** removes the marker.
+
+Bookmarks stay with the local copy in the current profile. Removing a copy removes its bookmark. Keep the installed app and Safari tab separate when testing because they have separate storage. Browser storage can be evicted. Video and audio need a connection.
+
 ## Find a spoken phrase (1.81)
 
 Open **Show transcript** in playback settings or the video details. Type into **Search transcript**. Search ignores case, accents and punctuation between words. It can join up to three neighbouring lines when the gaps are at most three seconds. Turn on **All words in any order** to match whole words in a different sequence.

@@ -17311,3 +17311,131 @@ test.describe("release 181 · transcript matches", () => {
     });
   }
 });
+test.describe("release 182 · offline reader", () => {
+  test.use({ viewport: { width: 320, height: 680 }, hasTouch: true });
+  for (const mode of [
+    "search",
+    "filter",
+    "order",
+    "chapter",
+    "bookmark",
+    "thumbnail",
+    "quota",
+    "conflict",
+    "paging",
+  ]) {
+    test(mode, async ({ page }) => {
+      const key = "itube:profile:00000000-0000-4000-8000-000000000001:reading";
+      await fixture(page, "Off", false, "", false);
+      await page.evaluate((k) => {
+        const v = {
+          id: "abcdefghijk",
+          title: "Zulu",
+          by: "Ocean",
+          duration: "2:15",
+        };
+        localStorage.setItem(
+          k,
+          JSON.stringify([
+            {
+              v,
+              picture: "data:image/jpeg;base64,AAAA",
+              chapters: [{ time: 28, title: "Chapter two" }],
+              lines: Array.from({ length: 80 }, (_, i) => ({
+                start: i * 2,
+                text:
+                  i === 14 || i === 30 ? "Café water " + i : "Sentence " + i,
+              })),
+            },
+            {
+              v: { ...v, id: "12345678901", title: "Alpha" },
+              description: "Other topic",
+            },
+          ]),
+        );
+        localStorage.setItem(
+          "itube:profile:guest:reading",
+          JSON.stringify([{ v: { ...v, title: "Private entry" } }]),
+        );
+      }, key);
+      await page.getByLabel("Settings", { exact: true }).tap();
+      await page.getByText("Privacy and storage", { exact: true }).tap();
+      const lib = page.locator(".reading");
+      await lib.getByText(/^Offline library/).tap();
+      const rows = lib.locator("details summary");
+      await expect(rows).toHaveCount(2);
+      if (mode === "filter") {
+        await lib.getByLabel("Reading filter").selectOption("lines");
+        await expect(rows).toHaveCount(1);
+        await lib.getByLabel("Reading filter").selectOption("mark");
+        await expect(rows).toHaveCount(0);
+        return;
+      }
+      if (mode === "order") {
+        await lib.getByLabel("Reading order").selectOption("title");
+        await expect(rows.first()).toContainText("Alpha");
+        await lib.getByLabel("Reading order").selectOption("size");
+        await expect(rows.first()).toContainText("Zulu");
+        return;
+      }
+      if (mode === "search") {
+        await lib.getByLabel("Search offline library").fill("cafe");
+        await expect(rows).toHaveCount(1);
+      }
+      await rows.first().tap();
+      const b = (name: string) =>
+        lib.getByRole("button", { name, exact: true });
+      const lines = lib.locator(".bookReader p");
+      await expect(lines).toHaveCount(12);
+      if (mode === "search") {
+        await expect(lines.first()).toContainText("water 14");
+        await b("Next match").tap();
+        await expect(lines.first()).toContainText("water 30");
+        return;
+      }
+      if (mode === "chapter") {
+        await lib.getByLabel("Jump to saved chapter").selectOption("28");
+        await expect(lines.first()).toContainText("water 14");
+        return;
+      }
+      if (mode === "thumbnail") {
+        await b("Remove thumbnail only · 1k").tap();
+        await expect(lib.locator("img")).toHaveCount(0);
+        await expect(lines).toHaveCount(12);
+        return;
+      }
+      await b("Next page").tap();
+      await expect(lines.first()).toContainText("Sentence 12");
+      if (mode === "paging") {
+        await b("Previous page").tap();
+        await expect(lines.first()).toContainText("Sentence 0");
+        expect(
+          await lib.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        return;
+      }
+      if (mode === "quota")
+        await page.evaluate(() => {
+          const original = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (k, v) {
+            if (k.endsWith(":reading")) throw new Error("quota");
+            original.call(this, k, v);
+          };
+        });
+      if (mode === "conflict")
+        await page.evaluate((k) => localStorage.removeItem(k), key);
+      await b("Bookmark page · 0:24").tap();
+      if (mode !== "bookmark") {
+        await expect(lib.getByRole("alert")).toContainText(
+          mode === "quota" ? "Could not save" : "Library changed",
+        );
+        return;
+      }
+      await rows.first().tap();
+      await rows.first().tap();
+      await expect(lines.first()).toContainText("Sentence 12");
+      await b("Clear bookmark").tap();
+      await expect(b("Go to bookmark · 0:24")).toHaveCount(0);
+    });
+  }
+});
