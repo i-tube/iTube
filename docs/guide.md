@@ -1,5 +1,9 @@
 # Using iTube
 
+## Short audio on iPhone (1.83.2)
+
+When a Short falls back to separate tracks, iTube keeps speech at the selected speed, including during startup and after buffering. If the picture runs more than 350 ms ahead in the foreground, a few frames may repeat to let you hear the missing words. Scrubbing, looping and changing audio tracks still move the sound to the selected position.
+
 ## Audio gaps on separate tracks (1.83.1)
 
 When a video uses separate audio and video streams, iTube now corrects small timing differences with gradual speed adjustments. If the picture runs more than 350 ms ahead after both tracks have played together in the foreground, the player can briefly repeat the picture to preserve speech. Repeated stalls have a limited number of repairs. Deliberate seeks still move both tracks.

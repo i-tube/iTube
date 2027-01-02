@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
 for (const mode of [
+  "ios short speech",
   "ios cascade",
   "ios seek decode",
   "ios combined",
@@ -271,6 +272,75 @@ for (const mode of [
           false,
         );
       }
+    }
+    if (mode === "ios short speech") {
+      await page.locator("article .card").first().waitFor();
+      await page.evaluate(
+        () =>
+          (location.hash =
+            "share=" +
+            encodeURIComponent("https://youtube.com/shorts/abcdefghijk")),
+      );
+      await page.getByText("Play shared Short", { exact: true }).click();
+      await page.waitForFunction(() => !!Reflect.get(window, "track"));
+      const clocks = await page
+        .locator("video")
+        .first()
+        .evaluate((v: HTMLVideoElement) => {
+          const a = Reflect.get(window, "track") as HTMLAudioElement;
+          const event = (name: string) => v.dispatchEvent(new Event(name));
+          v.currentTime = 1.5;
+          a.dispatchEvent(new Event("loadedmetadata"));
+          event("timeupdate");
+          const startup = [v.currentTime, a.currentTime];
+          event("seeking");
+          event("seeked");
+          a.currentTime = 2;
+          v.currentTime = 2.12;
+          event("timeupdate");
+          const rate = a.playbackRate;
+          event("waiting");
+          v.currentTime = 2.8;
+          event("playing");
+          event("timeupdate");
+          const resume = [v.currentTime, a.currentTime];
+          event("seeking");
+          event("seeked");
+          v.currentTime = 12;
+          event("seeking");
+          event("seeked");
+          const scrub = a.currentTime;
+          a.currentTime = 13;
+          a.dispatchEvent(new Event("timeupdate"));
+          v.currentTime = 12.3;
+          event("timeupdate");
+          const held = a.paused;
+          v.currentTime = 13;
+          event("timeupdate");
+          const resumed = !a.paused;
+          v.currentTime = 0;
+          event("seeking");
+          event("seeked");
+          return {
+            startup,
+            rate,
+            resume,
+            scrub,
+            held,
+            resumed,
+            loop: a.currentTime,
+          };
+        });
+      expect(clocks).toEqual({
+        startup: [0, 0],
+        rate: 1,
+        resume: [2, 2],
+        scrub: 12,
+        held: true,
+        resumed: true,
+        loop: 0,
+      });
+      return;
     }
     await page.locator("article .card").first().click();
     const video = page.locator(".watch video");

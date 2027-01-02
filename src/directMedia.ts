@@ -199,6 +199,7 @@ export function pairAudio(
     audio: HTMLAudioElement,
   ) => void = () => {},
   advancing?: () => void,
+  preserveSpeech = false,
 ) {
   const audio = new Audio();
   if (!signal.aborted) {
@@ -220,6 +221,8 @@ export function pairAudio(
     stable = 0;
   let lastCorrection = -Infinity;
   let aligned = false;
+  let requestedTime: number | undefined;
+  let pictureRepair: number | undefined;
   function syncPitch() {
     if ("preservesPitch" in video && "preservesPitch" in audio)
       audio.preservesPitch = video.preservesPitch;
@@ -240,6 +243,18 @@ export function pairAudio(
   }
   function sync(force = false) {
     if (signal.aborted || audio.readyState < 1) return;
+    // A late metadata event or a restart after waiting must never advance
+    // speech to the frame that happens to be visible when audio is ready.
+    if (preserveSpeech) {
+      if (requestedTime !== undefined) {
+        if (Math.abs(audio.currentTime - requestedTime) > 0.01)
+          audio.currentTime = requestedTime;
+        requestedTime = undefined;
+      }
+      if (audio.playbackRate !== video.playbackRate)
+        audio.playbackRate = video.playbackRate;
+      return;
+    }
     let drift = video.currentTime - audio.currentTime;
     // Once the companion has actually played in sync, advancing its
     // clock to catch up with the picture would discard unheard words.
@@ -273,6 +288,14 @@ export function pairAudio(
       video.ended
     )
       return;
+    // After holding runaway audio, wait for the picture to catch up.
+    // Restarting it on every frame would chop speech into short bursts.
+    if (
+      preserveSpeech &&
+      requestedTime === undefined &&
+      audio.currentTime - video.currentTime > 0.16
+    )
+      return;
     active = true;
     volume();
     sync(true);
@@ -292,12 +315,27 @@ export function pairAudio(
       } else fail(audio);
     });
   }
-  for (const name of ["pause", "waiting", "seeking", "ended", "emptied"])
+  video.addEventListener(
+    "seeking",
+    () => {
+      // The rewind below is a picture correction, not a scrub or loop.
+      if (
+        preserveSpeech &&
+        (pictureRepair === undefined ||
+          Math.abs(video.currentTime - pictureRepair) > 0.1)
+      )
+        requestedTime = video.currentTime;
+      pause();
+    },
+    opts,
+  );
+  for (const name of ["pause", "waiting", "ended", "emptied"])
     video.addEventListener(name, pause, opts);
   video.addEventListener("playing", play, opts);
   video.addEventListener(
     "seeked",
     () => {
+      pictureRepair = undefined;
       lastTime = video.currentTime;
       if (video.readyState >= 3) play();
     },
@@ -323,7 +361,7 @@ export function pairAudio(
         );
         const lag = video.currentTime - audio.currentTime;
         if (
-          aligned &&
+          (aligned || preserveSpeech) &&
           !document.hidden &&
           !audio.seeking &&
           lag > 0.35 &&
@@ -344,6 +382,7 @@ export function pairAudio(
           // A seeked event normally restarts the pair. The timeupdate
           // fallback below also covers WebKit's missing playing event.
           lastTime = heard;
+          if (preserveSpeech) pictureRepair = heard;
           video.currentTime = heard;
           if (++repairs > 2) return fail(audio);
           if (!video.seeking && video.readyState >= 3) play();
@@ -415,6 +454,7 @@ export function pairAudio(
     pause();
     volume();
     repairs = 0;
+    if (preserveSpeech) requestedTime = video.currentTime;
     audio.preload = "auto";
     audio.src = src;
     if (video.readyState >= 3) play();
