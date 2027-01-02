@@ -1,5 +1,16 @@
 # Using iTube
 
+## Stop at a good point (1.80)
+
+Open **Playback settings → More timer options → Time budget** on a regular video once its length is known.
+
+- Enter 1–720 minutes. **Set video stop** converts the time available into a position at the current speed, capped at the end of the video. **Last chapter that fits** chooses the latest chapter ending inside the budget, including the rest of the current chapter.
+- For a particular chapter, open **Chapter**, search by title and select an ending. The estimate includes playback from your current position.
+- Adjust an active position by ten seconds or jump to the earlier or later chapter ending. This changes where playback will pause without seeking.
+- Changing speed updates the estimated time left. The chosen stop stays fixed. Pauses, buffering and skips change the finish time. Seeking across the stop also pauses playback. Use **Duration** for a wall-clock deadline.
+
+iTube rechecks the boundary on seek completion, visibility changes and page restoration. iOS can suspend the app, so an exact background pause cannot be guaranteed.
+
 ## Organize a saved Shorts list (1.79)
 
 Open **You → Shorts library → Shorts lists**, choose a list and tap **Organize clips**.

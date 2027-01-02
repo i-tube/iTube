@@ -484,6 +484,7 @@ export function Player({
     const el = media.current;
     if (!el) return;
     let last: string | undefined;
+    let fired = false;
     function sync() {
       if (!el) return;
       const i = sections.chapters.findIndex((c) => c.time > el.currentTime);
@@ -494,7 +495,8 @@ export function Player({
         setChapter(title);
         last = title;
       }
-      if (stopAt && sleep === -1 && el.currentTime >= stopAt) {
+      if (!fired && stopAt && sleep === -1 && el.currentTime >= stopAt) {
+        fired = true;
         stoppedForSleep.current = true;
         pauseIntentionally(el);
         stopChapter(0);
@@ -504,7 +506,17 @@ export function Player({
     }
     sync();
     el.addEventListener("timeupdate", sync);
-    return () => el.removeEventListener("timeupdate", sync);
+    if (stopAt) {
+      el.addEventListener("seeked", sync);
+      window.addEventListener("pageshow", sync);
+      document.addEventListener("visibilitychange", sync);
+    }
+    return () => {
+      el.removeEventListener("timeupdate", sync);
+      el.removeEventListener("seeked", sync);
+      window.removeEventListener("pageshow", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, [sections.chapters, media, sleep, stopAt, id]);
   useEffect(() => {
     const el = media.current;
