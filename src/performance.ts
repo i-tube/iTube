@@ -19,7 +19,7 @@ function bucket(ms: number) {
 }
 
 // Optional browser counters must never interrupt playback or cleanup.
-function quality(el: HTMLVideoElement) {
+export function quality(el: HTMLVideoElement) {
   try {
     const q = el.getVideoPlaybackQuality?.();
     if (

@@ -17,6 +17,7 @@ for (const mode of [
   "combined learned",
   "signed",
   "guest",
+  "release 183 paired clocks",
   "bounded preparation",
   "oversized preparation",
   "channel quality",
@@ -28,6 +29,7 @@ for (const mode of [
   "denied",
 ]) {
   test("direct playback with " + mode, async ({ page }) => {
+    if (mode === "release 183 paired clocks") await page.clock.install();
     const signed = mode === "signed";
     const cdn = "https://test.googlevideo.com/";
     let lookups = 0;
@@ -515,6 +517,23 @@ for (const mode of [
     }
     if (mode === "native" || mode.startsWith("combined")) {
       expect(await page.evaluate(() => !!(window as any).track)).toBe(false);
+      return;
+    }
+    if (mode === "release 183 paired clocks") {
+      await page.getByLabel("Playback settings").dispatchEvent("click");
+      await page.getByText("Playback timeline").click();
+      await page.getByText("Picture and sound check").click();
+      await video.evaluate((v) => {
+        const a = Reflect.get(window, "track") as HTMLAudioElement;
+        setInterval(() => {
+          v.currentTime += 0.25;
+          a.currentTime = v.currentTime + 0.08;
+          v.dispatchEvent(new Event("timeupdate"));
+        }, 250);
+      });
+      await page.getByText("Check playback", {exact:true}).click();
+      await page.clock.runFor(10500);
+      await expect(page.locator(".frameResult")).toContainText("Peak clock difference 80 ms");
       return;
     }
     expect(

@@ -1,5 +1,15 @@
 # Using iTube
 
+## Check for a frozen picture (1.83)
+
+While a video is playing, open **Playback settings → Playback timeline → Picture and sound check**. Tap **Check playback** and keep the panel open for ten seconds. Repeat after changing quality to compare the latest two completed checks in this player.
+
+- **Video clock** shows how far playback advanced. At 1.5×, ten seconds normally advances the clock by about fifteen seconds. The longest interval between observed advances includes the 250 ms sampling interval.
+- Compare **Minimum buffer** and waiting events with the longest gap between [frame callbacks](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback). An advancing clock with few callbacks can indicate a picture problem. Slow frame rates, browser scheduling and obscured video can also cause gaps. Missing browser support is shown separately.
+- Dropped frames use the change in browser counters during the check. Separate direct audio tracks also show their clock progress and the largest sampled difference from the video clock. Neither clock proves that sound reached the speakers.
+- Pausing, seeking, changing speed, switching apps or a long scheduling delay interrupts the check. Closing the panel cancels it. These checks never restart or seek the stream.
+- **Show check report** gives you selectable measurements without video identifiers, absolute playback positions or URLs. The results stay in memory and aren't uploaded, even when diagnostic sharing is enabled. **Clear checks** clears both results.
+
 ## Read a saved transcript offline (1.82)
 
 Open **Offline library** on the disconnected launch screen or in **Settings → Privacy and storage**. Save the transcript while online first.
