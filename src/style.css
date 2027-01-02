@@ -5025,3 +5025,6 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .transcript .cueList button[aria-pressed=true] {background:var(--soft);box-shadow:inset 3px 0 #ff1646}
 .cueContext {display:grid;gap:6px;width:100%;overflow-wrap:anywhere;padding:8px}
 .cueContext small {color:var(--dim)}
+.frameCheck .healthTools { flex-wrap:wrap }
+.frameCheck .healthTools button { flex:1 1 105px; overflow-wrap:anywhere }
+.frameResult { margin-top:10px; padding:12px; background:var(--bg); border-radius:14px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }

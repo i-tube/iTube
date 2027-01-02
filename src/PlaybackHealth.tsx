@@ -1,3 +1,4 @@
+import { FrameCheck, type Result } from "./FrameCheck";
 import { useState } from "react";
 import { tr } from "./locale";
 
@@ -149,6 +150,7 @@ export function playbackHealth() {
     };
   }
   return {
+    checks: [] as Result[],
     samples,
     events,
     incidents,
@@ -270,6 +272,7 @@ export function PlaybackHealth({
           {tr("Issues only")}
         </button>
       </div>
+      <FrameCheck media={media} history={log.checks} version={version} ahead={(m)=>bufferWindow(m).ahead} />
       <details className="incidentLog">
         <summary>
           {tr("Interruptions")} · {recent.length}

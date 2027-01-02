@@ -17439,3 +17439,93 @@ test.describe("release 182 · offline reader", () => {
     });
   }
 });
+test.describe("release 183 · picture and sound", () => {
+  for (const mode of [
+    "normal",
+    "still",
+    "unsupported",
+    "cancel",
+    "pause",
+    "seeking",
+    "visibilitychange",
+    "compare",
+  ]) {
+    test(mode, async ({ page }) => {
+      await page.clock.install();
+      await page.setViewportSize({ width: 320, height: 680 });
+      const { tick } = await fixture(page, "Off");
+      await tick(42);
+      await page.getByLabel("Playback settings").dispatchEvent("click");
+      await page.getByText("Playback timeline").click();
+      const box = page.locator(".frameCheck");
+      await box.locator("summary").click();
+      await page.locator(".watch video").evaluate((v, mode) => {
+        let total = 0;
+        Object.defineProperty(v, "requestVideoFrameCallback", {
+          value:
+            mode === "unsupported"
+              ? undefined
+              : (cb: () => void) =>
+                  window.setTimeout(cb, mode === "still" ? 60000 : 100),
+        });
+        Object.defineProperty(v, "cancelVideoFrameCallback", {
+          value: (id: number) => clearTimeout(id),
+        });
+        Object.defineProperty(v, "getVideoPlaybackQuality", {
+          value: () => ({
+            totalVideoFrames: total,
+            droppedVideoFrames: total / 10,
+          }),
+        });
+        setInterval(() => {
+          v.currentTime += 0.25;
+          total += 10;
+          v.dispatchEvent(new Event("timeupdate"));
+        }, 250);
+      }, mode);
+      const run = () =>
+        box.getByText("Check playback", { exact: true }).click();
+      await run();
+      if (mode === "cancel") {
+        await box.getByText(/Cancel check/).click();
+        await page.clock.runFor(11000);
+        await expect(box.locator(".frameResult")).toHaveCount(0);
+        return;
+      }
+      if (["pause", "seeking", "visibilitychange"].includes(mode)) {
+        await page.evaluate(
+          (mode) =>
+            (mode === "visibilitychange"
+              ? document
+              : document.querySelector("video")!
+            ).dispatchEvent(new Event(mode)),
+          mode,
+        );
+        await expect(box).toContainText("Check interrupted");
+        return;
+      }
+      await page.clock.runFor(10500);
+      await expect(box).toContainText("Check complete");
+      await box.getByText("Show check report").click();
+      const raw = await box.locator("textarea").inputValue();
+      expect(raw).not.toMatch(
+        /https|token|profile|currentTime|abcdefghijk|Ocean/,
+      );
+      const result = JSON.parse(raw).checks[0];
+      expect(result.advancedMs).toBeGreaterThan(9000);
+      expect(result.dropped).toBeGreaterThan(0);
+      if (mode === "unsupported") expect(result.callbacks).toBeUndefined();
+      else if (mode === "still") {
+        expect(result.callbacks).toBe(0);
+        expect(result.longestFrameGapMs).toBeGreaterThanOrEqual(10000);
+      } else expect(result.callbacks).toBeGreaterThan(90);
+      if (mode === "compare") {
+        await run();
+        await page.clock.runFor(10500);
+        await expect(box.locator(".frameResult")).toHaveCount(2);
+        await box.getByText("Clear checks").click();
+        await expect(box.locator(".frameResult")).toHaveCount(0);
+      }
+    });
+  }
+});

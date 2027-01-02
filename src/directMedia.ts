@@ -184,6 +184,9 @@ export function selectFile(
   return { variants, selected, tracks, alternate };
 }
 
+const companions = new WeakMap<HTMLMediaElement, HTMLAudioElement>();
+export const pairedClock = (video: HTMLMediaElement) => companions.get(video);
+
 // Native media elements can read the CDN directly without exposing bytes
 // to scripts. The visible video remains the clock and owns all user controls.
 export function pairAudio(
@@ -198,6 +201,12 @@ export function pairAudio(
   advancing?: () => void,
 ) {
   const audio = new Audio();
+  if (!signal.aborted) {
+    companions.set(video, audio);
+    signal.addEventListener("abort", () => {
+      if (companions.get(video) === audio) companions.delete(video);
+    }, { once: true });
+  }
   const opts = { signal };
   let active = false;
   let generation = 0;
