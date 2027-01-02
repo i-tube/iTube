@@ -2233,6 +2233,7 @@ export function Player({
             () => {
               pairedProgress = true;
             },
+            ios && !!item.short,
           );
           tracks.direct(available, (i) => {
             companionKey = available[i].key;
