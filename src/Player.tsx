@@ -992,7 +992,9 @@ export function Player({
           !activeStream.live &&
           !item.live &&
           (code === "media" || code === "play") &&
-          element.error?.code === 4;
+          // A fatal decoder error can leave WebKit permanently seeking.
+          // Let the existing bounded fallback exclude that manifest too.
+          (element.error?.code === 4 || (ios && element.error?.code === 3));
         const directFailure =
           (ios &&
             !!activeStream &&

@@ -203,9 +203,13 @@ export function pairAudio(
   const audio = new Audio();
   if (!signal.aborted) {
     companions.set(video, audio);
-    signal.addEventListener("abort", () => {
-      if (companions.get(video) === audio) companions.delete(video);
-    }, { once: true });
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (companions.get(video) === audio) companions.delete(video);
+      },
+      { once: true },
+    );
   }
   const opts = { signal };
   let active = false;
@@ -215,6 +219,7 @@ export function pairAudio(
     repairs = 0,
     stable = 0;
   let lastCorrection = -Infinity;
+  let aligned = false;
   function syncPitch() {
     if ("preservesPitch" in video && "preservesPitch" in audio)
       audio.preservesPitch = video.preservesPitch;
@@ -229,26 +234,35 @@ export function pairAudio(
   function pause() {
     generation++;
     active = false;
+    aligned = false;
     stagnant = stable = 0;
     audio.pause();
   }
   function sync(force = false) {
     if (signal.aborted || audio.readyState < 1) return;
-    const drift = video.currentTime - audio.currentTime;
+    let drift = video.currentTime - audio.currentTime;
+    // Once the companion has actually played in sync, advancing its
+    // clock to catch up with the picture would discard unheard words.
+    if (!force && aligned && drift > 0.35 && !document.hidden) return;
+    // Small clock differences are common with separate media elements.
+    // Seeking backwards replays speech and can empty WebKit's audio buffer.
+    // Align immediately on explicit starts and seeks, otherwise let two
+    // advancing clocks converge without resetting the audio decoder.
     if (
-      Math.abs(drift) > 0.16 &&
+      Math.abs(drift) > (force ? 0.16 : 0.35) &&
       (force || performance.now() - lastCorrection >= 1200)
     ) {
       if (!force) issue("audio_drift", audio);
       audio.currentTime = video.currentTime;
       lastCorrection = performance.now();
+      drift = 0;
     }
     const rate = video.playbackRate;
-    audio.playbackRate =
-      rate *
-      (Math.abs(drift) > 0.055 && Math.abs(drift) <= 0.16
-        ? 1 + Math.sign(drift) * 0.04
-        : 1);
+    const correction = Math.abs(drift) > 0.055 ? Math.sign(drift) * 0.04 : 0;
+    const target = rate * (1 + correction);
+    // Reassigning an unchanged rate can still disturb native playback.
+    if (Math.abs(audio.playbackRate - target) > 0.0001)
+      audio.playbackRate = target;
   }
   function play() {
     if (
@@ -307,6 +321,35 @@ export function pairAudio(
           0.5,
           (video.currentTime - lastTime) / video.playbackRate,
         );
+        const lag = video.currentTime - audio.currentTime;
+        if (
+          aligned &&
+          !document.hidden &&
+          !audio.seeking &&
+          lag > 0.35 &&
+          audio.readyState >= 1 &&
+          audio.currentTime >= previousAudio
+        ) {
+          const heard = audio.currentTime;
+          issue(
+            audio.paused
+              ? "audio_paused"
+              : advanced
+                ? "audio_drift"
+                : "audio_stall",
+            audio,
+          );
+          pause();
+          // Bound repeated stalls until both tracks have played stably.
+          // A seeked event normally restarts the pair. The timeupdate
+          // fallback below also covers WebKit's missing playing event.
+          lastTime = heard;
+          video.currentTime = heard;
+          if (++repairs > 2) return fail(audio);
+          if (!video.seeking && video.readyState >= 3) play();
+          return;
+        }
+        if (advanced && !audio.seeking && Math.abs(lag) < 0.16) aligned = true;
         if (!document.hidden && (audio.paused || !advanced)) {
           stable = 0;
           stagnant += elapsed;

@@ -1047,11 +1047,15 @@ test.describe("mobile player gestures", () => {
     await page.touchscreen.tap(start[0], start[1]);
     await page.touchscreen.tap(start[0], start[1]);
     await expect.poll(width).toBeGreaterThan(w + 25);
+    // Width crosses the threshold mid-animation. Start the pinch and
+    // subsequent drag from the settled dock, as we do after minimizing.
+    await expect(mini).toHaveCSS("transform", "none");
     let [x, y] = await center();
     await send("touchStart", [x - 85, y], [x + 85, y]);
     await send("touchMove", [x - 38, y], [x + 38, y]);
     await send("touchEnd");
     await expect.poll(width).toBeLessThan(w + 25);
+    await expect(mini).toHaveCSS("transform", "none");
     [x, y] = await center();
     await send("touchStart", [x, y]);
     await send("touchMove", [x, 180]);
