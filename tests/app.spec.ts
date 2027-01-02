@@ -8618,6 +8618,102 @@ test.describe("release 128", () => {
     await page.getByText("Privacy and storage", { exact: true }).click();
     await expect(button(page, "Export backup")).toBeVisible();
   }
+  for (const mode of ["export", "add", "stale", "invalid", "replace"]) {
+    test("release 178 · list transfer " + mode, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 740 });
+      await fixture(page, "Off", false, "", false);
+      const clips = ["Weekend", "Ocean", "Morning"].map((name, i) => ({
+        id: String(i + 1) + "0000000-0000-4000-8000-000000000001",
+        name,
+        items: [
+          { ...v, short: true, avatar: "omit", title: name + " clip" },
+          { ...v, id: "12345678901", short: true, title: "Finale" },
+        ],
+      }));
+      await page.evaluate(
+        ({ p, clips }) => {
+          localStorage.setItem(p + "clipLists", JSON.stringify(clips));
+          localStorage.setItem(p + "saved", JSON.stringify([]));
+          localStorage.setItem(
+            "itube:profile:guest:clipLists",
+            JSON.stringify([{ ...clips[0], name: "Guest only" }]),
+          );
+        },
+        { p, clips: mode === "export" ? clips : clips.slice(0, 1) },
+      );
+      await privacy(page);
+      if (mode === "export") {
+        await page.getByText("Choose file contents").click();
+        await button(page, "Lists only").click();
+        await page
+          .locator(".backupRows")
+          .getByLabel("Weekend", { exact: true })
+          .uncheck();
+        const dl = page.waitForEvent("download");
+        await button(page, "Export backup").click();
+        let raw = "";
+        for await (const chunk of await (await dl).createReadStream())
+          raw += chunk;
+        expect(raw).not.toMatch(/Guest only|Weekend|omit|saved"/);
+        const data = JSON.parse(raw).data;
+        expect(data.clipLists.map((l: any) => l.name)).toEqual([
+          "Ocean",
+          "Morning",
+        ]);
+        expect(data.clipLists[0].items.map((v: any) => v.title)).toEqual([
+          "Ocean clip",
+          "Finale",
+        ]);
+        return;
+      }
+      if (mode === "invalid") clips[1].items[0].short = false;
+      await page
+        .getByLabel("Restore backup")
+        .setInputFiles({
+          name: "lists.json",
+          mimeType: "application/json",
+          buffer: Buffer.from(
+            JSON.stringify({ format: "iTube-1", data: { clipLists: clips } }),
+          ),
+        });
+      if (mode === "invalid") {
+        await expect(page.getByRole("alert")).toContainText("No changes");
+        return;
+      }
+      const form = page.locator(".restoreGroups");
+      await form.locator("summary").click();
+      await expect(form.getByText(/Already present/)).toHaveCount(1);
+      await expect(form.locator("li").first()).toHaveText("Weekend clip");
+      expect(
+        await form.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      if (mode === "stale") {
+        await page.evaluate((p) => localStorage.removeItem(p + "clipLists"), p);
+        await button(page, "Replace and reload").click();
+        await expect(page.getByRole("alert")).toContainText("Lists changed");
+        return;
+      }
+      if (mode === "add") {
+        await form.getByLabel("Morning", { exact: true }).uncheck();
+        await expect(button(page, "Replace and reload")).toBeDisabled();
+      }
+      await Promise.all([
+        page.waitForEvent("load"),
+        button(
+          page,
+          mode === "add" ? "Add missing lists and reload" : "Replace and reload",
+        ).click(),
+      ]);
+      const rows = await page.evaluate(
+        (p) => JSON.parse(localStorage.getItem(p + "clipLists")!),
+        p,
+      );
+      expect(rows.map((l: any) => l.name)).toEqual(
+        mode === "add" ? ["Weekend", "Ocean"] : ["Weekend", "Ocean", "Morning"],
+      );
+      if (mode === "add") expect(rows[0].items[0].avatar).toBe("omit");
+    });
+  }
   for (const mode of [
     "export",
     "share",

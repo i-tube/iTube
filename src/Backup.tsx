@@ -235,7 +235,36 @@ const mixes = z
     }),
   )
   .refine(unique);
+const clips = z
+  .array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string().trim().min(1).max(70),
+      items: z
+        .array(
+          video
+            .pick({
+              id: true,
+              title: true,
+              by: true,
+              channel: true,
+              stats: true,
+              duration: true,
+              progress: true,
+            })
+            .extend({ short: z.literal(true) }),
+        )
+        .min(1)
+        .refine(unique),
+    }),
+  )
+  .refine(
+    (rows) =>
+      unique(rows) &&
+      new Set(rows.map((r) => canonical(r.name))).size === rows.length,
+  );
 const local = settings.extend({
+  clipLists: clips.optional(),
   savedQueues: queues.optional(),
   savedMixes: mixes.optional(),
   compactMix: flag.optional(),
@@ -243,6 +272,7 @@ const local = settings.extend({
 const schema = z.strictObject({ format: z.literal("iTube-1"), data: local });
 type Data = z.infer<typeof local>;
 const groups = {
+  clipLists: "Shorts lists",
   savedQueues: "Saved queues",
   savedMixes: "Saved Mixes",
   other: "Other profile data",
@@ -250,7 +280,9 @@ const groups = {
 type Group = keyof typeof groups;
 const all = Object.keys(groups) as Group[];
 function group(k: string): Group {
-  return k === "savedQueues" || k === "savedMixes" ? k : "other";
+  return k === "clipLists" || k === "savedQueues" || k === "savedMixes"
+    ? k
+    : "other";
 }
 function choices(
   enabled: Group[],
@@ -272,26 +304,116 @@ function choices(
     </label>
   ));
 }
+const listKeys = ["clipLists", "savedQueues", "savedMixes"] as const;
+function localLists() {
+  return Object.fromEntries(
+    listKeys.map((k) => [k, localStorage.getItem(profileKey(k))]),
+  );
+}
+function describeLists(data: Data) {
+  return listKeys.flatMap((k) =>
+    (data[k] ?? []).map((r) => ({
+      key: k + ":" + r.id,
+      group: k,
+      id: r.id,
+      label: "name" in r ? r.name : r.title,
+      items: "items" in r ? r.items.map((v) => v.title || v.id) : [],
+    })),
+  );
+}
+function preview(raw: ReturnType<typeof localLists>) {
+  const result: Data = {};
+  for (const k of listKeys)
+    try {
+      Object.assign(
+        result,
+        local.parse({ [k]: JSON.parse(raw[k] ?? "[]") }),
+      );
+    } catch {
+      /* An invalid group can still be replaced with a validated backup. */
+    }
+  return describeLists(result);
+}
+type Rows = ReturnType<typeof describeLists>;
+function listChoices(
+  rows: Rows,
+  excluded: string[],
+  change: (ids: string[]) => void,
+  existing?: Rows,
+) {
+  return (
+    <div className="backupRows">
+      {rows.map((row) => {
+        const conflict = existing?.some(
+          (x) =>
+            x.group === row.group &&
+            (x.id === row.id ||
+              (x.group !== "savedMixes" &&
+                canonical(x.label) === canonical(row.label))),
+        );
+        return (
+          <div key={row.key}>
+            <label>
+              <input
+                type="checkbox"
+                checked={!excluded.includes(row.key)}
+                onChange={(e) =>
+                  change(
+                    e.target.checked
+                      ? excluded.filter((k) => k !== row.key)
+                      : [...excluded, row.key],
+                  )
+                }
+              />
+              <span>{row.label}</span>
+            </label>
+            <small>
+              {tr(groups[row.group])}
+              {row.items.length ? " · " + row.items.length : ""}
+            </small>
+            {conflict && (
+              <small>{tr("Already present · skipped when adding")}</small>
+            )}
+            {row.items.length > 0 && (
+              <ol>
+                {row.items.map((title, i) => (
+                  <li key={i}>{title}</li>
+                ))}
+              </ol>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+function subset(data: Data, excluded: string[]) {
+  const result = { ...data };
+  for (const k of listKeys) {
+    const rows = data[k];
+    if (!rows?.length) continue;
+    const kept = rows.filter((r) => !excluded.includes(k + ":" + r.id));
+    if (!kept.length) delete result[k];
+    else Object.assign(result, { [k]: kept });
+  }
+  return result;
+}
 function mergeLists(data: Data) {
   const result: Data = {};
-  if (data.savedQueues) {
-    const existing = queues.parse(
-      JSON.parse(localStorage.getItem(profileKey("savedQueues")) ?? "[]"),
-    );
-    const ids = new Set(existing.map((r) => r.id)),
-      names = new Set(existing.map((r) => canonical(r.name)));
-    const add = data.savedQueues.filter(
-      (r) => !ids.has(r.id) && !names.has(canonical(r.name)),
-    );
-    if (add.length) result.savedQueues = [...existing, ...add];
-  }
-  if (data.savedMixes) {
-    const existing = mixes.parse(
-      JSON.parse(localStorage.getItem(profileKey("savedMixes")) ?? "[]"),
-    );
+  for (const k of listKeys) {
+    const rows = data[k];
+    if (!rows?.length) continue;
+    const raw = JSON.parse(localStorage.getItem(profileKey(k)) ?? "[]");
+    const existing = local.shape[k].parse(raw) ?? [];
     const ids = new Set(existing.map((r) => r.id));
-    const add = data.savedMixes.filter((r) => !ids.has(r.id));
-    if (add.length) result.savedMixes = [...existing, ...add];
+    const names = new Set(
+      existing.map((r) => ("name" in r ? canonical(r.name) : null)),
+    );
+    const add = rows.filter(
+      (r) =>
+        !ids.has(r.id) && (!("name" in r) || !names.has(canonical(r.name))),
+    );
+    if (add.length) Object.assign(result, { [k]: [...raw, ...add] });
   }
   return result;
 }
@@ -299,7 +421,11 @@ const max = 5 * 1024 * 1024;
 function raw(k: string) {
   return k.startsWith("quality:");
 }
-function snapshot(enabled: Group[] = all, remote = false) {
+function snapshot(
+  enabled: Group[] = all,
+  remote = false,
+  excluded: string[] = [],
+) {
   const data: Record<string, unknown> = {};
   for (const k of Object.keys(remote ? settings.shape : local.shape)) {
     if (!enabled.includes(group(k))) continue;
@@ -307,8 +433,10 @@ function snapshot(enabled: Group[] = all, remote = false) {
     if (v !== null) data[k] = raw(k) ? v : JSON.parse(v);
   }
   if (!Object.keys(data).length) throw Error();
+  const selected = subset(local.parse(data), excluded);
+  if (!Object.keys(selected).length) throw Error();
   const blob = new Blob(
-    [JSON.stringify(schema.parse({ format: "iTube-1", data }))],
+    [JSON.stringify({ format: "iTube-1", data: selected })],
     { type: "application/json" },
   );
   if (blob.size > max) throw Error();
@@ -341,13 +469,41 @@ export default function Backup() {
   const [pending, set] = useState<Data>();
   const [out, exportGroups] = useState<Group[]>(all);
   const [included, include] = useState<Group[]>([]);
+  const [omit, omitExport] = useState<string[]>([]);
+  const [skip, omitImport] = useState<string[]>([]);
+  const [source, readSource] = useState<ReturnType<typeof localLists>>();
+  const [baseline, capture] = useState<ReturnType<typeof localLists>>({});
   const selected: Data = Object.fromEntries(
     Object.entries(pending || {}).filter(([k]) => included.includes(group(k))),
   );
+  const incoming = describeLists(selected);
+  const partial = incoming.some((r) => skip.includes(r.key));
+  function exportFile() {
+    if (owner !== profilePrefix()) throw Error();
+    if (
+      source &&
+      listKeys.some(
+        (k) =>
+          out.includes(k) && localStorage.getItem(profileKey(k)) !== source[k],
+      )
+    )
+      throw Error();
+    return snapshot(out, false, omit);
+  }
   function restore(merge: boolean) {
     try {
       if (owner !== profilePrefix()) throw Error();
-      const data = merge ? mergeLists(selected) : selected;
+      if (
+        !merge &&
+        (partial ||
+          listKeys.some(
+            (k) =>
+              selected[k] &&
+              localStorage.getItem(profileKey(k)) !== baseline[k],
+          ))
+      )
+        return fail(tr("Lists changed. Open the backup again."));
+      const data = merge ? mergeLists(subset(selected, skip)) : selected;
       if (!Object.keys(data).length) return fail(tr("No new lists to add"));
       apply(data);
     } catch {
@@ -357,7 +513,7 @@ export default function Backup() {
   async function share() {
     try {
       if (owner !== profilePrefix()) throw Error();
-      const file = new File([snapshot(out)], "itube.json", {
+      const file = new File([exportFile()], "itube.json", {
         type: "application/json",
       });
       if (!navigator.canShare?.({ files: [file] })) throw Error();
@@ -381,6 +537,8 @@ export default function Backup() {
       const { data } = schema.parse(JSON.parse(await file.text()));
       if (!Object.keys(data).length) throw Error();
       if (seq === request.current) {
+        capture(localLists());
+        omitImport([]);
         include(all);
         set(data);
       }
@@ -392,9 +550,28 @@ export default function Backup() {
   return (
     <>
       <h3 data-setting="backup">{tr("Local backup")}</h3>
-      <details className="queueStarts">
+      <details
+        className="queueStarts"
+        onToggle={(e) => {
+          if (e.currentTarget.open)
+            try {
+              readSource(localLists());
+            } catch {
+              fail(tr("Could not save on this device."));
+            }
+        }}
+      >
         <summary>{tr("Choose file contents")}</summary>
         {choices(out, exportGroups)}
+        <button onClick={() => exportGroups([...listKeys])}>
+          {tr("Lists only")}
+        </button>
+        {source &&
+          listChoices(
+            preview(source).filter((r) => out.includes(r.group)),
+            omit,
+            omitExport,
+          )}
         <p>
           {tr(
             "Applies to local files only. Saved lists include video titles and IDs.",
@@ -403,7 +580,7 @@ export default function Backup() {
       </details>
       <Vault
         sync={syncProfile(settings, video)}
-        snapshot={() => snapshot(out)}
+        snapshot={exportFile}
         remoteSnapshot={() => snapshot(all, true)}
         receive={select}
       />
@@ -418,7 +595,7 @@ export default function Backup() {
           onClick={() => {
             try {
               if (owner !== profilePrefix()) throw Error();
-              download(snapshot(out));
+              download(exportFile());
               fail("");
             } catch {
               fail(
@@ -459,29 +636,28 @@ export default function Backup() {
                   Object.keys(pending).some((k) => group(k) === g),
                 ),
               )}
-              {(selected.savedQueues || selected.savedMixes) && (
+              {(selected.savedQueues ||
+                selected.savedMixes ||
+                selected.clipLists) && (
                 <>
                   <details>
                     <summary>
-                      {tr("Preview saved lists")} ·{" "}
-                      {(selected.savedQueues?.length || 0) +
-                        (selected.savedMixes?.length || 0)}
+                      {tr("Preview saved lists")} · {incoming.length}
                     </summary>
-                    {selected.savedQueues?.map((r) => (
-                      <p key={r.id}>
-                        {r.name} · {r.items.length} {tr("videos")}
-                      </p>
-                    ))}
-                    {selected.savedMixes?.map((r) => (
-                      <p key={r.id}>{r.title}</p>
-                    ))}
+                    {listChoices(incoming, skip, omitImport, preview(baseline))}
                   </details>
                   <p>
                     {tr(
-                      "Add only new queues and Mixes. Existing IDs and queue names win. Other data stays unchanged.",
+                      "Add only missing lists. Existing IDs and names win. Other data stays unchanged.",
                     )}
                   </p>
-                  <button onClick={() => restore(true)}>
+                  {partial && (
+                    <p>{tr("Partial selection can only add lists.")}</p>
+                  )}
+                  <button
+                    disabled={!incoming.some((r) => !skip.includes(r.key))}
+                    onClick={() => restore(true)}
+                  >
                     {tr("Add missing lists and reload")}
                   </button>
                 </>
@@ -500,7 +676,7 @@ export default function Backup() {
               </p>
             )}
             <button
-              disabled={!Object.keys(selected).length}
+              disabled={partial || !Object.keys(selected).length}
               onClick={() => restore(false)}
             >
               {tr("Replace and reload")}

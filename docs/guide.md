@@ -1,5 +1,12 @@
 # Using iTube
 
+## Transfer individual lists (1.78)
+
+1. Open **Settings → Privacy and storage → Local backup → Choose file contents**. Choose **Lists only** to include saved queues, Mixes and Shorts lists without other profile data. Uncheck any lists you want to keep private.
+2. Export or share the file as described [below](#move-saved-lists-between-devices-169). Use iTube 1.78 or later on the receiving device for Shorts lists.
+3. Open the backup in the destination profile and expand **Preview saved lists**. Check the titles in playback order. Matching IDs count as duplicates. Queues and Shorts lists also match by name.
+4. Choose **Add missing lists and reload** to keep existing lists and skip duplicates. With individual rows unchecked, this is the only restore option. To replace a whole group, select all its rows first. Replacing with an empty group clears it. If the destination changed during preview, reopen the file before replacing.
+
 ## Make a Shorts list (1.77)
 
 Open **You → Shorts library** and tap **Select** in history or favorites. Pick clips in playback order. **Select all** uses the current display order. Tap **Play selection** for a single session, or expand **Shorts lists**, enter a unique name and tap **Create list**.
@@ -7,7 +14,7 @@ Open **You → Shorts library** and tap **Select** in history or favorites. Pick
 - Pick more clips and choose an existing list. **Append missing** keeps the original order and adds each new clip once. Changing the gallery search or filter clears the current selection.
 - Find a list by name, video title or channel. Select it to move clips, remove them or change the list name. Keep at least one clip or delete the list. **Undo list change** reverses the latest edit while the library stays open.
 - **Play list** starts at the beginning. Tap a row to start there, or shuffle for one session. Swiping stops at the last clip.
-- Lists store video references in this profile on this device. Clearing Shorts history or removing favorites leaves lists intact. Lists are outside backups and sync. Clearing app data or losing browser storage removes them. Playback needs a connection.
+- Lists store video references in this profile on this device. Clearing Shorts history or removing favorites leaves lists intact. Version 1.78 adds local file backups. Lists stay outside remote sync. Clearing app data or losing browser storage removes them. Playback needs a connection.
 
 ## Control the mini-player without dragging (1.76)
 
