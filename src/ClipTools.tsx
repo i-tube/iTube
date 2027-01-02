@@ -1,3 +1,4 @@
+import { ClipLists } from "./ClipLists";
 import { Play, Shuffle, Star, Check } from "lucide-react";
 import { shuffled } from "./Collections";
 import { tr } from "./locale";
@@ -39,6 +40,8 @@ export function ClipLibrary({ close }: { close: () => void }) {
   if (sort === "Channel")
     matches.sort((a, b) => (a.by || "").localeCompare(b.by || ""));
   const picked = matches.filter((v) => selection?.includes(v.id));
+  const byId = new Map(picked.map((v) => [v.id, v]));
+  const ordered = (selection ?? []).flatMap((id) => byId.get(id) ?? []);
   const ids = new Set(picked.map((v) => v.id));
   const additions = picked.filter((v) => !stars.has(v.id));
   function update(key: ClipKey, next: Video[], restoring = false) {
@@ -144,6 +147,9 @@ export function ClipLibrary({ close }: { close: () => void }) {
               </output>
               {!!ids.size && (
                 <>
+                  <button onClick={() => start(ordered)}>
+                    {tr("Play selection")}
+                  </button>
                   {!!additions.length && (
                     <button
                       onClick={() =>
@@ -198,6 +204,7 @@ export function ClipLibrary({ close }: { close: () => void }) {
           )}
         </div>
       )}
+      <ClipLists picked={ordered} start={start} done={() => select(null)} />
       {error && <p role="alert">{error}</p>}
       {undo && (
         <div className="personalChips" role="status">

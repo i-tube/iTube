@@ -1,5 +1,14 @@
 # Using iTube
 
+## Make a Shorts list (1.77)
+
+Open **You → Shorts library** and tap **Select** in history or favorites. Pick clips in playback order. **Select all** uses the current display order. Tap **Play selection** for a single session, or expand **Shorts lists**, enter a unique name and tap **Create list**.
+
+- Pick more clips and choose an existing list. **Append missing** keeps the original order and adds each new clip once. Changing the gallery search or filter clears the current selection.
+- Find a list by name, video title or channel. Select it to move clips, remove them or change the list name. Keep at least one clip or delete the list. **Undo list change** reverses the latest edit while the library stays open.
+- **Play list** starts at the beginning. Tap a row to start there, or shuffle for one session. Swiping stops at the last clip.
+- Lists store video references in this profile on this device. Clearing Shorts history or removing favorites leaves lists intact. Lists are outside backups and sync. Clearing app data or losing browser storage removes them. Playback needs a connection.
+
 ## Control the mini-player without dragging (1.76)
 
 Minimize a video and tap **… → Position and size**. Pick a corner or choose Small, Medium or Large. Sizes adapt to available space. On narrow screens the largest size may span both corners. **Reset layout** restores the small bottom-right player. These choices affect the current in-app player only.

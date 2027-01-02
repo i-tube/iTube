@@ -12988,6 +12988,96 @@ test.describe("release 147 · Shorts library", () => {
     await expect(lib.locator(".miniRow")).toHaveCount(3);
     return lib;
   }
+  for (const mode of ["play", "manage", "quota", "conflict", "selection"]) {
+    test("release 177 · Shorts lists " + mode, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 680 });
+      const lib = await openLibrary(page);
+      const button = (name: string) =>
+        lib.getByRole("button", { name, exact: true });
+      const lists = lib.locator(".clipLists");
+      const grid = lib.locator(".clipGrid");
+      await button("Select").tap();
+      await grid.getByText("Earth").tap();
+      await grid.getByText("Ocean sun").tap();
+      if (mode === "selection") {
+        await button("Play selection").tap();
+        await expect(page.locator(".reel .stage")).toHaveAttribute(
+          "data-clip",
+          "12345678901",
+        );
+        return;
+      }
+      await lists.locator("summary").tap();
+      await lists.getByLabel("List name").fill("Weekend");
+      if (mode === "quota")
+        await page.evaluate(() => {
+          const original = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (k, v) {
+            if (k.endsWith(":clipLists")) throw new Error("quota");
+            original.call(this, k, v);
+          };
+        });
+      await button("Create list · 2").tap();
+      if (mode === "quota") {
+        await expect(lists.getByRole("status")).toContainText("Could not save");
+        await expect(grid.locator("[aria-pressed=true]")).toHaveCount(2);
+        return;
+      }
+      const rows = lists.locator(".clipListRows>div");
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first()).toContainText("Earth");
+      expect(
+        await lib.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      if (mode === "conflict") {
+        await page.evaluate(
+          (p) => localStorage.removeItem(p + "clipLists"),
+          prefix,
+        );
+        await button("Delete list").tap();
+        await expect(lists.getByRole("status")).toContainText("Library changed");
+        return;
+      }
+      if (mode === "play") {
+        await button("Play from here · Ocean sun").tap();
+        await expect(page.locator(".reel .stage")).toHaveAttribute(
+          "data-clip",
+          "abcdefghijk",
+        );
+        await page.mouse.move(160, 450);
+        await page.mouse.down();
+        await page.mouse.move(160, 180, { steps: 8 });
+        await page.mouse.up();
+        await expect(page.getByText("End of selected Shorts")).toBeVisible();
+        return;
+      }
+      await button("Select").tap();
+      await button("Select all").tap();
+      await button("Append missing · 1").tap();
+      await expect(rows).toHaveCount(3);
+      await button("Move up · Ocean moon").tap();
+      await expect(rows.nth(1)).toContainText("Ocean moon");
+      await button("Remove · Earth").tap();
+      await expect(rows).toHaveCount(2);
+      await button("Undo list change").tap();
+      await expect(rows).toHaveCount(3);
+      await lists.getByLabel("List name").fill("Trip");
+      await button("Rename list").tap();
+      await lists.getByRole("searchbox").fill("Amber");
+      await lists.getByRole("combobox").selectOption({ label: "Trip · 3" });
+      await button("Delete list").tap();
+      await expect(rows).toHaveCount(0);
+      await button("Undo list change").tap();
+      await expect(rows).toHaveCount(3);
+      await button("Clear local Shorts history").tap();
+      await expect(rows).toHaveCount(3);
+      expect(
+        await page.evaluate(() =>
+          localStorage.getItem("itube:profile:guest:clipLists"),
+        ),
+      ).toBeNull();
+    });
+  }
   test("gallery searches, orders and changes only visible clips with undo", async ({
     page,
   }) => {
