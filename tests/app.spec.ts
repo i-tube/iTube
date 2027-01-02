@@ -16711,3 +16711,58 @@ test.describe("release 173 · saved queue editor", () => {
     });
   }
 });
+test.describe("release 175 · interruption history", () => {
+  for (const mode of ["progress", "seek", "frozen", "limit"]) {
+    test(mode, async ({ page }) => {
+      await page.clock.install();
+      await page.setViewportSize({ width: 320, height: 720 });
+      const { tick } = await fixture(page, "Off");
+      await tick(42);
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", { value: undefined });
+        const el = document.querySelector("video")!;
+        el.dispatchEvent(new Event("waiting"));
+        el.dispatchEvent(new Event("playing"));
+      });
+      const media = page.locator("video");
+      await page.getByLabel("Playback settings").dispatchEvent("click");
+      await page.getByText("Playback timeline").click();
+      const d = page.locator(".healthLog");
+      const journal = d.locator(".incidentLog");
+      await journal.locator("summary").click();
+      await expect(journal).toContainText("Progress unconfirmed");
+      if (mode === "frozen") await d.getByText("Freeze readings").click();
+      await page.clock.fastForward(500);
+      if (mode === "seek") await media.dispatchEvent("seeking");
+      else await tick(43);
+      if (mode === "limit") {
+        for (let i = 0; i < 8; i++) await journal.getByText("Mark now").click();
+        await expect(journal.locator("option")).toHaveCount(6);
+        await journal.getByText("Clear interruptions").click();
+        await expect(journal).toContainText("No interruptions recorded.");
+        await expect(d.locator("li").first()).toBeVisible();
+        return;
+      }
+      await journal.getByText("Copy interruption").click();
+      const report = await d.locator("textarea").inputValue();
+      expect(report).not.toMatch(
+        /https|googlevideo|Ocean|token|profile|currentTime|abcdefghijk/,
+      );
+      const { incident } = JSON.parse(report);
+      expect(incident.trigger).toBe("Waiting");
+      expect(incident.outcome).toBe(
+        mode === "frozen"
+          ? undefined
+          : mode === "seek"
+            ? "Seek"
+            : "Clock advanced",
+      );
+      if (mode !== "frozen")
+        expect(incident.elapsed).toBeGreaterThanOrEqual(500);
+      expect(incident.follow.some((e: any) => e.name === "Playing")).toBe(true);
+      expect(
+        await journal.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    });
+  }
+});

@@ -1,5 +1,15 @@
 # Using iTube
 
+## Inspect an interruption (1.75)
+
+Open **Playback settings → Playback timeline → Interruptions**. The player remembers six recent incidents in memory. Choose one by elapsed time, or tap **Mark now** to capture the current state after a glitch. A manual snapshot records what is observable at that moment.
+
+- Each entry shows buffer depth, [media readiness](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/readyState), foreground or background state and the preceding events. A waiting event alone cannot establish the cause of a stall.
+- Related signals share an entry. The player counts recovery attempts and shows up to six subsequent events. A new issue after 30 seconds can supersede an unresolved one.
+- **Clock advanced** measures time until observed progress. A playing event alone does not count. A pause, seek or move to the background ends observation separately. Progress cannot confirm audible sound or visible frames.
+- **Freeze readings** holds a snapshot for inspection. **Copy interruption** copies the selected record, including up to five preceding samples. If clipboard access fails, select the report manually. The existing playback report keeps its original format.
+- **Clear interruptions** clears these entries while leaving the rolling timeline intact. Nothing from this journal is uploaded or saved across player sessions.
+
 ## Find and queue a passage (1.74)
 
 Open **You → Transcripts → Search and playback options**. Searches use only transcripts you indexed in this profile. Choose a channel by display name or one video. Selecting either resets the other. **Whole words** excludes partial words. **Most matches** puts videos with the most matching caption lines first.

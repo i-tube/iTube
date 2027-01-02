@@ -72,10 +72,75 @@ type EventName =
   | "Foreground";
 type Frames = { frames: number; dropped: number };
 type Sample = { at: number; buffer: number; ready: number; quality?: Frames };
+const issueNames: EventName[] = [
+  "Waiting",
+  "Stalled",
+  "Recovery",
+  "Gap crossed",
+  "Offline",
+  "Media error",
+  "Clock stopped",
+  "Play stalled",
+  "Pause failed",
+  "Play blocked",
+  "Play failed",
+  "Audio drift",
+  "Audio interrupted",
+];
+type Reading = Sample & { name: EventName };
+type Incident = {
+  number: number;
+  ms: number;
+  trigger: EventName | "Manual snapshot";
+  buffer: number;
+  ready: number;
+  hidden: boolean;
+  paused: boolean;
+  seeking: boolean;
+  offline: boolean;
+  prior: Reading[];
+  samples: Sample[];
+  follow: Reading[];
+  repairs: number;
+  outcome?: "Clock advanced" | "Pause" | "Seek" | "Background" | "Superseded";
+  elapsed?: number;
+};
 export function playbackHealth() {
   const origin = performance.now();
   const samples: Sample[] = [];
-  const events: (Sample & { name: EventName })[] = [];
+  const events: Reading[] = [];
+  const incidents: Incident[] = [];
+  let serial = 0;
+  const now = () => Math.round(performance.now() - origin);
+  let pending: Incident | undefined;
+  function finish(outcome: Incident["outcome"]) {
+    if (!pending) return;
+    pending.outcome = outcome;
+    pending.elapsed = now() - pending.ms;
+    pending = undefined;
+  }
+  function mark(media: HTMLMediaElement, trigger: Incident["trigger"]) {
+    const { buffer, ready } = capture(media);
+    const item: Incident = {
+      number: ++serial,
+      ms: now(),
+      trigger,
+      buffer,
+      ready,
+      hidden: document.hidden,
+      paused: media.paused,
+      seeking: media.seeking,
+      offline: !navigator.onLine,
+      prior: events.slice(-5),
+      samples: samples.slice(-5),
+      follow: [],
+      repairs: trigger === "Recovery" ? 1 : 0,
+    };
+    incidents.push(item);
+    if (incidents.length > 6) incidents.shift();
+    if (trigger !== "Manual snapshot") pending = item;
+    else if (pending && !incidents.includes(pending)) pending = undefined;
+  }
   function capture(media: HTMLMediaElement, ahead = bufferWindow(media).ahead) {
     return {
       at: Math.floor((performance.now() - origin) / 1000),
@@ -86,6 +151,17 @@ export function playbackHealth() {
   return {
     samples,
     events,
+    incidents,
+    bookmark(media: HTMLMediaElement) {
+      mark(media, "Manual snapshot");
+    },
+    progress() {
+      finish("Clock advanced");
+    },
+    clear() {
+      incidents.length = 0;
+      pending = undefined;
+    },
     sample(media: HTMLMediaElement, ahead: number, delta?: Frames) {
       const point: Sample = capture(media, ahead);
       const prior =
@@ -102,6 +178,21 @@ export function playbackHealth() {
       const point = capture(media);
       const prev = events.at(-1);
       if (prev?.name === name && prev.at === point.at) return;
+      if (pending && issueNames.includes(name) && now() - pending.ms > 30000)
+        finish("Superseded");
+      if (pending) {
+        pending.follow = [...pending.follow, { ...point, name }].slice(-6);
+        if (name === "Recovery") pending.repairs++;
+        if (name === "Pause" || name === "Seek" || name === "Background")
+          finish(name);
+        else if (
+          name === "Playback confirmed" ||
+          name === "Recovery confirmed" ||
+          name === "Progress resumed"
+        )
+          finish("Clock advanced");
+      }
+      if (!pending && issueNames.includes(name)) mark(media, name);
       events.push({ ...point, name });
       if (events.length > 24) events.shift();
     },
@@ -110,44 +201,39 @@ export function playbackHealth() {
 export function PlaybackHealth({
   log,
   version,
+  media,
 }: {
   log: ReturnType<typeof playbackHealth>;
   version: string;
+  media: () => HTMLMediaElement | null;
 }) {
   const [message, set] = useState("");
   const [fallback, show] = useState("");
-  const [held, hold] = useState<Pick<typeof log, "events" | "samples">>();
+  const [held, hold] =
+    useState<Pick<typeof log, "events" | "samples" | "incidents">>();
+  const [choice, choose] = useState<number>(0);
+  const [revision, refresh] = useState(0);
   const [issues, filter] = useState(false);
   const data = held ?? log;
+  const recent = data.incidents.slice().reverse();
+  const selected = recent.find((i) => i.number === choice) ?? recent[0];
   const events = data.events.filter(
-    (e) =>
-      !issues ||
-      [
-        "Waiting",
-        "Stalled",
-        "Recovery",
-        "Gap crossed",
-        "Offline",
-        "Media error",
-        "Clock stopped",
-        "Play stalled",
-        "Pause failed",
-        "Play blocked",
-        "Play failed",
-        "Audio drift",
-        "Audio interrupted",
-      ].includes(e.name),
+    (e) => !issues || issueNames.includes(e.name),
   );
   const measured = data.samples.filter((s) => s.quality);
   const frames = measured.reduce((n, s) => n + s.quality!.frames, 0);
   const dropped = measured.reduce((n, s) => n + s.quality!.dropped, 0);
   const low = data.samples.filter((s) => s.buffer < 1).length;
-  async function copy() {
-    const report = JSON.stringify({
-      version,
-      events: data.events,
-      samples: data.samples,
-    });
+  async function copy(incident?: Incident) {
+    const report = JSON.stringify(
+      incident
+        ? { version, incident }
+        : {
+            version,
+            events: data.events,
+            samples: data.samples,
+          },
+    );
     try {
       await navigator.clipboard.writeText(report);
       set("Report copied");
@@ -164,10 +250,15 @@ export function PlaybackHealth({
         <button
           aria-pressed={!!held}
           onClick={() => {
+            choose(0);
             hold(
               held
                 ? undefined
-                : { samples: log.samples.slice(), events: log.events.slice() },
+                : {
+                    samples: log.samples.slice(),
+                    events: log.events.slice(),
+                    incidents: log.incidents.map((i) => ({ ...i })),
+                  },
             );
             show("");
             set("");
@@ -179,6 +270,96 @@ export function PlaybackHealth({
           {tr("Issues only")}
         </button>
       </div>
+      <details className="incidentLog">
+        <summary>
+          {tr("Interruptions")} · {recent.length}
+        </summary>
+        <div className="healthTools">
+          <button
+            disabled={!!held}
+            onClick={() => {
+              const el = media();
+              if (el) {
+                log.bookmark(el);
+                choose(0);
+                refresh(revision + 1);
+                set("");
+                show("");
+              }
+            }}
+          >
+            {tr("Mark now")}
+          </button>
+          <button
+            disabled={!!held || !recent.length}
+            onClick={() => {
+              log.clear();
+              refresh(revision + 1);
+              choose(0);
+              set("");
+              show("");
+            }}
+          >
+            {tr("Clear interruptions")}
+          </button>
+        </div>
+        {selected ? (
+          <>
+            <select
+              aria-label={tr("Recorded interruption")}
+              value={selected.number}
+              onChange={(e) => {
+                choose(Number(e.target.value));
+                show("");
+                set("");
+              }}
+            >
+              {recent.map((item) => (
+                <option key={item.number} value={item.number}>
+                  +{(item.ms / 1000).toFixed(2)}s · {tr(item.trigger)}
+                </option>
+              ))}
+            </select>
+            <small>
+              {[
+                tr(selected.hidden ? "Background" : "Foreground"),
+                tr(selected.paused ? "Paused" : "Play requested"),
+                selected.seeking && tr("Seeking"),
+                selected.offline && tr("Offline"),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
+            <small>
+              {tr("Buffer at onset")} · {selected.buffer}s · {tr("Ready state")}{" "}
+              {selected.ready}/4
+            </small>
+            {selected.trigger !== "Manual snapshot" && (
+              <small>
+                {tr(selected.outcome ?? "Progress unconfirmed")}
+                {selected.elapsed !== undefined &&
+                  " · " + selected.elapsed + " ms"}{" "}
+                · {tr("Recovery attempts")} {selected.repairs}
+              </small>
+            )}
+            <small>
+              {tr("Before")} ·{" "}
+              {selected.prior.map((e) => tr(e.name)).join(" → ") || "—"}
+            </small>
+            {!!selected.follow.length && (
+              <small>
+                {tr("After")} ·{" "}
+                {selected.follow.map((e) => tr(e.name)).join(" → ")}
+              </small>
+            )}
+            <button onClick={() => copy(selected)}>
+              {tr("Copy interruption")}
+            </button>
+          </>
+        ) : (
+          <small>{tr("No interruptions recorded.")}</small>
+        )}
+      </details>
       <small>
         {tr("Samples below 1 s of buffer")} · {low} / {data.samples.length}
       </small>
@@ -227,7 +408,7 @@ export function PlaybackHealth({
       <small>
         {tr("Only in this player. No links, titles or account details.")}
       </small>
-      <button onClick={copy}>{tr("Copy playback report")}</button>
+      <button onClick={() => copy()}>{tr("Copy playback report")}</button>
       <small role="status">{tr(message)}</small>
       {fallback && (
         <textarea
