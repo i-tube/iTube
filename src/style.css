@@ -4997,3 +4997,9 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .miniChoices[data-columns="1"] {grid-template-columns:1fr;}
 .miniControls .miniChoices button {border-radius:14px;background:var(--soft);min-height:44px;font-size:14px;overflow-wrap:anywhere;padding:8px 4px;justify-content:center;text-align:center;}
 .miniChoices button:disabled {opacity:.45;}
+
+.backupRows {max-height:36dvh;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;}
+.backupRows > div {border-top:1px solid var(--hair);padding:8px 0;}
+.backupRows label {display:flex;align-items:center;gap:12px;min-height:44px;}
+.backupRows small {display:block;color:var(--dim);font-size:14px;}
+.backupRows ol {margin:6px 0;padding-left:28px;font-size:14px;}

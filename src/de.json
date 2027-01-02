@@ -1,4 +1,9 @@
 {
+  "Add only missing lists. Existing IDs and names win. Other data stays unchanged.": "Nur fehlende Listen hinzufügen. Vorhandene IDs und Namen haben Vorrang. Andere Daten bleiben unverändert.",
+  "Partial selection can only add lists.": "Bei einer Teilauswahl können Listen nur hinzugefügt werden.",
+  "Lists changed. Open the backup again.": "Listen geändert. Öffne die Sicherung erneut.",
+  "Already present · skipped when adding": "Schon vorhanden · wird beim Hinzufügen übersprungen",
+  "Lists only": "Nur Listen",
   "Delete list": "Liste löschen",
   "Shuffle list": "Liste mischen",
   "Play list": "Liste abspielen",
