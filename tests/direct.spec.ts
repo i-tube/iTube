@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 for (const mode of [
   "ios cascade",
+  "ios seek decode",
   "ios combined",
   "ios audio alternate",
   "ios exhausted",
@@ -18,6 +19,8 @@ for (const mode of [
   "signed",
   "guest",
   "release 183 paired clocks",
+  "release 183 smooth drift",
+  "release 183 missing words",
   "bounded preparation",
   "oversized preparation",
   "channel quality",
@@ -195,13 +198,16 @@ for (const mode of [
           streamingData: {
             hlsManifestUrl:
               mode.startsWith("ios") &&
-              !["ios cascade", "ios slow hls"].includes(mode)
+              !["ios cascade", "ios seek decode", "ios slow hls"].includes(mode)
                 ? undefined
                 : cdn + "main.m3u8",
 
-            formats: ["ios cascade", "ios combined", "ios slow hls"].includes(
-              mode,
-            )
+            formats: [
+              "ios cascade",
+              "ios seek decode",
+              "ios combined",
+              "ios slow hls",
+            ].includes(mode)
               ? [
                   {
                     ...picture,
@@ -285,6 +291,28 @@ for (const mode of [
       if (mode === "ios combined") {
         await expect(video).toHaveAttribute("data-src", cdn + "mux1");
         expect(await page.evaluate(() => !!(window as any).track)).toBe(false);
+        return;
+      }
+      if (mode === "ios seek decode") {
+        await expect(video).toHaveAttribute("data-src", cdn + "main.m3u8");
+        await video.evaluate((v) => {
+          v.currentTime = 41;
+          v.dispatchEvent(new Event("timeupdate"));
+          Object.defineProperty(v, "seeking", {
+            configurable: true,
+            value: true,
+          });
+          Object.defineProperty(v, "error", {
+            configurable: true,
+            value: { code: 3 },
+          });
+          v.dispatchEvent(new Event("error"));
+          Reflect.deleteProperty(v, "seeking");
+          Reflect.deleteProperty(v, "error");
+        });
+        await expect(video).toHaveAttribute("data-src", cdn + "mux2");
+        await expect(video).toHaveJSProperty("currentTime", 41);
+        expect(lookups).toBe(2);
         return;
       }
       if (mode === "ios cascade" || mode === "ios slow hls") {
@@ -519,6 +547,90 @@ for (const mode of [
       expect(await page.evaluate(() => !!(window as any).track)).toBe(false);
       return;
     }
+    if (mode === "release 183 missing words") {
+      const result = await video.evaluate((v) => {
+        const a = Reflect.get(window, "track") as HTMLAudioElement;
+        for (let i = 1; i <= 8; i++) {
+          a.currentTime = v.currentTime = i / 4;
+          v.dispatchEvent(new Event("timeupdate"));
+        }
+        for (let i = 0; i < 2; i++) {
+          v.currentTime += 0.25;
+          v.dispatchEvent(new Event("timeupdate"));
+        }
+        const held = [v.currentTime, a.currentTime];
+        v.dispatchEvent(new Event("seeked"));
+        a.currentTime = v.currentTime = 2.25;
+        v.dispatchEvent(new Event("timeupdate"));
+        v.currentTime = 3;
+        a.currentTime = 2.5;
+        v.dispatchEvent(new Event("timeupdate"));
+        const recovered = [v.currentTime, a.currentTime];
+        v.currentTime = 27;
+        v.dispatchEvent(new Event("seeking"));
+        v.dispatchEvent(new Event("seeked"));
+        return { held, recovered, seek: a.currentTime };
+      });
+      expect(result).toEqual({ held: [2, 2], recovered: [2.5, 2.5], seek: 27 });
+      return;
+    }
+    if (mode === "release 183 smooth drift") {
+      const result = await video.evaluate((v) => {
+        const a = Reflect.get(window, "track") as HTMLAudioElement;
+        let rate = 1,
+          writes = 0,
+          jumps = 0;
+        Object.defineProperty(a, "playbackRate", {
+          get: () => rate,
+          set: (n: number) => {
+            rate = n;
+            writes++;
+          },
+        });
+        // Advance the underlying clocks independently. Only the player's
+        // corrections should go through the companion currentTime setter.
+        let audioTime = 0;
+        Object.defineProperty(a, "currentTime", {
+          get: () => audioTime,
+          set: (n: number) => {
+            audioTime = n;
+            jumps++;
+          },
+        });
+        function run(offset: number) {
+          audioTime = v.currentTime + offset;
+          const previous = jumps;
+          const before = writes;
+          for (let i = 0; i < 32; i++) {
+            v.currentTime += 0.25;
+            audioTime += rate * 0.25;
+            v.dispatchEvent(new Event("timeupdate"));
+          }
+          return {
+            jumps: jumps - previous,
+            writes: writes - before,
+            difference: Math.abs(audioTime - v.currentTime),
+            rate,
+          };
+        }
+        const ahead = run(0.23);
+        const behind = run(-0.23);
+        const severe = run(1);
+        v.currentTime = 50;
+        v.dispatchEvent(new Event("seeking"));
+        v.dispatchEvent(new Event("seeked"));
+        return { ahead, behind, severe, audioTime };
+      });
+      for (const sample of [result.ahead, result.behind]) {
+        expect(sample.jumps).toBe(0);
+        expect(sample.writes).toBeLessThanOrEqual(3);
+        expect(sample.difference).toBeLessThan(0.06);
+        expect(sample.rate).toBe(1);
+      }
+      expect(result.severe.jumps).toBe(1);
+      expect(result.audioTime).toBe(50);
+      return;
+    }
     if (mode === "release 183 paired clocks") {
       await page.getByLabel("Playback settings").dispatchEvent("click");
       await page.getByText("Playback timeline").click();
@@ -531,9 +643,11 @@ for (const mode of [
           v.dispatchEvent(new Event("timeupdate"));
         }, 250);
       });
-      await page.getByText("Check playback", {exact:true}).click();
+      await page.getByText("Check playback", { exact: true }).click();
       await page.clock.runFor(10500);
-      await expect(page.locator(".frameResult")).toContainText("Peak clock difference 80 ms");
+      await expect(page.locator(".frameResult")).toContainText(
+        "Peak clock difference 80 ms",
+      );
       return;
     }
     expect(

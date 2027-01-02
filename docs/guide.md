@@ -1,5 +1,11 @@
 # Using iTube
 
+## Audio gaps on separate tracks (1.83.1)
+
+When a video uses separate audio and video streams, iTube now corrects small timing differences with gradual speed adjustments. If the picture runs more than 350 ms ahead after both tracks have played together in the foreground, the player can briefly repeat the picture to preserve speech. Repeated stalls have a limited number of repairs. Deliberate seeks still move both tracks.
+
+On iPhone, a fatal decoder error during an on-demand HLS seek can now trigger the existing direct format fallback. Available alternatives depend on the video. If words still disappear, run the picture and sound check below while it happens.
+
 ## Check for a frozen picture (1.83)
 
 While a video is playing, open **Playback settings → Playback timeline → Picture and sound check**. Tap **Check playback** and keep the panel open for ten seconds. Repeat after changing quality to compare the latest two completed checks in this player.
