@@ -1,5 +1,13 @@
 # Using iTube
 
+## Control the mini-player without dragging (1.76)
+
+Minimize a video and tap **… → Position and size**. Pick a corner or choose Small, Medium or Large. Sizes adapt to available space. On narrow screens the largest size may span both corners. **Reset layout** restores the small bottom-right player. These choices affect the current in-app player only.
+
+**Tuck left** and **Tuck right** leave a tab at the screen edge. Tap the tab or activate **Show player** with a keyboard to return to the mini-player. A quick drag now uses the release position, and resizing clears interrupted touches.
+
+For videos with chapters, use **Previous chapter**, **Restart chapter** or **Next chapter** in the control sheet. Estimated time left in the chapter follows playback speed. **Undo seek** returns to the position before the last jump or scrub while the sheet stays open. Live playback skips these controls.
+
 ## Inspect an interruption (1.75)
 
 Open **Playback settings → Playback timeline → Interruptions**. The player remembers six recent incidents in memory. Choose one by elapsed time, or tap **Mark now** to capture the current state after a glitch. A manual snapshot records what is observable at that moment.

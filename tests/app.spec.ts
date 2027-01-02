@@ -12740,6 +12740,86 @@ test.describe("release 146 · mini controls", () => {
     await expect(sheet).toBeVisible();
     return sheet;
   }
+  test("release 176 · placement, sizing and accessible restore", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    await fixture(page, "Off", true);
+    const original = await page.locator("video").elementHandle();
+    await page.getByLabel("Minimize").tap();
+    const dock = page.locator(".mini .dock");
+    const place = async (name: string) => {
+      const sheet = await panel(page);
+      await sheet.getByText("Position and size").tap();
+      expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+        true,
+      );
+      await sheet.getByRole("button", { name, exact: true }).tap();
+      await expect(sheet).toHaveCount(0);
+    };
+    await place("Top left");
+    const box = async () => (await dock.boundingBox())!;
+    expect((await box()).x).toBeLessThan(20);
+    expect((await box()).y).toBeLessThan(50);
+    const width = (await box()).width;
+    await place("Medium");
+    expect((await box()).width).toBeGreaterThan(width + 10);
+    await place("Tuck right");
+    await page
+      .getByLabel("Show player", { exact: true })
+      .evaluate((el: HTMLElement) => el.click());
+    await expect(dock).toHaveCSS("transform", "none");
+    await expect(page.getByLabel("Close player")).toBeVisible();
+    await place("Reset layout");
+    expect((await box()).y).toBeGreaterThan(400);
+    expect((await box()).width).toBeCloseTo(width);
+    expect(
+      await original!.evaluate(
+        (v) => v === document.querySelector(".mini video"),
+      ),
+    ).toBe(true);
+  });
+  test("release 176 · chapter actions and undo", async ({ page }) => {
+    const { tick } = await fixture(page, "Off", true);
+    await tick(50);
+    await page.getByLabel("Minimize").tap();
+    const sheet = await panel(page);
+    await expect(sheet).toContainText("0:25 left in chapter");
+    await sheet.getByText("Next chapter", { exact: true }).tap();
+    await expect(page.locator("video")).toHaveJSProperty("currentTime", 75);
+    await sheet.getByText("Undo seek · 0:50").tap();
+    await expect(page.locator("video")).toHaveJSProperty("currentTime", 50);
+    await sheet.getByText("Restart chapter").tap();
+    await expect(page.locator("video")).toHaveJSProperty("currentTime", 0);
+  });
+  test("release 176 · interrupted drag and missing final move", async ({
+    page,
+  }) => {
+    await fixture(page, "Off");
+    await page.getByLabel("Minimize").tap();
+    const dock = page.locator(".mini .dock");
+    await expect(dock).toHaveCSS("transform", "none");
+    await dock.evaluate((el) => {
+      const target = el.querySelector(".expand")!;
+      Object.defineProperty(el, "setPointerCapture", { value: () => {} });
+      function send(type: string, pointerId: number, clientY: number) {
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId,
+            button: 0,
+            clientX: 280,
+            clientY,
+          }),
+        );
+      }
+      send("pointerdown", 1, 720);
+      window.dispatchEvent(new Event("resize"));
+      send("pointerdown", 2, 720);
+      send("pointerup", 2, 150);
+    });
+    await expect.poll(async () => (await dock.boundingBox())!.y).toBeLessThan(50);
+  });
   test("minimizing paints progress immediately, seeks by step and chapter, and retains the player", async ({
     page,
   }) => {
