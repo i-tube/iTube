@@ -291,7 +291,7 @@ export function Player({
       listen(!listening);
     });
   }
-  const { dock, edge, fast, collapse, zoomAction, applyZoom } = useGestures(
+  const { dock, edge, fast, collapse, zoomAction, applyZoom, layout } = useGestures(
     media,
     mini,
     minimize,
@@ -3340,7 +3340,9 @@ export function Player({
             <button
               className="expand"
               onClick={(e) => {
-                if (e.detail === 0) expand();
+                if (e.detail !== 0) return;
+                if (edge) layout.current?.("Restore");
+                else expand();
               }}
               aria-label={edge ? tr("Show player") : tr("Expand player")}
             >
@@ -3652,6 +3654,10 @@ export function Player({
         <Sheet title={sheet} close={() => show("")}>
           {sheet === "Mini-player controls" ? (
             <MiniControls
+              layout={(action) => {
+                layout.current?.(action);
+                show("");
+              }}
               media={media}
               live={!!(source?.live || item.live)}
               title={v.title}

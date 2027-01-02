@@ -4990,3 +4990,10 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .incidentLog .healthTools {flex-wrap:wrap;}
 .incidentLog .healthTools button {background:var(--soft);flex:1 1 92px;}
 .incidentLog button:disabled {opacity:.5;}
+
+.miniLayout summary {padding:14px 0;font-weight:600;cursor:pointer;}
+.miniChoices {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-block:8px;}
+.miniChoices[data-columns="2"] {grid-template-columns:repeat(2,minmax(0,1fr));}
+.miniChoices[data-columns="1"] {grid-template-columns:1fr;}
+.miniControls .miniChoices button {border-radius:14px;background:var(--soft);min-height:44px;font-size:14px;overflow-wrap:anywhere;padding:8px 4px;justify-content:center;text-align:center;}
+.miniChoices button:disabled {opacity:.45;}

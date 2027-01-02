@@ -1,3 +1,4 @@
+import type { MiniLayout } from "./gestures";
 import {
   useEffect,
   useLayoutEffect,
@@ -53,6 +54,7 @@ export function MiniProgress({ media, live }: { media: Media; live: boolean }) {
 }
 
 type Props = {
+  layout: (action: MiniLayout) => void;
   media: Media;
   live: boolean;
   title: string;
@@ -71,6 +73,7 @@ type Props = {
   step: number;
 };
 export function MiniControls({
+  layout,
   media,
   live,
   title,
@@ -103,9 +106,16 @@ export function MiniControls({
   const { time, length, rate } = sample;
   const seekable = !live && Number.isFinite(length) && length > 0 && !error;
   const current = chapters.filter((c) => c.time <= time).at(-1);
-  function seek(t: number) {
+  const following = chapters.find((c) => c.time > time && c.time < length);
+  const previousChapter = chapters
+    .filter((c) => c.time < (current?.time ?? 0))
+    .at(-1);
+  const [undo, remember] = useState<number>();
+  const scrubbing = useRef(false);
+  function seek(t: number, save = true) {
     const el = media.current;
     if (!el || !seekable || !Number.isFinite(t)) return;
+    if (save && !scrubbing.current) remember(el.currentTime);
     el.currentTime = Math.max(0, Math.min(t, length - 0.1));
     update({ ...sample, time: el.currentTime });
   }
@@ -127,6 +137,19 @@ export function MiniControls({
             value={time}
             aria-label={tr("Mini-player position")}
             aria-valuetext={clock(time)}
+            onPointerDown={() => {
+              remember(time);
+              scrubbing.current = true;
+            }}
+            onPointerUp={() => {
+              scrubbing.current = false;
+            }}
+            onPointerCancel={() => {
+              scrubbing.current = false;
+            }}
+            onBlur={() => {
+              scrubbing.current = false;
+            }}
             onChange={(e) => seek(e.currentTarget.valueAsNumber)}
           />
           <div className="miniTimes">
@@ -201,6 +224,70 @@ export function MiniControls({
           </select>
         </label>
       )}
+      {seekable && current && (
+        <small>
+          {current.title} ·{" "}
+          {clock(
+            Math.max(0, Math.ceil(((following?.time ?? length) - time) / rate)),
+          )}{" "}
+          {tr("left in chapter")}
+        </small>
+      )}
+      {seekable && chapters.length > 0 && (
+        <div className="miniChoices">
+          <button
+            disabled={!previousChapter}
+            onClick={() => previousChapter && seek(previousChapter.time)}
+          >
+            {tr("Previous chapter")}
+          </button>
+          <button
+            disabled={!current}
+            onClick={() => current && seek(current.time)}
+          >
+            {tr("Restart chapter")}
+          </button>
+          <button
+            disabled={!following}
+            onClick={() => following && seek(following.time)}
+          >
+            {tr("Next chapter")}
+          </button>
+        </div>
+      )}
+      {seekable && undo !== undefined && (
+        <button
+          onClick={() => {
+            seek(undo, false);
+            remember(undefined);
+          }}
+        >
+          {tr("Undo seek")} · {clock(undo)}
+        </button>
+      )}
+      <details className="miniLayout">
+        <summary>{tr("Position and size")}</summary>
+        {(
+          [
+            ["Top left", "Top right", "Bottom left", "Bottom right"],
+            ["Small", "Medium", "Large"],
+            ["Tuck left", "Tuck right"],
+            ["Reset layout"],
+          ] as const
+        ).map((group) => (
+          <div
+            key={group[0]}
+            className="miniChoices"
+            data-columns={group.length === 4 ? 2 : group.length}
+          >
+            {group.map((action) => (
+              <button key={action} onClick={() => layout(action)}>
+                {tr(action)}
+              </button>
+            ))}
+          </div>
+        ))}
+      </details>
       {next && nextTitle && (
         <small className="miniNext">
           {tr("Up next")} · {nextTitle}

@@ -6,6 +6,18 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 type Media = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
 type Point = { x: number; y: number };
+export type MiniLayout =
+  | "Top left"
+  | "Top right"
+  | "Bottom left"
+  | "Bottom right"
+  | "Small"
+  | "Medium"
+  | "Large"
+  | "Tuck left"
+  | "Tuck right"
+  | "Reset layout"
+  | "Restore";
 type Position = Point & { width: number; edge: number };
 const clamp = (n: number, min: number, max: number) =>
   Math.max(min, Math.min(n, max));
@@ -41,6 +53,7 @@ export function useGestures(
     undefined,
   );
   const dock = useRef<HTMLDivElement>(null);
+  const layout = useRef<((action: MiniLayout) => void) | undefined>(undefined);
   const corner = useRef({ right: true, bottom: true });
   const placed = useRef<Position | null>(null);
   const transition = useRef<DOMRect | null>(null);
@@ -213,6 +226,16 @@ export function useGestures(
     }
     function reset() {
       if (!mini) return;
+      // Rotation and page suspension can swallow the last pointer event.
+      if (start) {
+        release();
+        if (expanding) finishExpansion(true);
+        points.clear();
+        start = pinchCenter = undefined;
+        pinch = 0;
+      }
+      clearTimeout(tap);
+      tap = 0;
       snap?.cancel();
       place(placed.current || { width: bounds().min, x: 0, y: 0, edge: 0 });
     }
@@ -242,6 +265,40 @@ export function useGestures(
     function restore() {
       settle(0);
     }
+    if (mini)
+      layout.current = (action) => {
+        if (!placed.current || points.size) return;
+        snap?.cancel();
+        clearTimeout(tap);
+        tap = 0;
+        const { min, max } = bounds();
+        const pos = placed.current;
+        if (action === "Reset layout") {
+          corner.current = { right: true, bottom: true };
+          resize(min);
+        } else if (action === "Restore") restore();
+        else if (action === "Tuck left" || action === "Tuck right")
+          settle(action === "Tuck left" ? -1 : 1);
+        else if (
+          action === "Small" ||
+          action === "Medium" ||
+          action === "Large"
+        )
+          resize(
+            action === "Small"
+              ? min
+              : action === "Large"
+                ? max
+                : (min + max) / 2,
+          );
+        else {
+          corner.current = {
+            right: action.endsWith("right"),
+            bottom: action.startsWith("Bottom"),
+          };
+          resize(pos.width);
+        }
+      };
     function toggleSize() {
       const { min, max } = bounds();
       const before = root.getBoundingClientRect();
@@ -482,7 +539,7 @@ export function useGestures(
       }
       if (!dragging) {
         expanding = mini && grip && dy < 0 && -dy > Math.abs(dx);
-        root.setPointerCapture(e.pointerId);
+        if (e.type !== "pointerup") root.setPointerCapture(e.pointerId);
         clearTimeout(tap);
         tap = 0;
       }
@@ -575,6 +632,18 @@ export function useGestures(
       callbacks.current.expand();
     }
     function end(e: PointerEvent) {
+      // A quick drag can end before the last pointermove is delivered.
+      const lastPoint = points.get(e.pointerId);
+      if (
+        mini &&
+        !ignore &&
+        !expanding &&
+        points.size === 1 &&
+        lastPoint &&
+        e.type === "pointerup" &&
+        (lastPoint.x !== e.clientX || lastPoint.y !== e.clientY)
+      )
+        move(e);
       if (!points.delete(e.pointerId)) return;
       if (
         heldPause &&
@@ -849,6 +918,7 @@ export function useGestures(
     window.visualViewport?.addEventListener("resize", reset, opts);
     window.addEventListener("pageshow", reset, opts);
     return () => {
+      layout.current = undefined;
       size.disconnect();
       controller.current = undefined;
       zoom?.reset();
@@ -874,5 +944,5 @@ export function useGestures(
   function applyZoom() {
     if (zoomAction) controller.current?.[zoomAction]();
   }
-  return { dock, edge, fast, collapse, zoomAction, applyZoom };
+  return { dock, edge, fast, collapse, zoomAction, applyZoom, layout };
 }
