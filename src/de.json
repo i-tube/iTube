@@ -1620,5 +1620,13 @@
   "Enter 1–1440 minutes": "1–1440 Minuten eingeben",
   "Estimates assume continuous playback at one speed. Skips, repeats and chapter speeds can change the finish time.": "Die Schätzung setzt ein konstantes Tempo voraus. Sprünge, Wiederholungen und Kapiteltempo können die Endzeit ändern.",
   "Playback speed unavailable": "Tempo nicht verfügbar",
-  "Preserve pitch": "Tonhöhe beibehalten"
+  "Preserve pitch": "Tonhöhe beibehalten",
+  "Cancel editing": "Bearbeitung abbrechen",
+  "Organize clips": "Clips organisieren",
+  "Find clips": "Clips suchen",
+  "Move to start": "An den Anfang",
+  "Keep one clip in this list.": "Mindestens einen Clip in dieser Liste behalten.",
+  "Destination list": "Zielliste",
+  "Already in destination": "Bereits in der Zielliste",
+  "Copy missing": "Fehlende kopieren"
 }

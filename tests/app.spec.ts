@@ -13084,6 +13084,104 @@ test.describe("release 147 · Shorts library", () => {
     await expect(lib.locator(".miniRow")).toHaveCount(3);
     return lib;
   }
+  for (const mode of [
+    "play",
+    "start",
+    "end",
+    "remove",
+    "move",
+    "copy",
+    "quota",
+    "conflict",
+  ]) {
+    test("release 179 · organize clips " + mode, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 680 });
+      const lib = await openLibrary(page);
+      const b = (name: string) => lib.getByRole("button", { name, exact: true });
+      const lists = lib.locator(".clipLists");
+      await b("Select").tap();
+      await lib.locator(".clipGrid").getByText("Ocean sun").tap();
+      await lists.locator("summary").tap();
+      await lists.getByLabel("List name").fill("Target");
+      await b("Create list · 1").tap();
+      await b("Select").tap();
+      await b("Select all").tap();
+      await lists.getByLabel("List name").fill("Source");
+      await b("Create list · 3").tap();
+      const rows = lists.locator(".clipListRows>div");
+      const original = await rows.allTextContents();
+      await b("Organize clips").tap();
+      await b("Select matches · 3").tap();
+      await expect(b("Remove selected")).toBeDisabled();
+      await lists.getByLabel("Find clips").fill("oCeAn");
+      await expect(b("Clear selection · 0")).toBeDisabled();
+      await rows.last().locator("button").tap();
+      await rows.first().locator("button").tap();
+      const oceans = await rows.allTextContents();
+      const expected = original.filter((x) => x.includes("Ocean"));
+      expect(oceans.map((x) => x.replace("✓", ""))).toEqual(expected);
+      if (mode === "play") {
+        await lists.locator(".clipEditor").getByText("Play selection").tap();
+        await expect(page.locator(".reel .stage")).toHaveAttribute(
+          "data-clip",
+          expected[0].includes("sun")
+            ? "abcdefghijk"
+            : "00000000000",
+        );
+        return;
+      }
+      if (mode === "start" || mode === "end" || mode === "remove") {
+        await b(mode === "remove" ? "Remove selected" : "Move to " + mode).tap();
+        const rest = original.filter((x) => !x.includes("Ocean"));
+        expect(await rows.allTextContents()).toEqual(
+          mode === "remove"
+            ? rest
+            : mode === "start"
+              ? [...expected, ...rest]
+              : [...rest, ...expected],
+        );
+      } else {
+        await lists
+          .getByLabel("Destination list")
+          .selectOption({ label: "Target" });
+        await expect(lists.getByText("Already in destination · 1")).toBeVisible();
+        expect(
+          await lib.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        if (mode === "quota")
+          await page.evaluate(() => {
+            const write = Storage.prototype.setItem;
+            Storage.prototype.setItem = function (k, v) {
+              if (k.endsWith(":clipLists")) throw new Error("quota");
+              write.call(this, k, v);
+            };
+          });
+        if (mode === "conflict")
+          await page.evaluate(
+            (p) => localStorage.removeItem(p + "clipLists"),
+            prefix,
+          );
+        await b(mode === "copy" ? "Copy missing · 1" : "Move selected · 2").tap();
+        if (mode === "quota" || mode === "conflict") {
+          await expect(lists.getByRole("status")).toContainText(
+            mode === "quota" ? "Could not save" : "Library changed",
+          );
+          await expect(b("Clear selection · 2")).toBeEnabled();
+          return;
+        }
+        await expect(rows).toHaveCount(mode === "copy" ? 3 : 1);
+        await lists
+          .getByLabel("Shorts list", { exact: true })
+          .selectOption({ label: "Target · 2" });
+        await expect(rows.last()).toContainText("Ocean moon");
+      }
+      await b("Undo list change").tap();
+      expect(await rows.allTextContents()).toEqual(original);
+      await expect(
+        lists.locator("option").filter({ hasText: "Target · 1" }),
+      ).toHaveCount(1);
+    });
+  }
   for (const mode of ["play", "manage", "quota", "conflict", "selection"]) {
     test("release 177 · Shorts lists " + mode, async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 680 });

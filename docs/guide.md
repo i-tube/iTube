@@ -1,5 +1,16 @@
 # Using iTube
 
+## Organize a saved Shorts list (1.79)
+
+Open **You → Shorts library → Shorts lists**, choose a list and tap **Organize clips**.
+
+- Search by title or channel. Tap clips individually or use **Select matches**. Changing the search clears the selection so hidden clips cannot be edited by accident.
+- **Play selection** plays just the chosen clips in list order. **Move to start** and **Move to end** preserve that order while repositioning the group in the full list.
+- Choose a **Destination list** to see how many clips it already contains. **Copy missing** appends only new clips. **Move selected** also removes all selected clips from the source, including ones already present at the destination.
+- **Remove selected** affects only the open list. Leave at least one clip when removing or moving. Use **Undo list change** to reverse the last edit across both lists while the library stays open.
+
+Edits stay in the current profile on this installation. They don't change YouTube playlists. Back up lists before clearing app data.
+
 ## Transfer individual lists (1.78)
 
 1. Open **Settings → Privacy and storage → Local backup → Choose file contents**. Choose **Lists only** to include saved queues, Mixes and Shorts lists without other profile data. Uncheck any lists you want to keep private.

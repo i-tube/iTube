@@ -37,6 +37,7 @@ export function ClipLists({
   done: () => void;
 }) {
   const [lists, set] = useState(load);
+  const [editing, batch] = useState(false);
   const [selected, choose] = useState("");
   const [name, edit] = useState("");
   const [query, search] = useState("");
@@ -62,6 +63,7 @@ export function ClipLists({
       return false;
     }
     remember(restore ? undefined : { lists, selected });
+    batch(false);
     set(next);
     choose(id);
     edit("");
@@ -117,6 +119,7 @@ export function ClipLists({
             value={query}
             onChange={(e) => {
               search(e.target.value);
+              batch(false);
               choose("");
               tell("");
             }}
@@ -125,6 +128,7 @@ export function ClipLists({
             aria-label={tr("Shorts list")}
             value={selected}
             onChange={(e) => {
+              batch(false);
               choose(e.target.value);
               edit("");
               tell("");
@@ -197,57 +201,233 @@ export function ClipLists({
               </button>
             )}
           </div>
-          <div className="clipListRows">
-            {active.items.map((v, i) => (
-              <div key={v.id}>
-                <button
-                  onClick={() => start(active.items, v)}
-                  aria-label={tr("Play from here") + " · " + v.title}
-                >
-                  <Thumbnail id={v.id} short />
-                  <span>
-                    {v.title || v.id}
-                    <small>{v.by}</small>
-                  </span>
-                </button>
-                <button
-                  aria-label={tr("Move up") + " · " + v.title}
-                  onClick={() => move(i, i - 1)}
-                  disabled={!i}
-                >
-                  <ArrowUp size={18} />
-                </button>
-                <button
-                  aria-label={tr("Move down") + " · " + v.title}
-                  onClick={() => move(i, i + 1)}
-                  disabled={i === active.items.length - 1}
-                >
-                  <ArrowDown size={18} />
-                </button>
-                <button
-                  aria-label={tr("Remove") + " · " + v.title}
-                  onClick={() =>
-                    update(active.items.filter((x) => x.id !== v.id))
-                  }
-                  disabled={active.items.length === 1}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            ))}
-          </div>
           <button
-            onClick={() =>
-              commit(
-                lists.filter((l) => l !== active),
-                "",
-              )
-            }
+            aria-expanded={editing}
+            onClick={() => {
+              batch(!editing);
+              tell("");
+            }}
           >
-            {tr("Delete list")}
+            {tr(editing ? "Cancel editing" : "Organize clips")}
           </button>
+          {editing ? (
+            <ClipEditor
+              active={active}
+              lists={lists}
+              start={start}
+              save={commit}
+            />
+          ) : (
+            <>
+              {" "}
+              <div className="clipListRows">
+                {active.items.map((v, i) => (
+                  <div key={v.id}>
+                    <button
+                      onClick={() => start(active.items, v)}
+                      aria-label={tr("Play from here") + " · " + v.title}
+                    >
+                      <Thumbnail id={v.id} short />
+                      <span>
+                        {v.title || v.id}
+                        <small>{v.by}</small>
+                      </span>
+                    </button>
+                    <button
+                      aria-label={tr("Move up") + " · " + v.title}
+                      onClick={() => move(i, i - 1)}
+                      disabled={!i}
+                    >
+                      <ArrowUp size={18} />
+                    </button>
+                    <button
+                      aria-label={tr("Move down") + " · " + v.title}
+                      onClick={() => move(i, i + 1)}
+                      disabled={i === active.items.length - 1}
+                    >
+                      <ArrowDown size={18} />
+                    </button>
+                    <button
+                      aria-label={tr("Remove") + " · " + v.title}
+                      onClick={() =>
+                        update(active.items.filter((x) => x.id !== v.id))
+                      }
+                      disabled={active.items.length === 1}
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button
+                onClick={() =>
+                  commit(
+                    lists.filter((l) => l !== active),
+                    "",
+                  )
+                }
+              >
+                {tr("Delete list")}
+              </button>
+            </>
+          )}
         </>
       )}
     </details>
+  );
+}
+
+function ClipEditor({
+  active,
+  lists,
+  start,
+  save,
+}: {
+  active: List;
+  lists: List[];
+  start: (items: Video[]) => void;
+  save: (lists: List[], id: string) => boolean;
+}) {
+  const [query, search] = useState("");
+  const [ids, select] = useState<string[]>([]);
+  const [target, choose] = useState("");
+  const visible = active.items.filter((v) =>
+    fold(v.title + " " + (v.by || "")).includes(fold(query)),
+  );
+  const checked = new Set(ids);
+  const selected = active.items.filter((v) => checked.has(v.id));
+  const remaining = active.items.filter((v) => !checked.has(v.id));
+  const destination = lists.find((l) => l.id === target && l !== active);
+  const known = new Set(destination?.items.map((v) => v.id));
+  const missing = selected.filter((v) => !known.has(v.id));
+  function apply(items: Video[], transfer = false) {
+    if (!items.length || !selected.length || (transfer && !destination)) return;
+    save(
+      lists.map((l) =>
+        l === active
+          ? { ...l, items }
+          : transfer && l === destination
+            ? { ...l, items: [...l.items, ...missing] }
+            : l,
+      ),
+      active.id,
+    );
+  }
+  return (
+    <div className="clipEditor">
+      <input
+        type="search"
+        aria-label={tr("Find clips")}
+        placeholder={tr("Title or channel")}
+        value={query}
+        onChange={(e) => {
+          search(e.target.value);
+          select([]);
+        }}
+      />
+      <div className="personalChips">
+        <button
+          disabled={!visible.length}
+          onClick={() => select(visible.map((v) => v.id))}
+        >
+          {tr("Select matches")} · {visible.length}
+        </button>
+        <button disabled={!ids.length} onClick={() => select([])}>
+          {tr("Clear selection")} · {ids.length}
+        </button>
+      </div>
+      {!visible.length && <small>{tr("No matches")}</small>}
+      <div className="clipListRows" key={query}>
+        {visible.map((v) => (
+          <div key={v.id}>
+            <button
+              aria-pressed={checked.has(v.id)}
+              onClick={() =>
+                select(
+                  checked.has(v.id)
+                    ? ids.filter((id) => id !== v.id)
+                    : [...ids, v.id],
+                )
+              }
+            >
+              <Thumbnail id={v.id} short />
+              <span>
+                {v.title || v.id}
+                <small>{v.by}</small>
+              </span>
+              <b aria-hidden="true">{checked.has(v.id) ? "✓" : "○"}</b>
+            </button>
+          </div>
+        ))}
+      </div>
+      {selected.length > 0 && (
+        <>
+          <div className="personalChips">
+            <button onClick={() => start(selected)}>
+              {tr("Play selection")}
+            </button>
+            <button
+              disabled={!remaining.length}
+              onClick={() => apply([...selected, ...remaining])}
+            >
+              {tr("Move to start")}
+            </button>
+            <button
+              disabled={!remaining.length}
+              onClick={() => apply([...remaining, ...selected])}
+            >
+              {tr("Move to end")}
+            </button>
+            <button
+              disabled={!remaining.length}
+              onClick={() => apply(remaining)}
+            >
+              {tr("Remove selected")}
+            </button>
+          </div>
+          {!remaining.length && (
+            <small>{tr("Keep one clip in this list.")}</small>
+          )}
+          {lists.length > 1 && (
+            <select
+              aria-label={tr("Destination list")}
+              value={target}
+              onChange={(e) => choose(e.target.value)}
+            >
+              <option value="">{tr("Destination list")}</option>
+              {lists
+                .filter((l) => l !== active)
+                .map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+            </select>
+          )}
+          {destination && (
+            <>
+              <small>
+                {tr("Already in destination")} ·{" "}
+                {selected.length - missing.length}
+              </small>
+              <div className="personalChips">
+                <button
+                  disabled={!missing.length}
+                  onClick={() => apply(active.items, true)}
+                >
+                  {tr("Copy missing")} · {missing.length}
+                </button>
+                <button
+                  disabled={!remaining.length}
+                  onClick={() => apply(remaining, true)}
+                >
+                  {tr("Move selected")} · {selected.length}
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </div>
   );
 }
