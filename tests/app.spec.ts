@@ -6063,10 +6063,10 @@ test("readable caption tracks offer styling, search, highlighting and seeking", 
   await expect(media).toHaveAttribute("data-cc-size", "");
   await page.getByText("Show transcript", { exact: true }).click();
   await page.getByLabel("Search transcript").fill("Sonne");
-  await expect(page.locator(".transcript button")).toHaveCount(1);
-  await page.locator(".transcript button").click();
+  await expect(page.locator(".transcript .cueList button")).toHaveCount(1);
+  await page.locator(".transcript .cueList button").click();
   await expect(media).toHaveJSProperty("currentTime", 20);
-  await expect(page.locator(".transcript button")).toHaveAttribute(
+  await expect(page.locator(".transcript .cueList button")).toHaveAttribute(
     "aria-current",
     "true",
   );
