@@ -74,3 +74,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.clipEditor .clipListRows button {
+  padding: 4px 8px;
+  border-radius: 12px;
+}
+.clipEditor .clipListRows b {
+  margin-left: auto;
+  font-size: 20px;
+}
+.clipEditor button[aria-pressed="true"] {
+  background: var(--text, #fff);
+  color: var(--bg, #111);
+}
+.clipEditor button[aria-pressed="true"] small {
+  color: inherit;
+}
+.clipEditor .personalChips {
+  flex-wrap: wrap;
+}
