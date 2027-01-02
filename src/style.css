@@ -4984,3 +4984,9 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .passageFilters :is(input,select) {margin-top:4px;}
 .passageRange {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
 .passageFilters button[aria-pressed=true] {background:var(--fg);color:var(--bg);}
+
+.incidentLog {margin:12px 0;padding:10px;border-radius:12px;background:var(--bg);overflow-wrap:anywhere;}
+.incidentLog select {width:100%;min-width:0;min-height:44px;background:var(--soft);color:inherit;border:0;border-radius:10px;font-size:16px;margin-top:8px;}
+.incidentLog .healthTools {flex-wrap:wrap;}
+.incidentLog .healthTools button {background:var(--soft);flex:1 1 92px;}
+.incidentLog button:disabled {opacity:.5;}

@@ -1512,6 +1512,9 @@ export function Player({
       if (listening && started && !video.seeking && video.currentTime > 0)
         audioStart.current = undefined;
       const dt = video.currentTime - last;
+      if (started && dt > 0 && dt < 3 && !video.seeking && seekingFrom === undefined &&
+          !video.paused && !failed && !video.error && !suspended && !document.hidden)
+        health.progress();
       last = video.currentTime;
       if (dt < 0 || dt >= 3 || video.seeking) resetEvidence();
       // Delayed timeupdates can span several seconds. End a wait without
@@ -4125,7 +4128,7 @@ export function Player({
               )}
               <small>{lookup}</small>
               <h2>{tr("Playback diagnostics")}</h2>
-              <PlaybackHealth log={health} version={version} />
+              <PlaybackHealth log={health} version={version} media={() => media.current} />
               <small>
                 {tr("iTube ")}
                 {version}
