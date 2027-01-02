@@ -1638,5 +1638,13 @@
   "No chapter ends within this budget.": "Kein Kapitel endet in diesem Zeitraum.",
   "Enter 1–720 minutes": "1–720 Minuten eingeben",
   "Sets a video position at the current speed. Pauses, skips and speed changes affect the finish time.": "Legt eine Videoposition beim aktuellen Tempo fest. Pausen, Sprünge und Tempoänderungen beeinflussen die Endzeit.",
-  "Find a chapter": "Kapitel finden"
+  "Find a chapter": "Kapitel finden",
+  "All words in any order": "Alle Wörter in beliebiger Reihenfolge",
+  "Back to playback position": "Zurück zur Wiedergabeposition",
+  "Previous match": "Voriger Treffer",
+  "Next match": "Nächster Treffer",
+  "Surrounding lines": "Kontext anzeigen",
+  "Start 3s earlier": "3 s früher beginnen",
+  "Save match": "Treffer speichern",
+  "Loop match": "Treffer wiederholen"
 }

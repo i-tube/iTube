@@ -1,5 +1,15 @@
 # Using iTube
 
+## Find a spoken phrase (1.81)
+
+Open **Show transcript** in playback settings or the video details. Type into **Search transcript**. Search ignores case, accents and punctuation between words. It can join up to three neighbouring lines when the gaps are at most three seconds. Turn on **All words in any order** to match whole words in a different sequence.
+
+- Browse with **Previous match** and **Next match** without seeking. **Surrounding lines** shows the line before and after the match.
+- Tap a result to seek, or use **Start 3s earlier** to hear the lead-in. **Back to playback position** returns to the point before the first search jump while this transcript stays open.
+- **Save match** opens the private moment editor with the matched lines at their first timestamp. **Loop match** repeats the full span.
+
+Search uses the currently displayed transcript, including an available translation. Results depend on readable captions and their timing. Searches stay in this view and do not require indexing or additional caption downloads.
+
 ## Stop at a good point (1.80)
 
 Open **Playback settings → More timer options → Time budget** on a regular video once its length is known.

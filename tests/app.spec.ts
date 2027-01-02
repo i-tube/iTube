@@ -17210,3 +17210,104 @@ test.describe("release 175 · interruption history", () => {
     });
   }
 });
+test.describe("release 181 · transcript matches", () => {
+  test.use({ viewport: { width: 320, height: 680 }, hasTouch: true });
+  for (const mode of [
+    "phrase",
+    "words",
+    "context",
+    "return",
+    "save",
+    "gap",
+    "loop",
+    "punctuation",
+  ]) {
+    test(mode, async ({ page }) => {
+      await fixture(page, "Off");
+      const media = page.locator(".watch video");
+      await media.evaluate((v) => {
+        const track = v.addTextTrack("captions", "English", "en");
+        track.mode = "showing";
+        for (const [i, text] of [
+          "Before",
+          "Café,",
+          "on the",
+          "beach!",
+          "After",
+          "Cafe on the beach",
+          "Stop",
+          "Later",
+        ].entries()) {
+          const t = i === 7 ? 60 : i * 4;
+          track.addCue(new VTTCue(t, t + 4, text));
+        }
+        v.currentTime = 21;
+        v.dispatchEvent(new Event("loadedmetadata"));
+      });
+      await page.getByLabel("Playback settings").tap();
+      await page.getByText("Caption preferences").tap();
+      await page.getByLabel("Caption position").selectOption("top");
+      await page.getByText("Show transcript", { exact: true }).tap();
+      const box = page.locator(".transcript");
+      const b = (name: string) =>
+        box.getByRole("button", { name, exact: true });
+      const rows = box.locator(".cueList button");
+      const field = box.getByLabel("Search transcript");
+      await expect(rows).toHaveCount(8);
+      if (mode === "gap" || mode === "punctuation") {
+        await field.fill(mode === "gap" ? "stop later" : "!");
+        await expect(rows).toHaveCount(mode === "gap" ? 0 : 1);
+        return;
+      }
+      if (mode === "words") {
+        await field.fill("beach cafe");
+        await expect(rows).toHaveCount(0);
+        await b("All words in any order").tap();
+        await expect(rows).toHaveCount(2);
+        return;
+      }
+      await field.fill("CAFE on the beach");
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first()).toContainText("Café, on the beach!");
+      if (mode === "save") {
+        await b("Save match").tap();
+        await expect(page.getByLabel("Moment note")).toHaveValue(
+          "Café, on the beach!",
+        );
+        return;
+      }
+      if (mode === "loop") {
+        await b("Loop match").tap();
+        await expect(media).toHaveJSProperty("currentTime", 4);
+        await expect(field).toBeHidden();
+        return;
+      }
+      if (mode === "return") {
+        await b("Start 3s earlier").tap();
+        await expect(media).toHaveJSProperty("currentTime", 1);
+        await rows.last().tap();
+        await expect(media).toHaveJSProperty("currentTime", 20);
+        await b("Back to playback position · 0:21").tap();
+        await expect(media).toHaveJSProperty("currentTime", 21);
+        await expect(field).toHaveValue("");
+        return;
+      }
+      if (mode === "context") {
+        await b("Surrounding lines").tap();
+        await expect(box.locator(".cueContext small")).toHaveText([
+          "Before",
+          "After",
+        ]);
+        expect(
+          await box.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        return;
+      }
+      await b("Next match").tap();
+      await expect(rows.last()).toHaveAttribute("aria-pressed", "true");
+      await expect(b("Next match")).toBeDisabled();
+      await b("Previous match").tap();
+      await expect(media).toHaveJSProperty("currentTime", 21);
+    });
+  }
+});

@@ -1,3 +1,4 @@
+import { transcriptMatches, type Line } from "./transcriptSearch";
 import { tr } from "./locale";
 import { SaveReading } from "./Reading";
 import { Passage } from "./Sections";
@@ -468,7 +469,7 @@ export function useCaptions(
     toggleCaptions: () => change({ visible: !subtitles }),
   };
 }
-type Line = { start: number; end: number; text: string };
+
 function lines(data: any) {
   const result: Line[] = [];
   function visit(n: any) {
@@ -537,13 +538,37 @@ export function Transcript({
       : rows.length
         ? rows
         : native;
-  const hits = useMemo(
-    () =>
-      source.filter((r) =>
-        r.text.toLowerCase().includes(query.trim().toLowerCase()),
-      ),
-    [source, query],
+  const [anyOrder, reorder] = useState(false);
+  const [index, select] = useState(0);
+  const [origin, remember] = useState<number>();
+  const [context, expand] = useState(false);
+  const searching = !!query.trim();
+  const matches = useMemo(
+    () => (searching ? transcriptMatches(source, query, anyOrder) : []),
+    [source, query, anyOrder, searching],
   );
+  const hits = useMemo(
+    () => (searching ? matches.map((m) => m.line) : source),
+    [searching, matches, source],
+  );
+  const cursor = Math.min(index, matches.length - 1);
+  const match = matches[cursor];
+  const result = useRef<HTMLButtonElement>(null);
+  function jump(line: Line, lead = 0) {
+    const el = media.current!;
+    if (searching && origin === undefined) remember(el.currentTime);
+    el.currentTime = Math.max(0, line.start - lead);
+    highlight(
+      source.find((l) => l.start <= el.currentTime && el.currentTime < l.end),
+    );
+  }
+  useEffect(() => {
+    const row = result.current;
+    if (!row || !searching) return;
+    const list = row.parentElement!;
+    list.scrollTop +=
+      row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  }, [cursor, searching, query, anyOrder]);
   const [follow, setFollow] = useState(true);
   const [excerpt, edit] = useState<Line>();
   const current = useRef<HTMLButtonElement>(null);
@@ -680,6 +705,7 @@ export function Transcript({
             value={translation}
             onChange={(e) => {
               search("");
+              select(0);
               translate(e.target.value);
             }}
           >
@@ -719,8 +745,79 @@ export function Transcript({
           type="search"
           placeholder={tr("Search transcript")}
           value={query}
-          onChange={(e) => search(e.target.value)}
+          onChange={(e) => {
+            select(0);
+            search(e.target.value);
+          }}
         />
+        {(searching || origin !== undefined) && !excerpt && (
+          <div className="cueActions">
+            {searching && (
+              <button
+                aria-pressed={anyOrder}
+                onClick={() => {
+                  reorder(!anyOrder);
+                  select(0);
+                }}
+              >
+                {tr("All words in any order")}
+              </button>
+            )}
+            {origin !== undefined && (
+              <button
+                onClick={() => {
+                  media.current!.currentTime = origin;
+                  remember(undefined);
+                  search("");
+                  setFollow(true);
+                  select(0);
+                }}
+              >
+                {tr("Back to playback position")} · {clock(origin)}
+              </button>
+            )}
+            {match && (
+              <>
+                <div className="cueNav">
+                  <button disabled={!cursor} onClick={() => select(cursor - 1)}>
+                    {tr("Previous match")}
+                  </button>
+                  <span role="status">
+                    {cursor + 1} / {matches.length}
+                  </span>
+                  <button
+                    disabled={cursor === matches.length - 1}
+                    onClick={() => select(cursor + 1)}
+                  >
+                    {tr("Next match")}
+                  </button>
+                </div>
+                <button
+                  aria-expanded={context}
+                  onClick={() => expand(!context)}
+                >
+                  {tr("Surrounding lines")}
+                </button>
+                {context && (
+                  <div className="cueContext">
+                    <small>{source[match.first - 1]?.text}</small>
+                    <strong>{match.line.text}</strong>
+                    <small>{source[match.last + 1]?.text}</small>
+                  </div>
+                )}
+                <button onClick={() => jump(match.line, 3)}>
+                  {tr("Start 3s earlier")}
+                </button>
+                <button onClick={() => edit(match.line)}>
+                  {tr("Save match")}
+                </button>
+                <button onClick={() => range(match.line.start, match.line.end)}>
+                  {tr("Loop match")}
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {!hits.length && (
           <p role="status">
             {source.length
@@ -738,12 +835,21 @@ export function Transcript({
         >
           {hits.map((line, i) => (
             <button
-              ref={activeLine === line ? current : undefined}
+              ref={
+                searching
+                  ? i === cursor
+                    ? result
+                    : undefined
+                  : activeLine === line
+                    ? current
+                    : undefined
+              }
+              aria-pressed={searching ? i === cursor : undefined}
               key={line.start + ":" + i}
               aria-current={activeLine === line ? "true" : undefined}
               onClick={() => {
-                media.current!.currentTime = line.start;
-                highlight(line);
+                if (searching) select(i);
+                jump(line);
               }}
             >
               <time>{clock(line.start)}</time>
