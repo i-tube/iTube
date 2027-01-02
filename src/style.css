@@ -5003,3 +5003,25 @@ video[data-cc-edge]::cue { text-shadow:var(--cc-edge); }
 .backupRows label {display:flex;align-items:center;gap:12px;min-height:44px;}
 .backupRows small {display:block;color:var(--dim);font-size:14px;}
 .backupRows ol {margin:6px 0;padding-left:28px;font-size:14px;}
+
+.transcript .cueActions, .transcript .cueNav {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+.transcript .cueActions { padding-block:8px; }
+.transcript .cueNav { width:100%; justify-content:space-between; font-variant-numeric:tabular-nums; }
+.transcript .cueActions button {
+  border-radius:22px;
+  min-height:44px;
+  padding:8px 12px;
+  font-size:14px;
+  background:var(--soft);
+  width:auto;
+}
+.transcript .cueActions button:disabled {opacity:.45}
+.transcript .cueActions button[aria-pressed=true] {background:white;color:black}
+.transcript .cueList button[aria-pressed=true] {background:var(--soft);box-shadow:inset 3px 0 #ff1646}
+.cueContext {display:grid;gap:6px;width:100%;overflow-wrap:anywhere;padding:8px}
+.cueContext small {color:var(--dim)}
